@@ -60,12 +60,11 @@ export const staffLogin = async (
   if (!isRecord(body) || !isStaffRole(body.role) || typeof body.pin !== "string" || typeof body.staffId !== "string") {
     return error("invalid_input");
   }
-  if (guard && (await guard.isBlocked())) return staffLocked();
+  if (guard && !(await guard.claim())) return staffLocked();
   const result = await store.verifyStaffPin(body.staffId, body.pin.trim());
-  if (!result.ok) {
-    if (result.error === "wrong_pin") await guard?.recordFailure();
-    return result.error === "locked" ? staffLocked() : error(result.error);
-  }
+  // Só PIN errado conta contra o endereço: o resto devolve a tentativa reservada.
+  if (result.ok || result.error !== "wrong_pin") await guard?.refund();
+  if (!result.ok) return result.error === "locked" ? staffLocked() : error(result.error);
   const member = result.value;
   if (!canUseScreen(member, body.role)) return error("wrong_screen");
   const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, body.role)]: { id: member.id, name: member.name } };

@@ -310,18 +310,21 @@ export const createMemoryStore = (options: EngineOptions = {}): Store =>
 export const createMemoryRateLimiter = ({ failures, windowMs }: RateLimitConfig = JOIN_LIMIT): RateLimiter => {
   const counts = new Map<string, { count: number; windowStart: number }>();
   return {
-    async isBlocked(key, nowMs) {
+    // Sem `await` entre ler e gravar: no processo, cada reserva acontece inteira.
+    async claim(key, nowMs) {
       const entry = counts.get(key);
-      return Boolean(entry && windowActive(entry.windowStart, nowMs, windowMs) && entry.count >= failures);
-    },
-    async recordFailure(key, nowMs) {
-      const entry = counts.get(key);
-      counts.set(
-        key,
+      const next =
         entry && windowActive(entry.windowStart, nowMs, windowMs)
-          ? { count: entry.count + 1, windowStart: entry.windowStart }
-          : { count: 1, windowStart: nowMs },
-      );
+          ? { count: Math.min(entry.count + 1, failures + 1), windowStart: entry.windowStart }
+          : { count: 1, windowStart: nowMs };
+      counts.set(key, next);
+      return next.count <= failures;
+    },
+    async refund(key, nowMs) {
+      const entry = counts.get(key);
+      if (entry && windowActive(entry.windowStart, nowMs, windowMs)) {
+        counts.set(key, { count: Math.max(0, entry.count - 1), windowStart: entry.windowStart });
+      }
     },
     async prune(beforeMs) {
       let removed = 0;

@@ -1,3 +1,4 @@
+import { guardFor } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
 import {
   createCustomerCall,
@@ -69,17 +70,18 @@ describe("entrada na mesa", () => {
   it("conta os códigos errados de quem tenta e barra quem passou do limite, mesmo com o código certo", async () => {
     const { store } = await setup();
     const limiter = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
-    const guard = {
-      isBlocked: () => limiter.isBlocked("join:x", NOW),
-      recordFailure: () => limiter.recordFailure("join:x", NOW),
-    };
+    const guard = guardFor(limiter, "join:x", () => NOW);
     // Código certo não conta como falha.
     expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, guard))).toBe("ok");
     expect(errorOf(await joinTable(store, null, "mesa-3", { code: "0000" }, NOW, guard))).toBe("wrong_code");
     expect(errorOf(await joinTable(store, null, "mesa-3", { code: "0001" }, NOW, guard))).toBe("wrong_code");
     expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, guard))).toBe("locked");
     // Mesa fechada não conta (não é tentativa de código).
-    expect(await limiter.isBlocked("join:y", NOW)).toBe(false);
+    const other = guardFor(limiter, "join:y", () => NOW);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect(errorOf(await joinTable(store, null, "mesa-1", { code: "1234" }, NOW, other))).toBe("session_closed");
+    }
+    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, other))).toBe("ok");
   });
 
   it("recusa código errado, mesa fechada e corpo inválido", async () => {

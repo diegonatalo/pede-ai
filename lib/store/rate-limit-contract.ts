@@ -1,36 +1,44 @@
 import { describe, expect, it } from "vitest";
 import type { RateLimiter } from "@/lib/rate-limit";
 
-/** Contrato do limitador (memória e Postgres): 3 falhas em 1 minuto. */
+/** Contrato do limitador (memória e Postgres): 3 tentativas erradas em 1 minuto. */
 export const describeRateLimiterContract = (makeLimiter: (config: { failures: number; windowMs: number }) => RateLimiter) => {
   const MINUTE = 60_000;
   const T0 = Date.parse("2026-11-20T12:00:00.000Z");
 
   describe("limitador de tentativas", () => {
-    it("bloqueia ao chegar no limite e libera quando a janela passa", async () => {
+    it("deixa passar até o limite, barra a seguinte e libera quando a janela passa", async () => {
       const limiter = makeLimiter({ failures: 3, windowMs: MINUTE });
-      expect(await limiter.isBlocked("join:a", T0)).toBe(false);
-      for (const offset of [0, 1000, 2000]) await limiter.recordFailure("join:a", T0 + offset);
-      expect(await limiter.isBlocked("join:a", T0 + 3000)).toBe(true);
+      for (const offset of [0, 1000, 2000]) expect(await limiter.claim("join:a", T0 + offset)).toBe(true);
+      expect(await limiter.claim("join:a", T0 + 3000)).toBe(false);
       // Outra chave não é afetada.
-      expect(await limiter.isBlocked("join:b", T0 + 3000)).toBe(false);
-      // A janela conta do primeiro erro: passou um minuto, libera.
-      expect(await limiter.isBlocked("join:a", T0 + MINUTE)).toBe(false);
-      // Erro depois da janela começa a contar de novo.
-      await limiter.recordFailure("join:a", T0 + MINUTE + 1);
-      expect(await limiter.isBlocked("join:a", T0 + MINUTE + 2)).toBe(false);
+      expect(await limiter.claim("join:b", T0 + 3000)).toBe(true);
+      // A janela conta da primeira tentativa: passou um minuto, começa de novo.
+      expect(await limiter.claim("join:a", T0 + MINUTE)).toBe(true);
     });
 
-    it("conta falhas ao mesmo tempo sem perder nenhuma", async () => {
+    it("devolver a tentativa (código certo) não conta como erro", async () => {
+      const limiter = makeLimiter({ failures: 2, windowMs: MINUTE });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        expect(await limiter.claim("join:c", T0)).toBe(true);
+        await limiter.refund("join:c", T0);
+      }
+      expect(await limiter.claim("join:c", T0)).toBe(true);
+      expect(await limiter.claim("join:c", T0)).toBe(true);
+      expect(await limiter.claim("join:c", T0)).toBe(false);
+    });
+
+    it("muitas tentativas ao mesmo tempo não passam do limite", async () => {
       const limiter = makeLimiter({ failures: 5, windowMs: MINUTE });
-      await Promise.all(Array.from({ length: 5 }, () => limiter.recordFailure("join:c", T0)));
-      expect(await limiter.isBlocked("join:c", T0 + 1)).toBe(true);
+      const results = await Promise.all(Array.from({ length: 30 }, () => limiter.claim("join:d", T0)));
+      expect(results.filter(Boolean)).toHaveLength(5);
+      expect(await limiter.claim("join:d", T0 + 1)).toBe(false);
     });
 
     it("apaga contagens antigas", async () => {
       const limiter = makeLimiter({ failures: 3, windowMs: MINUTE });
-      await limiter.recordFailure("join:velha", T0);
-      await limiter.recordFailure("join:nova", T0 + 10 * MINUTE);
+      await limiter.claim("join:velha", T0);
+      await limiter.claim("join:nova", T0 + 10 * MINUTE);
       expect(await limiter.prune(T0 + MINUTE)).toBe(1);
       expect(await limiter.prune(T0 + MINUTE)).toBe(0);
     });

@@ -1,6 +1,23 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { clientIp, rateKey, windowActive } from "@/lib/rate-limit";
+import { clientIp, networkOf, rateKey, windowActive } from "@/lib/rate-limit";
+
+describe("networkOf", () => {
+  it("mantém o IPv4 e agrupa o IPv6 pela faixa /64", () => {
+    expect(networkOf("200.1.2.3")).toBe("200.1.2.3");
+    expect(networkOf("2804:14c:5b80:8a10:1c2d:3e4f:5a6b:7c8d")).toBe("2804:14c:5b80:8a10::/64");
+    expect(networkOf("2804:14c:5b80:8a10::1")).toBe("2804:14c:5b80:8a10::/64");
+    expect(networkOf("2804:14c::1")).toBe("2804:14c:0:0::/64");
+    expect(networkOf("[2804:14C:5B80:8A10::abcd]")).toBe("2804:14c:5b80:8a10::/64");
+    expect(networkOf("::ffff:200.1.2.3")).toBe("200.1.2.3");
+    expect(networkOf("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+  });
+
+  it("endereços da mesma faixa /64 dividem a mesma chave", () => {
+    expect(rateKey("join", "2804:14c:5b80:8a10::1", "s")).toBe(rateKey("join", "2804:14c:5b80:8a10::ffff", "s"));
+    expect(rateKey("join", "2804:14c:5b80:8a10::1", "s")).not.toBe(rateKey("join", "2804:14c:5b80:8a11::1", "s"));
+  });
+});
 
 describe("clientIp", () => {
   it("usa o primeiro endereço do x-forwarded-for, depois o x-real-ip", () => {
