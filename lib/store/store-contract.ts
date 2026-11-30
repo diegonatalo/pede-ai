@@ -340,6 +340,24 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.setItemShares(item.id, [], "customer"))).toBe("empty");
     });
 
+    it("o cliente não passa o próprio item inteiro para a comanda de outra pessoa; a equipe passa", async () => {
+      const { store, item, couple, friend } = await orderOne();
+      expect(errorOf(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "customer"))).toBe(
+        "owner_required",
+      );
+      expect(unwrap(await store.setItemShares(item.id, [{ tabId: couple.id, parts: 1 }], "customer")).shares).toEqual([
+        { tabId: couple.id, parts: 1 },
+      ]);
+      // Depois de pagar, a comanda que pediu sai das abertas: o cliente não consegue mais mexer.
+      unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
+      expect(errorOf(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "customer"))).toBe(
+        "owner_required",
+      );
+      expect(unwrap(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "waiter")).shares).toEqual([
+        { tabId: friend.id, parts: 1 },
+      ]);
+    });
+
     it("não divide com comanda paga nem item cancelado", async () => {
       const { store, item, couple, friend } = await orderOne();
       unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));

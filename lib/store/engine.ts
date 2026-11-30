@@ -393,6 +393,12 @@ export const createStore = (
           .map((tab) => tab.id);
         const error = validateShares(shares, openTabIds);
         if (error) return { result: fail(error) };
+        // O cliente só divide o que pediu sem sair da conta: tirar a própria comanda jogaria o
+        // item inteiro na de outra pessoa, que não consegue desfazer. Só a equipe faz isso.
+        const ownerTabId = record.orders.find((order) => order.id === item.orderId)?.tabId;
+        if (roleOf(actor) === "customer" && !shares.some((share) => share.tabId === ownerTabId)) {
+          return { result: fail("owner_required") };
+        }
         const updated: OrderItem = {
           ...item,
           shares: shares.map(({ tabId, parts }) => ({ tabId, parts })),

@@ -1,3 +1,8 @@
+import { assertProductionSecrets } from "@/lib/env";
+
+// Cookies e PINs da equipe dependem de SESSION_SECRET; a limpeza LGPD diária, de CRON_SECRET.
+assertProductionSecrets(["SESSION_SECRET", "CRON_SECRET"]);
+
 type Env = Record<string, string | undefined>;
 
 const holder = globalThis as typeof globalThis & { __pedeAiSecret?: string };

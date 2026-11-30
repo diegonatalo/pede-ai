@@ -20,9 +20,10 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          # Sem o segredo a limpeza LGPD não roda: falhar deixa isso visível em vez de passar verde.
           if [ -z "$CRON_SECRET" ]; then
-            echo "::notice::Defina o segredo CRON_SECRET no GitHub e na Vercel para ligar a limpeza diária."
-            exit 0
+            echo "::error::Defina o segredo CRON_SECRET no GitHub e na Vercel: a limpeza diária de dados pessoais não rodou."
+            exit 1
           fi
           curl --fail-with-body --silent --show-error --max-time 60 \
             -H "Authorization: Bearer $CRON_SECRET" \

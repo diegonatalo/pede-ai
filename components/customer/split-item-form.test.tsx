@@ -62,10 +62,19 @@ describe("SplitItemForm", () => {
     expect(screen.getByText(/R\$\s43,00/)).toBeInTheDocument();
   });
 
+  it("a sua comanda não sai da divisão: passar o item inteiro é com o garçom", async () => {
+    render(<SplitItemForm item={wine} tabs={tabs} onDone={vi.fn()} />);
+    expect(screen.getByLabelText("Ana e Rui (você)")).toBeChecked();
+    expect(screen.getByLabelText("Ana e Rui (você)")).toBeDisabled();
+    expect(screen.getByLabelText("Bia e Leo")).toBeEnabled();
+  });
+
   it("não salva sem nenhuma comanda e cancela", async () => {
     const onDone = vi.fn();
-    render(<SplitItemForm item={wine} tabs={tabs} onDone={onDone} />);
-    await userEvent.click(screen.getByLabelText("Ana e Rui (você)"));
+    // o garçom já passou o item para a Bia: a sua comanda começa fora da divisão
+    const moved = { ...wine, shares: [{ tabId: "b", parts: 1 }] };
+    render(<SplitItemForm item={moved} tabs={tabs} onDone={onDone} />);
+    await userEvent.click(screen.getByLabelText("Bia e Leo"));
     expect(screen.getByRole("button", { name: "Salvar divisão" })).toBeDisabled();
     expect(screen.getByText("Marque pelo menos uma comanda.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
