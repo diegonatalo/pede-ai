@@ -28,11 +28,16 @@ export const subscribePush = async (
   return success({ subscribed: true });
 };
 
-/** Para de mandar avisos para este aparelho. */
-export const unsubscribePush = async (pushStore: PushStore, actor: StaffActor, body: unknown): Promise<ApiResult> => {
+/** Para de mandar avisos para este aparelho (só a inscrição deste restaurante). */
+export const unsubscribePush = async (
+  pushStore: PushStore,
+  actor: StaffActor,
+  restaurantId: string,
+  body: unknown,
+): Promise<ApiResult> => {
   if (!canSubscribe(actor)) return error("forbidden");
   const endpoint = isRecord(body) && typeof body.endpoint === "string" ? body.endpoint : "";
   if (!endpoint) return error("invalid_input");
-  await pushStore.remove(endpoint);
+  await pushStore.remove(endpoint, restaurantId);
   return success({ subscribed: false });
 };

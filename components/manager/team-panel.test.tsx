@@ -11,6 +11,7 @@ const member = (id: string, name: string, role: StaffMember["role"], extra: Part
   role,
   active: true,
   system: false,
+  pinVersion: 0,
   createdAt: "2026-11-19T00:00:00.000Z",
   ...extra,
 });

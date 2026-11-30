@@ -17,5 +17,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  return handleStaff(request, (actor, body) => unsubscribePush(getPushStore(), actor, body), { json: true });
+  return handleStaff(
+    request,
+    async (actor, body, store) => unsubscribePush(getPushStore(), actor, (await store.getRestaurant()).id, body),
+    { json: true },
+  );
 }

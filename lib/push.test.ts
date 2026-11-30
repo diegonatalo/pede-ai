@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalMessage, callMessage, decodeBase64Url, parseSubscription, readyMessage } from "@/lib/push";
+import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, parseSubscription, readyMessage } from "@/lib/push";
 import { TABLES } from "@/lib/seed-data";
 import type { SessionSnapshot } from "@/types/store";
 
@@ -15,12 +15,40 @@ const snapshot: SessionSnapshot = {
 
 describe("parseSubscription", () => {
   it("aceita a inscrição do navegador e recusa o resto", () => {
-    const ok = { endpoint: "https://push.example/abc", keys: { p256dh: "chave", auth: "segredo" } };
-    expect(parseSubscription(ok)).toEqual({ endpoint: "https://push.example/abc", p256dh: "chave", auth: "segredo" });
-    expect(parseSubscription({ ...ok, endpoint: "http://push.example/abc" })).toBeNull();
+    const ok = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "chave", auth: "segredo" } };
+    expect(parseSubscription(ok)).toEqual({ endpoint: ok.endpoint, p256dh: "chave", auth: "segredo" });
+    expect(parseSubscription({ ...ok, endpoint: "http://fcm.googleapis.com/fcm/send/abc" })).toBeNull();
+    expect(parseSubscription({ ...ok, endpoint: "https://push.example/abc" })).toBeNull();
     expect(parseSubscription({ endpoint: ok.endpoint, keys: { p256dh: "chave" } })).toBeNull();
     expect(parseSubscription(null)).toBeNull();
-    expect(parseSubscription({ ...ok, endpoint: `https://x/${"a".repeat(3000)}` })).toBeNull();
+    expect(parseSubscription({ ...ok, endpoint: `https://fcm.googleapis.com/${"a".repeat(3000)}` })).toBeNull();
+  });
+});
+
+describe("isPushEndpoint", () => {
+  it("aceita os serviços de push dos navegadores", () => {
+    expect(isPushEndpoint("https://fcm.googleapis.com/fcm/send/abc")).toBe(true);
+    expect(isPushEndpoint("https://updates.push.services.mozilla.com/wpush/v2/abc")).toBe(true);
+    expect(isPushEndpoint("https://web.push.apple.com/QGx")).toBe(true);
+    expect(isPushEndpoint("https://wns2-bn3p.notify.windows.com/w/?token=abc")).toBe(true);
+  });
+
+  it("recusa outros hosts, outro esquema, outra porta e truques de host", () => {
+    for (const endpoint of [
+      "https://example.com/push",
+      "http://fcm.googleapis.com/fcm/send/abc",
+      "https://fcm.googleapis.com:8443/fcm/send/abc",
+      "https://fcm.googleapis.com.evil.com/x",
+      "https://evilfcm.googleapis.com/x",
+      "https://push.apple.com.evil.com/x",
+      "https://evil.com/.push.apple.com",
+      "https://fcm.googleapis.com@evil.com/x",
+      "https://user:pass@fcm.googleapis.com/x",
+      "https://169.254.169.254/latest",
+      "não é URL",
+    ]) {
+      expect(isPushEndpoint(endpoint), endpoint).toBe(false);
+    }
   });
 });
 

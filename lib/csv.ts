@@ -7,8 +7,16 @@ import type { ItemRow, TabRow } from "@/lib/report-rows";
 const SEPARATOR = ";";
 const BOM = "﻿";
 
+/** Começo que faz o Excel ou o Planilhas lerem a célula como fórmula (OWASP "CSV injection"). */
+const FORMULA_START = /^[=+\-@\t\r]/;
+/** Número puro (inteiro ou com vírgula decimal, talvez negativo): não é fórmula e segue como número. */
+const PLAIN_NUMBER = /^-?\d+(,\d+)?$/;
+
+/** Texto que seria lido como fórmula ganha um `'` na frente; números (e "-12,50") ficam como estão. */
+const neutralize = (text: string) => (FORMULA_START.test(text) && !PLAIN_NUMBER.test(text) ? `'${text}` : text);
+
 const cell = (value: string | number) => {
-  const text = String(value);
+  const text = typeof value === "number" ? String(value) : neutralize(value);
   return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 

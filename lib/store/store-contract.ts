@@ -551,13 +551,22 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.createStaff({ name: "Zé", role: "customer" as "waiter" }, manager))).toBe("invalid_input");
     });
 
-    it("troca o PIN: o antigo para de funcionar", async () => {
-      const { store } = setup(["111222", "333444"]);
+    it("troca o PIN: o antigo para de funcionar e a versão do PIN sobe", async () => {
+      const { store } = setup(["111222", "333444", "555666"]);
       const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
+      expect(member.pinVersion).toBe(0);
       const reset = unwrap(await store.resetStaffPin(member.id, manager));
       expect(reset.pin).toBe("333444");
+      expect(reset.member.pinVersion).toBe(1);
+      expect((await store.getStaffMember(member.id))?.pinVersion).toBe(1);
+      // Desativar e reativar não mexe no PIN; outro PIN novo sobe de novo.
+      unwrap(await store.setStaffActive(member.id, false, manager));
+      unwrap(await store.setStaffActive(member.id, true, manager));
+      expect((await store.getStaffMember(member.id))?.pinVersion).toBe(1);
+      expect(unwrap(await store.resetStaffPin(member.id, manager)).member.pinVersion).toBe(2);
+      expect(unwrap(await store.verifyStaffPin(member.id, "555666")).pinVersion).toBe(2);
+      expect(errorOf(await store.verifyStaffPin(member.id, "333444"))).toBe("wrong_pin");
       expect(errorOf(await store.verifyStaffPin(member.id, "111222"))).toBe("wrong_pin");
-      expect(unwrap(await store.verifyStaffPin(member.id, "333444")).id).toBe(member.id);
       expect(errorOf(await store.resetStaffPin("staff-demo-waiter", manager))).toBe("forbidden");
     });
 

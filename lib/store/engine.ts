@@ -457,6 +457,7 @@ export const createStore = (
         role: input.role,
         active: true,
         system: false,
+        pinVersion: 0,
         createdAt: iso(),
       };
       // O PIN sorteado pode já ser de outra pessoa do restaurante: sorteia de novo.
@@ -476,8 +477,9 @@ export const createStore = (
       if (member.system) return fail("forbidden");
       for (let draw = 0; draw < PIN_DRAWS; draw += 1) {
         const pin = newPin();
+        // Com a chave nova, o repositório também sobe a versão do PIN (derruba as sessões abertas).
         if (await repo.updateStaff(member, pinKey(member.restaurantId, pin), event("staff_updated", actor, member.id))) {
-          return ok({ member, pin });
+          return ok({ member: (await repo.findStaffById(member.id)) ?? member, pin });
         }
       }
       return fail("conflict");

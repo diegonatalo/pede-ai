@@ -45,6 +45,51 @@ test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o aces
   expect(errors).toEqual([]);
 });
 
+test("o PIN novo derruba quem entrou com o anterior; o gerente que troca o próprio PIN continua", async ({
+  browser,
+  restaurant,
+}) => {
+  const name = "Dora";
+  const manager = await (await browser.newContext()).newPage();
+  await loginOnScreen(manager, restaurant.screen("gerente"), restaurant.ownerName, restaurant.pins.manager);
+  await expect(manager.getByRole("heading", { level: 1, name: `Gerente · ${restaurant.ownerName}` })).toBeVisible();
+  const errors = collectErrors(manager);
+
+  await manager.getByRole("button", { name: "Equipe" }).click();
+  await manager.getByLabel("Nome").fill(name);
+  await manager.getByLabel("Papel").selectOption("waiter");
+  await manager.getByRole("button", { name: "Cadastrar" }).click();
+  const readPin = async (who: string) => {
+    const box = manager.getByRole("status", { name: `PIN de ${who}` });
+    await expect(box).toBeVisible();
+    const pin = (await box.locator("p.font-mono").textContent())?.trim() ?? "";
+    await manager.getByRole("button", { name: "Já anotei" }).click();
+    return pin;
+  };
+  const oldPin = await readPin(name);
+
+  const waiter = await (await browser.newContext()).newPage();
+  await loginOnScreen(waiter, restaurant.screen("garcom"), name, oldPin);
+  await expect(waiter.getByRole("heading", { level: 1, name: `Garçom · ${name}` })).toBeVisible();
+
+  // PIN trocado (por suspeita de vazamento): quem entrou com o anterior sai na hora.
+  await manager.getByRole("button", { name: `Gerar outro PIN para ${name}` }).click();
+  const newPin = await readPin(name);
+  expect(newPin).not.toBe(oldPin);
+  await waiter.reload();
+  await expect(waiter.getByLabel("PIN")).toBeVisible();
+  await fillStaffLogin(waiter, name, newPin);
+  await expect(waiter.getByRole("heading", { level: 1, name: `Garçom · ${name}` })).toBeVisible();
+
+  // O gerente troca o próprio PIN e continua neste aparelho.
+  await manager.getByRole("button", { name: `Gerar outro PIN para ${restaurant.ownerName}` }).click();
+  await readPin(restaurant.ownerName);
+  await manager.reload();
+  await expect(manager.getByRole("heading", { level: 1, name: `Gerente · ${restaurant.ownerName}` })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
 test("a entrada do gerente só oferece quem é gerente", async ({ page, restaurant }) => {
   await page.goto(restaurant.screen("gerente"));
   await expect(page.getByLabel("PIN")).toBeVisible();

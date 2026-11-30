@@ -85,6 +85,13 @@
       "when": 1796054360792,
       "tag": "0011_drop_restaurant_pin_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796068495244,
+      "tag": "0012_staff_pin_version",
+      "breakpoints": true
     }
   ]
 }

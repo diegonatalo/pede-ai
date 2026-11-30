@@ -7,6 +7,7 @@ import {
   type CustomerIdentity,
   type StaffIdentity,
   seatKey,
+  seatPinVersion,
   type StaffActor,
 } from "@/lib/api/identity";
 import { error, type ApiResult } from "@/lib/api/result";
@@ -134,11 +135,12 @@ export const handleStaffSession = async (
 
 /**
  * Rota da equipe: a tela vem de `?role=`, e alguém da equipe precisa ter entrado nela com PIN,
- * neste restaurante, e continuar ativo (quem foi desativado perde o acesso na hora).
+ * neste restaurante, e continuar ativo e com o mesmo PIN (quem foi desativado ou teve o PIN
+ * trocado perde o acesso na hora).
  */
 export const handleStaff = async (
   request: NextRequest,
-  run: (actor: StaffActor, body: unknown, store: Store) => Promise<ApiResult> | ApiResult,
+  run: (actor: StaffActor, body: unknown, store: Store, identity: StaffIdentity) => Promise<ApiResult> | ApiResult,
   options: Options = {},
 ) =>
   handleStaffSession(
@@ -148,10 +150,13 @@ export const handleStaff = async (
       if ("status" in (actor as object)) return actor as ApiResult;
       const resolved = actor as Exclude<StaffActor, string>;
       const member = await restaurant.store.getStaffMember(resolved.staffId);
-      if (!member?.active) {
-        return error("not_logged_in", { staff: withoutSeat(identity, seatKey(restaurant.id, resolved.role)) });
+      const key = seatKey(restaurant.id, resolved.role);
+      const seat = identity?.seats[key];
+      // Desativada, ou com PIN trocado depois que entrou nesta tela: perde o acesso na hora.
+      if (!identity || !seat || !member?.active || seatPinVersion(seat) !== member.pinVersion) {
+        return error("not_logged_in", { staff: withoutSeat(identity, key) });
       }
-      return run(resolved, body, restaurant.store);
+      return run(resolved, body, restaurant.store, identity);
     },
     options,
   );

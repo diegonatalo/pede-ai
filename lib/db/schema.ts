@@ -41,6 +41,8 @@ export const staffMembers = pgTable(
     // Erros seguidos de PIN desta pessoa e até quando o login dela fica parado (ver lib/staff-pin.ts).
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: bigint("locked_until", { mode: "number" }),
+    // Sobe a cada PIN novo; o cookie da equipe guarda a versão com que a pessoa entrou.
+    pinVersion: integer("pin_version").notNull().default(0),
   },
   (table) => [uniqueIndex("staff_members_pin_per_restaurant").on(table.restaurantId, table.pinKey)],
 );

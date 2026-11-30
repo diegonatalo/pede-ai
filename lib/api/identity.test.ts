@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isStaffRole, parseCustomerIdentity, parseStaffIdentity, rolesOf, seatKey } from "@/lib/api/identity";
+import { isStaffRole, parseCustomerIdentity, parseStaffIdentity, rolesOf, seatKey, seatPinVersion } from "@/lib/api/identity";
 
 const NOW = 1_000_000;
 
@@ -28,6 +28,16 @@ describe("parseStaffIdentity", () => {
       exp: NOW + 1,
     };
     expect(parseStaffIdentity(value, NOW)).toEqual(value);
+  });
+
+  it("guarda a versão do PIN de cada tela e recusa versão malformada", () => {
+    const value = { seats: { "demo:waiter": { id: "a", name: "Ana", pinVersion: 3 } }, exp: NOW + 1 };
+    expect(parseStaffIdentity(value, NOW)).toEqual(value);
+    expect(seatPinVersion({ id: "a", name: "Ana", pinVersion: 3 })).toBe(3);
+    expect(seatPinVersion({ id: "a", name: "Ana" })).toBe(0);
+    for (const pinVersion of ["3", -1, 1.5, null]) {
+      expect(parseStaffIdentity({ seats: { "demo:waiter": { id: "a", name: "Ana", pinVersion } }, exp: NOW + 1 }, NOW)).toBeNull();
+    }
   });
 
   it("recusa chave sem restaurante, tela de cliente, pessoa malformada e cookie vencido", () => {

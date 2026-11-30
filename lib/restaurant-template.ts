@@ -97,6 +97,7 @@ export const newRestaurantData = ({ id, slug, name, ownerUserId, owner, createdA
         role: "manager",
         active: true,
         system: false,
+        pinVersion: 0,
         createdAt,
         pin: owner.pin,
       },

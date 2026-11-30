@@ -99,6 +99,7 @@ export const SAMPLE_STAFF: (StaffMember & { pin: string })[] = (
   role,
   active: true,
   system: true,
+  pinVersion: 0,
   createdAt: "2026-11-19T00:00:00.000Z",
   pin: SAMPLE_PINS[role],
 }));

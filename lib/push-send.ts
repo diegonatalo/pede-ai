@@ -53,7 +53,7 @@ export const sendToStaff = async ({
     subscriptions.map(async (subscription) => {
       const member = await store.getStaffMember(subscription.staffId);
       if (!member?.active) {
-        await pushStore.remove(subscription.endpoint);
+        await pushStore.remove(subscription.endpoint, restaurantId);
         return;
       }
       try {
@@ -65,7 +65,7 @@ export const sendToStaff = async ({
         delivered += 1;
       } catch (error) {
         const status = (error as { statusCode?: number }).statusCode;
-        if (status === 404 || status === 410) await pushStore.remove(subscription.endpoint);
+        if (status === 404 || status === 410) await pushStore.remove(subscription.endpoint, restaurantId);
         else console.error("pede-ai: aviso não enviado", status ?? error);
       }
     }),

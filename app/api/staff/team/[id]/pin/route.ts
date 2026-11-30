@@ -4,5 +4,5 @@ import { resetTeamPin } from "@/lib/api/staff";
 
 export async function POST(request: NextRequest, ctx: RouteContext<"/api/staff/team/[id]/pin">) {
   const { id: staffId } = await ctx.params;
-  return handleStaff(request, (actor, _body, store) => resetTeamPin(store, actor, staffId));
+  return handleStaff(request, (actor, _body, store, identity) => resetTeamPin(store, actor, staffId, identity));
 }

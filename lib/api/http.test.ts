@@ -121,6 +121,36 @@ describe("handleStaff", () => {
     expect((await call("waiter", ghost)).status).toBe(401);
   });
 
+  it("derruba quem entrou com o PIN anterior quando o gerente troca o PIN", async () => {
+    const store = getStore("demo");
+    const manager = { role: "manager" as const, staffId: "staff-demo-manager" };
+    const created = await store.createStaff({ name: "Dora", role: "waiter" }, manager);
+    if (!created.ok) throw new Error(created.error);
+    const { id } = created.value.member;
+    const cookie = await cookieWith({
+      "demo:waiter": { id, name: "Dora", pinVersion: 0 },
+      "demo:kitchen": { id: "staff-demo-kitchen", name: "Cozinha da demo" },
+    });
+    // Cookie de antes da versão do PIN conta como a versão inicial.
+    const legacy = await cookieWith({ "demo:waiter": { id, name: "Dora" } });
+    expect((await call("waiter", cookie)).status).toBe(200);
+    expect((await call("waiter", legacy)).status).toBe(200);
+
+    const reset = await store.resetStaffPin(id, manager);
+    if (!reset.ok) throw new Error(reset.error);
+    const response = await call("waiter", cookie);
+    expect(response.status).toBe(401);
+    expect((await call("waiter", legacy)).status).toBe(401);
+    // A tela da Dora sai do cookie; a da cozinha continua.
+    const next = cookieFrom(response, STAFF_COOKIE);
+    expect((await call("waiter", next)).status).toBe(401);
+    expect((await call("kitchen", next)).status).toBe(200);
+
+    // Quem entra de novo, com o PIN novo, leva a versão nova e volta a usar a tela.
+    const fresh = await cookieWith({ "demo:waiter": { id, name: "Dora", pinVersion: reset.value.member.pinVersion } });
+    expect((await call("waiter", fresh)).status).toBe(200);
+  });
+
   it("responde 404 para restaurante que não existe", async () => {
     const cookie = await cookieWith({ "demo:kitchen": { id: "staff-demo-kitchen", name: "Cozinha da demo" } });
     const response = await handleStaff(

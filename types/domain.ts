@@ -22,6 +22,8 @@ export type StaffMember = {
   active: boolean;
   /** Pessoas da demonstração: PIN público, não podem ser desativadas nem mudar de PIN. */
   system: boolean;
+  /** Sobe a cada PIN novo: quem entrou com o PIN anterior perde o acesso (vai no cookie). */
+  pinVersion: number;
   createdAt: IsoDateTime;
 };
 

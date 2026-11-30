@@ -43,7 +43,7 @@ describe("login da equipe", () => {
     const store = createMemoryStore();
     const waiter = await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo");
     expect(waiter.body).toEqual({ roles: ["waiter"], name: "Garçom da demo" });
-    expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" } });
+    expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", pinVersion: 0 } });
     const both = await staffLogin(store, waiter.staff as StaffIdentity, { role: "kitchen", staffId: ID.kitchen, pin: SAMPLE_PINS.kitchen }, NOW, "demo");
     expect(Object.keys(seatsOf(both)).sort()).toEqual(["demo:kitchen", "demo:waiter"]);
   });
@@ -51,7 +51,7 @@ describe("login da equipe", () => {
   it("deixa o gerente usar a tela do garçom, mas não o garçom usar a do gerente", async () => {
     const store = createMemoryStore();
     const manager = await staffLogin(store, null, { role: "waiter", staffId: ID.manager, pin: SAMPLE_PINS.manager }, NOW, "demo");
-    expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo" });
+    expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo", pinVersion: 0 });
     expect(errorOf(await staffLogin(store, null, { role: "manager", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo"))).toBe(
       "wrong_screen",
     );
@@ -145,6 +145,39 @@ describe("equipe", () => {
     expect(errorOf(await setTeamActive(store, manager, member.id, { active: "não" }))).toBe("invalid_input");
     expect((await setTeamActive(store, manager, member.id, { active: false })).status).toBe(200);
     expect(((await getTeam(store, manager)).body as { active: boolean }[]).filter((entry) => !entry.active)).toHaveLength(1);
+  });
+
+  it("o PIN novo de outra pessoa não mexe no cookie de quem trocou", async () => {
+    const store = createMemoryStore();
+    const { member } = (await createTeamMember(store, manager, { name: "Bruno", role: "waiter" })).body as { member: { id: string } };
+    const identity: StaffIdentity = { seats: { "demo:manager": { id: manager.staffId, name: "Gerente", pinVersion: 0 } }, exp: NOW + 1000 };
+    const reset = await resetTeamPin(store, manager, member.id, identity);
+    expect((reset.body as { member: { pinVersion: number } }).member.pinVersion).toBe(1);
+    expect(reset.staff).toBeUndefined();
+  });
+
+  it("quem troca o próprio PIN continua dentro neste aparelho, com a versão nova", async () => {
+    const store = createMemoryStore();
+    const created = (await createTeamMember(store, manager, { name: "Dona", role: "manager" })).body as { member: { id: string } };
+    const boss = { role: "manager" as const, staffId: created.member.id, name: "Dona" };
+    const identity: StaffIdentity = {
+      seats: {
+        "demo:manager": { id: boss.staffId, name: "Dona", pinVersion: 0 },
+        "demo:waiter": { id: boss.staffId, name: "Dona", pinVersion: 0 },
+        "demo:kitchen": { id: "staff-demo-kitchen", name: "Cozinha da demo", pinVersion: 0 },
+      },
+      exp: NOW + 1000,
+    };
+    const reset = await resetTeamPin(store, boss, boss.staffId, identity);
+    expect(reset.status).toBe(200);
+    expect(reset.staff).toEqual({
+      seats: {
+        "demo:manager": { id: boss.staffId, name: "Dona", pinVersion: 1 },
+        "demo:waiter": { id: boss.staffId, name: "Dona", pinVersion: 1 },
+        "demo:kitchen": { id: "staff-demo-kitchen", name: "Cozinha da demo", pinVersion: 0 },
+      },
+      exp: NOW + 1000,
+    });
   });
 
   it("mostra no painel quem está na tela", async () => {
