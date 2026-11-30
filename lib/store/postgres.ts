@@ -579,34 +579,38 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       }
     },
 
-    // Um UPDATE só: a linha do restaurante fica travada durante ele, então duas tentativas ao
-    // mesmo tempo nunca leem a mesma contagem. Sem linha de volta, o login está bloqueado.
-    async claimStaffPinAttempt(nowMs, { max, lockMs }) {
-      const reachesMax = sql`${restaurants.staffFailedAttempts} + 1 >= ${max}`;
+    // Um UPDATE só: a linha da pessoa fica travada durante ele, então duas tentativas ao mesmo
+    // tempo nunca leem a mesma contagem. Sem linha de volta, o login dela está bloqueado.
+    // O tempo do bloqueio é a conta de `staffPinLockMs` (lib/staff-pin.ts), feita no banco.
+    async claimStaffPinAttempt(staffId, nowMs, { every, baseMs, maxMs }) {
+      const next = sql`(${staffMembers.failedAttempts} + 1)`;
+      const lockMs = sql`least((${baseMs}::bigint * power(2, least(${next} / ${every}::int - 1, 30)))::bigint, ${maxMs}::bigint)`;
       const rows = await db
-        .update(restaurants)
+        .update(staffMembers)
         .set({
-          staffFailedAttempts: sql`case when ${reachesMax} then 0 else ${restaurants.staffFailedAttempts} + 1 end`,
-          staffLockedUntil: sql`case when ${reachesMax} then ${nowMs + lockMs}::bigint else null end`,
+          failedAttempts: next,
+          lockedUntil: sql`case when ${next} % ${every}::int = 0 then ${nowMs}::bigint + ${lockMs} else ${staffMembers.lockedUntil} end`,
         })
         .where(
           and(
-            eq(restaurants.id, restaurantId),
-            or(isNull(restaurants.staffLockedUntil), lte(restaurants.staffLockedUntil, nowMs)),
+            eq(staffMembers.id, staffId),
+            eq(staffMembers.restaurantId, restaurantId),
+            or(isNull(staffMembers.lockedUntil), lte(staffMembers.lockedUntil, nowMs)),
           ),
         )
-        .returning({ id: restaurants.id });
+        .returning({ id: staffMembers.id });
       return rows.length > 0;
     },
 
-    async resetStaffPinAttempts() {
+    async resetStaffPinAttempts(staffId) {
       await db
-        .update(restaurants)
-        .set({ staffFailedAttempts: 0, staffLockedUntil: null })
+        .update(staffMembers)
+        .set({ failedAttempts: 0, lockedUntil: null })
         .where(
           and(
-            eq(restaurants.id, restaurantId),
-            or(gt(restaurants.staffFailedAttempts, 0), isNotNull(restaurants.staffLockedUntil)),
+            eq(staffMembers.id, staffId),
+            eq(staffMembers.restaurantId, restaurantId),
+            or(gt(staffMembers.failedAttempts, 0), isNotNull(staffMembers.lockedUntil)),
           ),
         );
     },

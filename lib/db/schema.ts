@@ -18,7 +18,7 @@ export const restaurants = pgTable("restaurants", {
   serviceFeePercent: integer("service_fee_percent").notNull(),
   couvertCents: integer("couvert_cents").notNull(),
   requireFirstOrderApproval: boolean("require_first_order_approval").notNull(),
-  // Erros seguidos de PIN da equipe, para bloquear tentativas em série.
+  // Sem uso desde que o PIN conta por pessoa (staff_members.failed_attempts); sai num PR seguinte.
   staffFailedAttempts: integer("staff_failed_attempts").notNull().default(0),
   staffLockedUntil: bigint("staff_locked_until", { mode: "number" }),
 });
@@ -41,6 +41,9 @@ export const staffMembers = pgTable(
     active: boolean("active").notNull(),
     system: boolean("system").notNull().default(false),
     createdAt: text("created_at").notNull(),
+    // Erros seguidos de PIN desta pessoa e até quando o login dela fica parado (ver lib/staff-pin.ts).
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: bigint("locked_until", { mode: "number" }),
   },
   (table) => [uniqueIndex("staff_members_pin_per_restaurant").on(table.restaurantId, table.pinKey)],
 );

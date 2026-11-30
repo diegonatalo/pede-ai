@@ -1,13 +1,12 @@
 import type { Page } from "@playwright/test";
-import { collectErrors, expect, json, staffLogin, test, title } from "./fixtures";
+import { collectErrors, expect, fillStaffLogin, json, staffLogin, test, title } from "./fixtures";
 
 const baseURLOf = (page: Page) => new URL(page.url()).origin;
 
 test("o gerente vê o salão, os números do dia e os ajustes", async ({ page, restaurant }) => {
   await page.goto(restaurant.screen("gerente"));
   await expect(title(page, "Gerente")).toBeVisible();
-  await page.getByLabel("PIN").fill(restaurant.pins.manager);
-  await page.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(page, restaurant.ownerName, restaurant.pins.manager);
   const errors = collectErrors(page);
 
   // Salão: resumo e as 8 mesas do salão de exemplo.

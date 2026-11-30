@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { collectErrors, expect, joinAndOpenTab, json, staffLogin, test, title } from "./fixtures";
+import { collectErrors, expect, fillStaffLogin, joinAndOpenTab, json, staffLogin, test, title } from "./fixtures";
 
 /** Abre a mesa pela tela do garçom e lê o código mostrado. */
 const openTableOnScreen = async (waiter: Page, label: string) => {
@@ -17,11 +17,9 @@ test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browse
   // Login: PIN errado é recusado; o certo abre a tela.
   await waiter.goto(restaurant.screen("garcom"));
   await expect(title(waiter, "Garçom")).toBeVisible();
-  await waiter.getByLabel("PIN").fill("999999");
-  await waiter.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(waiter, restaurant.staffNames.waiter, "999999");
   await expect(waiter.getByText("PIN errado.")).toBeVisible();
-  await waiter.getByLabel("PIN").fill(restaurant.pins.waiter);
-  await waiter.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(waiter, restaurant.staffNames.waiter, restaurant.pins.waiter);
   await expect(waiter.getByRole("button", { name: "Agora" })).toBeVisible();
   // Daqui em diante, nenhum erro no console (o 401 do PIN errado acima é esperado).
   const errors = collectErrors(waiter);

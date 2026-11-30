@@ -451,42 +451,69 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.listStaff("waiter"))).toBe("forbidden");
     });
 
-    it("entra com o PIN da pessoa e recusa PIN errado", async () => {
+    const WAITER = "staff-demo-waiter";
+    const KITCHEN = "staff-demo-kitchen";
+
+    it("entra com a pessoa e o PIN dela e recusa PIN errado, de outra pessoa ou de quem não existe", async () => {
       const { store } = setup();
-      expect(unwrap(await store.verifyStaffPin("2222"))).toMatchObject({ role: "waiter", name: "Garçom da demo" });
-      expect(errorOf(await store.verifyStaffPin("9999"))).toBe("wrong_pin");
-      expect(errorOf(await store.verifyStaffPin("abc"))).toBe("wrong_pin");
+      expect(unwrap(await store.verifyStaffPin(WAITER, "2222"))).toMatchObject({ role: "waiter", name: "Garçom da demo" });
+      expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
+      expect(errorOf(await store.verifyStaffPin(WAITER, "abc"))).toBe("wrong_pin");
+      // O PIN certo de outra pessoa não serve para entrar como esta.
+      expect(errorOf(await store.verifyStaffPin(WAITER, "1111"))).toBe("wrong_pin");
+      expect(errorOf(await store.verifyStaffPin("ninguem", "2222"))).toBe("wrong_pin");
     });
 
-    it("bloqueia o login da equipe depois de muitos erros seguidos, por alguns minutos", async () => {
+    it("lista quem pode entrar, sem PIN e sem quem foi desativado", async () => {
+      const { store } = setup(["555666"]);
+      const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
+      unwrap(await store.setStaffActive(member.id, false, manager));
+      const options = await store.listStaffForLogin();
+      expect(options).toEqual([
+        { id: KITCHEN, name: "Cozinha da demo", role: "kitchen" },
+        { id: WAITER, name: "Garçom da demo", role: "waiter" },
+        { id: "staff-demo-manager", name: "Gerente da demo", role: "manager" },
+      ]);
+    });
+
+    it("bloqueia só a pessoa depois de 5 erros seguidos, por um tempo que dobra a cada bloqueio", async () => {
       const { store, advance } = setup();
-      for (let attempt = 1; attempt <= 20; attempt += 1) {
-        expect(errorOf(await store.verifyStaffPin("9999"))).toBe("wrong_pin");
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
       }
-      expect(errorOf(await store.verifyStaffPin("9999"))).toBe("locked");
-      expect(errorOf(await store.verifyStaffPin("2222"))).toBe("locked");
-      advance(2);
-      expect(unwrap(await store.verifyStaffPin("2222")).role).toBe("waiter");
+      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
+      // O resto da equipe continua entrando.
+      expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
+      advance(1);
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
+      }
+      // Segundo bloqueio: 2 minutos.
+      advance(1);
+      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
+      advance(1);
+      expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
     });
 
-    it("um PIN certo zera a contagem de erros", async () => {
+    it("um PIN certo zera a contagem de erros da pessoa", async () => {
       const { store } = setup();
-      for (let attempt = 1; attempt <= 19; attempt += 1) await store.verifyStaffPin("9999");
-      expect(unwrap(await store.verifyStaffPin("2222")).role).toBe("waiter");
-      for (let attempt = 1; attempt <= 20; attempt += 1) {
-        expect(errorOf(await store.verifyStaffPin("9999"))).toBe("wrong_pin");
+      for (let attempt = 1; attempt <= 4; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
+      expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
       }
-      expect(errorOf(await store.verifyStaffPin("9999"))).toBe("locked");
+      expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("locked");
     });
 
-    it("muitas tentativas ao mesmo tempo não passam do limite", async () => {
+    it("muitas tentativas ao mesmo tempo na mesma pessoa não passam do limite", async () => {
       const { store } = setup();
       const pins = Array.from({ length: 200 }, (_, i) => String(900000 + i));
-      const results = await Promise.all(pins.map((pin) => store.verifyStaffPin(pin)));
-      // só 20 PINs chegam a ser conferidos; as outras tentativas encontram o login bloqueado
-      expect(results.filter((result) => errorOf(result) === "wrong_pin")).toHaveLength(20);
-      expect(results.filter((result) => errorOf(result) === "locked")).toHaveLength(180);
-      expect(errorOf(await store.verifyStaffPin("2222"))).toBe("locked");
+      const results = await Promise.all(pins.map((pin) => store.verifyStaffPin(WAITER, pin)));
+      // só 5 PINs chegam a ser conferidos; as outras tentativas encontram o login dela bloqueado
+      expect(results.filter((result) => errorOf(result) === "wrong_pin")).toHaveLength(5);
+      expect(results.filter((result) => errorOf(result) === "locked")).toHaveLength(195);
+      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
+      expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
     });
 
     it("cadastra a pessoa com um PIN novo, sorteando outro se o primeiro já for de alguém", async () => {
@@ -495,8 +522,8 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(first).toMatchObject({ pin: "482913", member: { name: "Bruno", role: "waiter", active: true, system: false } });
       const second = unwrap(await store.createStaff({ name: "Carla", role: "kitchen" }, manager));
       expect(second.pin).toBe("650127");
-      expect(unwrap(await store.verifyStaffPin("482913")).name).toBe("Bruno");
-      expect(unwrap(await store.verifyStaffPin("650127")).name).toBe("Carla");
+      expect(unwrap(await store.verifyStaffPin(first.member.id, "482913")).name).toBe("Bruno");
+      expect(unwrap(await store.verifyStaffPin(second.member.id, "650127")).name).toBe("Carla");
     });
 
     it("só o gerente cadastra, com nome e papel válidos", async () => {
@@ -511,8 +538,8 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
       const reset = unwrap(await store.resetStaffPin(member.id, manager));
       expect(reset.pin).toBe("333444");
-      expect(errorOf(await store.verifyStaffPin("111222"))).toBe("wrong_pin");
-      expect(unwrap(await store.verifyStaffPin("333444")).id).toBe(member.id);
+      expect(errorOf(await store.verifyStaffPin(member.id, "111222"))).toBe("wrong_pin");
+      expect(unwrap(await store.verifyStaffPin(member.id, "333444")).id).toBe(member.id);
       expect(errorOf(await store.resetStaffPin("staff-demo-waiter", manager))).toBe("forbidden");
     });
 
@@ -520,9 +547,9 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       const { store } = setup(["555666", "777888"]);
       const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
       expect(unwrap(await store.setStaffActive(member.id, false, manager)).active).toBe(false);
-      expect(errorOf(await store.verifyStaffPin("555666"))).toBe("wrong_pin");
+      expect(errorOf(await store.verifyStaffPin(member.id, "555666"))).toBe("wrong_pin");
       unwrap(await store.setStaffActive(member.id, true, manager));
-      expect(unwrap(await store.verifyStaffPin("555666")).id).toBe(member.id);
+      expect(unwrap(await store.verifyStaffPin(member.id, "555666")).id).toBe(member.id);
 
       expect(errorOf(await store.setStaffActive("staff-demo-waiter", false, manager))).toBe("forbidden");
       unwrap(await store.setStaffActive(member.id, false, manager));

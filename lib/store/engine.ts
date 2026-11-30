@@ -3,7 +3,7 @@ import { isStaffRole } from "@/lib/api/identity";
 import { validateShares } from "@/lib/billing";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
-import { defaultStaffPinKey, generateStaffPin, isStaffPin, type StaffPinKey } from "@/lib/staff-pin";
+import { STAFF_PIN_POLICY, defaultStaffPinKey, generateStaffPin, isStaffPin, type StaffPinKey } from "@/lib/staff-pin";
 import {
   LIMITS,
   STAFF,
@@ -56,10 +56,6 @@ export type EngineOptions = {
 
 /** Quantas vezes um comando relê a mesa e tenta de novo quando outra pessoa gravou antes. */
 const MAX_ATTEMPTS = 3;
-
-/** Erros seguidos de PIN da equipe antes de bloquear o login, e por quanto tempo. */
-const STAFF_PIN_ATTEMPTS = 20;
-const STAFF_PIN_LOCK_MS = 2 * 60_000;
 
 /** Quantos PINs sortear antes de desistir quando o sorteado já é de outra pessoa. */
 const PIN_DRAWS = 8;
@@ -497,17 +493,25 @@ export const createStore = (
 
     getStaffMember: (staffId) => repo.findStaffById(staffId),
 
-    async verifyStaffPin(pin) {
-      if (!isStaffPin(pin)) return fail("wrong_pin");
-      // A tentativa é reservada antes de conferir o PIN: com qualquer número de tentativas ao
-      // mesmo tempo, passam no máximo STAFF_PIN_ATTEMPTS até o bloqueio.
-      const limit = { max: STAFF_PIN_ATTEMPTS, lockMs: STAFF_PIN_LOCK_MS };
-      if (!(await repo.claimStaffPinAttempt(now().getTime(), limit))) return fail("locked");
-      const restaurant = await repo.getRestaurant();
-      const member = await repo.findStaffByPinKey(pinKey(restaurant.id, pin));
+    async verifyStaffPin(staffId, pin) {
+      if (typeof staffId !== "string" || !isStaffPin(pin)) return fail("wrong_pin");
+      // Pessoa que não existe (ou foi desativada) responde como PIN errado, sem dizer qual dos dois.
+      const member = await repo.findStaffById(staffId);
       if (!member?.active) return fail("wrong_pin");
-      await repo.resetStaffPinAttempts();
+      // A tentativa é reservada antes de conferir o PIN: com qualquer número de tentativas ao
+      // mesmo tempo, passam no máximo STAFF_PIN_POLICY.every até o bloqueio da pessoa.
+      if (!(await repo.claimStaffPinAttempt(member.id, now().getTime(), STAFF_PIN_POLICY))) return fail("locked");
+      // O PIN é único no restaurante: a chave dele leva a uma pessoa só, que precisa ser a escolhida.
+      const owner = await repo.findStaffByPinKey(pinKey(member.restaurantId, pin));
+      if (owner?.id !== member.id) return fail("wrong_pin");
+      await repo.resetStaffPinAttempts(member.id);
       return ok(member);
+    },
+
+    async listStaffForLogin() {
+      return (await repo.listStaff())
+        .filter((member) => member.active)
+        .map(({ id, name, role }) => ({ id, name, role }));
     },
 
     async getEvents(afterSeq, sessionId) {

@@ -1,4 +1,4 @@
-import { collectErrors, createRestaurant, expect, staffLogin, test } from "./fixtures";
+import { collectErrors, createRestaurant, expect, fillStaffLogin, staffLogin, test } from "./fixtures";
 
 test("a API recusa restaurante que não existe", async ({ request }) => {
   const response = await request.get("/api/menu?r=nao-existe");
@@ -27,8 +27,7 @@ test("o login da equipe num restaurante não abre as telas de outro", async ({ p
   // Mesmo navegador, outro restaurante: pede o PIN de lá, e o daqui não serve.
   await page.goto(other.screen("garcom"));
   await expect(page.getByLabel("PIN")).toBeVisible();
-  await page.getByLabel("PIN").fill(restaurant.pins.waiter);
-  await page.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(page, other.staffNames.waiter, restaurant.pins.waiter);
   await expect(page.getByText("PIN errado.")).toBeVisible();
 
   // O primeiro continua aberto.

@@ -1,4 +1,4 @@
-import { collectErrors, expect, joinAndOpenTab, json, openTable, staffLogin, tabsOf, test } from "./fixtures";
+import { collectErrors, expect, fillStaffLogin, joinAndOpenTab, json, openTable, staffLogin, tabsOf, test } from "./fixtures";
 
 test("a cozinha e o bar preparam pela fila, e o cliente acompanha", async ({ browser, playwright, baseURL, restaurant }) => {
   const waiter = await playwright.request.newContext({ baseURL });
@@ -20,8 +20,7 @@ test("a cozinha e o bar preparam pela fila, e o cliente acompanha", async ({ bro
 
   const kitchen = await (await browser.newContext()).newPage();
   await kitchen.goto(restaurant.screen("cozinha"));
-  await kitchen.getByLabel("PIN").fill(restaurant.pins.kitchen);
-  await kitchen.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(kitchen, restaurant.staffNames.kitchen, restaurant.pins.kitchen);
   await expect(kitchen.getByRole("heading", { name: /^Novos/ })).toBeVisible();
   const errors = collectErrors(kitchen);
 

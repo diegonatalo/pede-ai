@@ -27,13 +27,27 @@ import type { RestaurantSettings, Store } from "@/types/store";
 const canUseScreen = (member: StaffMember, screen: StaffRole) => member.role === screen || member.role === "manager";
 
 /** O texto padrão do bloqueio fala com o cliente da mesa; aqui quem lê é a equipe. */
-export const STAFF_LOCKED_MESSAGE = "Muitos PINs errados. Espere alguns minutos e confira o seu PIN com o gerente.";
+export const STAFF_LOCKED_MESSAGE = "Muitos PINs errados para esta pessoa. Espere alguns minutos e confira o seu PIN com o gerente.";
 const staffLocked = () => error("locked", { body: { error: "locked", message: STAFF_LOCKED_MESSAGE } });
 
 /**
- * Entra numa tela da equipe com o PIN pessoal. O cookie guarda quem entrou em cada tela.
- * `guard` limita os PINs errados de um mesmo endereço, para uma pessoa sozinha não esgotar
- * as tentativas do restaurante e travar o login de toda a equipe.
+ * Quem aparece na tela de entrada de uma tela da equipe: as pessoas ativas que podem usá-la
+ * (o gerente entra em todas). Só nome e id, sem papel nem PIN.
+ */
+export const staffLoginOptions = async (store: Store, role: string | null): Promise<ApiResult> => {
+  if (!isStaffRole(role)) return error("invalid_input");
+  const members = await store.listStaffForLogin();
+  return success({
+    members: members
+      .filter((member) => member.role === role || member.role === "manager")
+      .map(({ id, name }) => ({ id, name })),
+  });
+};
+
+/**
+ * Entra numa tela da equipe com a pessoa escolhida e o PIN dela. O cookie guarda quem entrou
+ * em cada tela. Os erros contam por pessoa (ver `verifyStaffPin`); `guard` ainda limita os
+ * PINs errados de um mesmo endereço, em todas as pessoas e restaurantes.
  */
 export const staffLogin = async (
   store: Store,
@@ -43,9 +57,11 @@ export const staffLogin = async (
   restaurantId: string,
   guard?: FailureGuard,
 ): Promise<ApiResult> => {
-  if (!isRecord(body) || !isStaffRole(body.role) || typeof body.pin !== "string") return error("invalid_input");
+  if (!isRecord(body) || !isStaffRole(body.role) || typeof body.pin !== "string" || typeof body.staffId !== "string") {
+    return error("invalid_input");
+  }
   if (guard && (await guard.isBlocked())) return staffLocked();
-  const result = await store.verifyStaffPin(body.pin.trim());
+  const result = await store.verifyStaffPin(body.staffId, body.pin.trim());
   if (!result.ok) {
     if (result.error === "wrong_pin") await guard?.recordFailure();
     return result.error === "locked" ? staffLocked() : error(result.error);
