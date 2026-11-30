@@ -46,6 +46,9 @@ export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
         {options.map((tab) => {
           const parts = draft[tab.id] ?? 0;
           const name = tab.mine ? `${tab.customerName} (você)` : tab.customerName;
+          // A sua comanda fica na divisão: passar o item inteiro para outra pessoa é com o garçom.
+          const keepsMine = options.some((other) => other.mine && other.id !== tab.id && (draft[other.id] ?? 0) > 0);
+          const locked = tab.mine && parts > 0 && !keepsMine;
           return (
             <li key={tab.id} className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex min-h-11 items-center gap-3">
@@ -53,6 +56,7 @@ export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
                   type="checkbox"
                   className="size-5 accent-accent"
                   checked={parts > 0}
+                  disabled={locked}
                   onChange={(event) => setDraft(setParts(draft, tab.id, event.target.checked ? 1 : 0))}
                 />
                 <span>{name}</span>

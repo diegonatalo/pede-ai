@@ -21,7 +21,7 @@ export const allocateCents = (total: Cents, weights: number[]): Cents[] => {
   return shares;
 };
 
-export type SharesError = "empty" | "invalid_parts" | "duplicate_tab" | "unknown_tab";
+export type SharesError = "empty" | "invalid_parts" | "duplicate_tab" | "unknown_tab" | "owner_required";
 
 /** Confere a divisão de um item antes de gravar. `null` quando está tudo certo. */
 export const validateShares = (shares: ItemShare[], tabIds: string[]): SharesError | null => {
