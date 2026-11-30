@@ -1,11 +1,13 @@
 import type { Page } from "@playwright/test";
-import { collectErrors, expect, test } from "./fixtures";
+import { collectErrors, expect, fillStaffLogin, test } from "./fixtures";
 
-const loginOnScreen = async (page: Page, path: string, pin: string) => {
+const loginOnScreen = async (page: Page, path: string, name: string, pin: string) => {
   await page.goto(path);
-  await page.getByLabel("PIN").fill(pin);
-  await page.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(page, name, pin);
 };
+
+/** Os nomes que a tela de entrada oferece. */
+const loginNames = (page: Page) => page.getByLabel("Quem é você?").getByRole("option").allTextContents();
 
 test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o acesso ao ser desativado", async ({
   browser,
@@ -13,7 +15,7 @@ test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o aces
 }) => {
   const name = "Bruno";
   const manager = await (await browser.newContext()).newPage();
-  await loginOnScreen(manager, restaurant.screen("gerente"), restaurant.pins.manager);
+  await loginOnScreen(manager, restaurant.screen("gerente"), restaurant.ownerName, restaurant.pins.manager);
   await expect(manager.getByRole("heading", { level: 1, name: `Gerente · ${restaurant.ownerName}` })).toBeVisible();
   const errors = collectErrors(manager);
 
@@ -30,27 +32,41 @@ test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o aces
 
   // O garçom novo entra no próprio aparelho e aparece pelo nome.
   const waiter = await (await browser.newContext()).newPage();
-  await loginOnScreen(waiter, restaurant.screen("garcom"), pin);
+  await loginOnScreen(waiter, restaurant.screen("garcom"), name, pin);
   await expect(waiter.getByRole("heading", { level: 1, name: `Garçom · ${name}` })).toBeVisible();
 
-  // Desativado: perde o acesso na hora, mesmo com o cookie ainda válido.
+  // Desativado: perde o acesso na hora, mesmo com o cookie ainda válido, e some da entrada.
   await manager.getByRole("button", { name: `Desativar ${name}` }).click();
   await expect(manager.getByText(`Garçom · desativado`).first()).toBeVisible();
   await waiter.reload();
   await expect(waiter.getByLabel("PIN")).toBeVisible();
-  await waiter.getByLabel("PIN").fill(pin);
-  await waiter.getByRole("button", { name: "Entrar" }).click();
-  await expect(waiter.getByText("PIN errado.")).toBeVisible();
+  expect(await loginNames(waiter)).not.toContain(name);
 
   expect(errors).toEqual([]);
 });
 
-test("o PIN do garçom não abre a tela do gerente", async ({ page, restaurant }) => {
-  await loginOnScreen(page, restaurant.screen("gerente"), restaurant.pins.waiter);
-  await expect(page.getByText("Este PIN não dá acesso a esta tela.", { exact: false })).toBeVisible();
+test("a entrada do gerente só oferece quem é gerente", async ({ page, restaurant }) => {
+  await page.goto(restaurant.screen("gerente"));
+  await expect(page.getByLabel("PIN")).toBeVisible();
+  expect(await loginNames(page)).toEqual(["Escolha o seu nome", restaurant.ownerName]);
+});
+
+test("PINs errados bloqueiam só a pessoa, e o resto da equipe continua entrando", async ({ browser, restaurant }) => {
+  const attacker = await (await browser.newContext()).newPage();
+  await attacker.goto(restaurant.screen("garcom"));
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    await fillStaffLogin(attacker, restaurant.staffNames.waiter, String(100000 + attempt));
+    await expect(attacker.getByText("PIN errado.")).toBeVisible();
+  }
+  await fillStaffLogin(attacker, restaurant.staffNames.waiter, restaurant.pins.waiter);
+  await expect(attacker.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
+
+  const kitchen = await (await browser.newContext()).newPage();
+  await loginOnScreen(kitchen, restaurant.screen("cozinha"), restaurant.staffNames.kitchen, restaurant.pins.kitchen);
+  await expect(kitchen.getByRole("heading", { name: /^Novos/ })).toBeVisible();
 });
 
 test("o gerente pode usar a tela do garçom com o próprio PIN", async ({ page, restaurant }) => {
-  await loginOnScreen(page, restaurant.screen("garcom"), restaurant.pins.manager);
+  await loginOnScreen(page, restaurant.screen("garcom"), restaurant.ownerName, restaurant.pins.manager);
   await expect(page.getByRole("heading", { level: 1, name: `Garçom · ${restaurant.ownerName}` })).toBeVisible();
 });

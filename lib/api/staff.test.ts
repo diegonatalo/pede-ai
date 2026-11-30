@@ -21,6 +21,7 @@ import {
   setStaffTabStatus,
   setTeamActive,
   staffLogin,
+  staffLoginOptions,
   staffLogout,
   STAFF_LOCKED_MESSAGE,
   updateSettings,
@@ -32,24 +33,25 @@ import type { SessionSnapshot } from "@/types/store";
 
 const NOW = Date.parse("2026-11-18T20:00:00.000Z");
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
+const ID = { kitchen: "staff-demo-kitchen", waiter: "staff-demo-waiter", manager: "staff-demo-manager" } as const;
 
 describe("login da equipe", () => {
   const seatsOf = (result: ApiResult) => (result.staff as StaffIdentity).seats;
 
   it("entra com o PIN pessoal e guarda quem entrou em cada tela do restaurante", async () => {
     const store = createMemoryStore();
-    const waiter = await staffLogin(store, null, { role: "waiter", pin: SAMPLE_PINS.waiter }, NOW, "demo");
+    const waiter = await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo");
     expect(waiter.body).toEqual({ roles: ["waiter"], name: "Garçom da demo" });
     expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" } });
-    const both = await staffLogin(store, waiter.staff as StaffIdentity, { role: "kitchen", pin: SAMPLE_PINS.kitchen }, NOW, "demo");
+    const both = await staffLogin(store, waiter.staff as StaffIdentity, { role: "kitchen", staffId: ID.kitchen, pin: SAMPLE_PINS.kitchen }, NOW, "demo");
     expect(Object.keys(seatsOf(both)).sort()).toEqual(["demo:kitchen", "demo:waiter"]);
   });
 
   it("deixa o gerente usar a tela do garçom, mas não o garçom usar a do gerente", async () => {
     const store = createMemoryStore();
-    const manager = await staffLogin(store, null, { role: "waiter", pin: SAMPLE_PINS.manager }, NOW, "demo");
+    const manager = await staffLogin(store, null, { role: "waiter", staffId: ID.manager, pin: SAMPLE_PINS.manager }, NOW, "demo");
     expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo" });
-    expect(errorOf(await staffLogin(store, null, { role: "manager", pin: SAMPLE_PINS.waiter }, NOW, "demo"))).toBe(
+    expect(errorOf(await staffLogin(store, null, { role: "manager", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo"))).toBe(
       "wrong_screen",
     );
   });
@@ -61,7 +63,7 @@ describe("login da equipe", () => {
       isBlocked: () => limiter.isBlocked("staff-pin:x", NOW),
       recordFailure: () => limiter.recordFailure("staff-pin:x", NOW),
     };
-    const login = (pin: string) => staffLogin(store, null, { role: "waiter", pin }, NOW, "demo", guard);
+    const login = (pin: string) => staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin }, NOW, "demo", guard);
     // PIN certo não conta como erro.
     expect(errorOf(await login(SAMPLE_PINS.waiter))).toBe("ok");
     expect(errorOf(await login("9999"))).toBe("wrong_pin");
@@ -69,14 +71,34 @@ describe("login da equipe", () => {
     const blocked = await login(SAMPLE_PINS.waiter);
     expect(blocked.status).toBe(429);
     expect(blocked.body).toEqual({ error: "locked", message: STAFF_LOCKED_MESSAGE });
-    // Barrado pelo endereço, nem chega a gastar as tentativas do restaurante: outra pessoa ainda entra.
-    expect(errorOf(await staffLogin(store, null, { role: "waiter", pin: SAMPLE_PINS.waiter }, NOW, "demo"))).toBe("ok");
+    // Barrado pelo endereço, nem chega a gastar as tentativas da pessoa: de outro aparelho ela entra.
+    expect(
+      errorOf(await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo")),
+    ).toBe("ok");
   });
 
-  it("recusa PIN errado e papel de cliente", async () => {
+  it("recusa PIN errado, papel de cliente e login sem a pessoa", async () => {
     const store = createMemoryStore();
-    expect(errorOf(await staffLogin(store, null, { role: "waiter", pin: "9999" }, NOW, "demo"))).toBe("wrong_pin");
-    expect(errorOf(await staffLogin(store, null, { role: "customer", pin: "2222" }, NOW, "demo"))).toBe("invalid_input");
+    expect(errorOf(await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: "9999" }, NOW, "demo"))).toBe(
+      "wrong_pin",
+    );
+    expect(errorOf(await staffLogin(store, null, { role: "customer", staffId: ID.waiter, pin: "2222" }, NOW, "demo"))).toBe(
+      "invalid_input",
+    );
+    expect(errorOf(await staffLogin(store, null, { role: "waiter", pin: "2222" }, NOW, "demo"))).toBe("invalid_input");
+  });
+
+  it("mostra na entrada de cada tela só quem pode usá-la, sem papel nem PIN", async () => {
+    const store = createMemoryStore();
+    expect((await staffLoginOptions(store, "waiter")).body).toEqual({
+      members: [
+        { id: ID.waiter, name: "Garçom da demo" },
+        { id: ID.manager, name: "Gerente da demo" },
+      ],
+    });
+    expect((await staffLoginOptions(store, "manager")).body).toEqual({ members: [{ id: ID.manager, name: "Gerente da demo" }] });
+    expect(errorOf(await staffLoginOptions(store, "customer"))).toBe("invalid_input");
+    expect(errorOf(await staffLoginOptions(store, null))).toBe("invalid_input");
   });
 
   it("sai de uma tela ou de todas as do restaurante, sem mexer nas de outro", () => {
@@ -117,7 +139,7 @@ describe("equipe", () => {
     expect(pin).toMatch(/^\d{6}$/);
     expect(errorOf(await createTeamMember(store, manager, { name: "Bruno" }))).toBe("invalid_input");
 
-    const login = await staffLogin(store, null, { role: "waiter", pin }, NOW, "demo");
+    const login = await staffLogin(store, null, { role: "waiter", staffId: member.id, pin }, NOW, "demo");
     expect((login.body as { name: string }).name).toBe("Bruno");
 
     const reset = await resetTeamPin(store, manager, member.id);

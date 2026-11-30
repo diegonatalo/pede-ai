@@ -45,7 +45,7 @@ describe("cadastro do restaurante", () => {
 
     const store = storeFor(restaurant.id);
     expect((await store.getRestaurant()).name).toBe("Cantina da Ana");
-    const owner = await store.verifyStaffPin("818181");
+    const owner = await store.verifyStaffPin(`${restaurant.id}-owner`, "818181");
     expect(owner.ok && owner.value).toMatchObject({ id: `${restaurant.id}-owner`, name: "Ana", role: "manager" });
     expect((await listOwnRestaurants(registry, ANA)).body).toEqual({ restaurants: [restaurant] });
     expect((await listOwnRestaurants(registry, RUI)).body).toEqual({ restaurants: [] });

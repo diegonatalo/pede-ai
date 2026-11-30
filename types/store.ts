@@ -2,6 +2,7 @@ import type { SharesError } from "@/lib/billing";
 import type { Floor, FloorChange } from "@/lib/floor-editor";
 import type { MenuChange } from "@/lib/menu-editor";
 import type { RestaurantData } from "@/lib/restaurant-template";
+import type { StaffPinPolicy } from "@/lib/staff-pin";
 import type {
   Actor,
   CallReason,
@@ -160,8 +161,13 @@ export type Store = {
   createStaff(input: { name: string; role: StaffRole }, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   resetStaffPin(staffId: string, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   setStaffActive(staffId: string, active: boolean, actor: Actor): Promise<Result<StaffMember>>;
-  /** Acha a pessoa ativa pelo PIN; muitos erros seguidos bloqueiam o login da equipe por alguns minutos. */
-  verifyStaffPin(pin: string): Promise<Result<StaffMember>>;
+  /**
+   * Confere o PIN da pessoa escolhida. Erros seguidos bloqueiam só o login dela, por um tempo
+   * que cresce a cada bloqueio (`STAFF_PIN_POLICY` em lib/staff-pin.ts).
+   */
+  verifyStaffPin(staffId: string, pin: string): Promise<Result<StaffMember>>;
+  /** Quem pode entrar nas telas da equipe (pessoas ativas), só id, nome e papel: aparece antes do login. */
+  listStaffForLogin(): Promise<StaffLoginOption[]>;
   /** A pessoa, para conferir a cada requisição se ela continua ativa. */
   getStaffMember(staffId: string): Promise<StaffMember | null>;
   /**
@@ -197,8 +203,11 @@ export type SessionChanges = {
 
 export type NewEvent = Omit<StoreEvent, "seq">;
 
-/** Erros seguidos de PIN da equipe, para bloquear tentativas em série. */
+/** Erros seguidos de PIN de uma pessoa, para bloquear tentativas em série. */
 export type StaffGuard = { failedAttempts: number; lockedUntil?: number };
+
+/** O que a tela de entrada mostra de cada pessoa. */
+export type StaffLoginOption = Pick<StaffMember, "id" | "name" | "role">;
 
 export type SessionRef = { openAtTable: string } | { tabId: string } | { itemId: string } | { callId: string };
 
@@ -245,13 +254,14 @@ export type Repository = {
   /** Atualiza a pessoa; `pinKey` nulo mantém o PIN. `false` se o PIN novo já é de outra pessoa. */
   updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
   /**
-   * Reserva uma tentativa de PIN da equipe, numa operação só: `false` se o login está bloqueado.
-   * A tentativa número `max` ainda é conferida e bloqueia o login por `lockMs`. Reservar antes de
-   * conferir é o que limita as tentativas mesmo quando muitas chegam ao mesmo tempo.
+   * Reserva uma tentativa de PIN da pessoa, numa operação só: `false` se o login dela está
+   * bloqueado (ou ela não existe). A tentativa que completa um bloco de `policy.every` ainda é
+   * conferida e bloqueia pelo tempo de `staffPinLockMs`. Reservar antes de conferir é o que
+   * limita as tentativas mesmo quando muitas chegam ao mesmo tempo.
    */
-  claimStaffPinAttempt(nowMs: number, limit: { max: number; lockMs: number }): Promise<boolean>;
-  /** Zera a contagem depois de um PIN certo. */
-  resetStaffPinAttempts(): Promise<void>;
+  claimStaffPinAttempt(staffId: string, nowMs: number, policy: StaffPinPolicy): Promise<boolean>;
+  /** Zera a contagem da pessoa depois de um PIN certo. */
+  resetStaffPinAttempts(staffId: string): Promise<void>;
 };
 
 /** Restaurante no cadastro geral (sem os dados de dentro dele). */

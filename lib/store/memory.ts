@@ -3,7 +3,7 @@ import { ANONYMOUS_NAME } from "@/lib/privacy";
 import type { PushStore, PushSubscriptionRecord } from "@/lib/push";
 import { JOIN_LIMIT, windowActive, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import { RESTAURANT } from "@/lib/seed-data";
-import { defaultStaffPinKey, type StaffPinKey } from "@/lib/staff-pin";
+import { defaultStaffPinKey, staffPinLockMs, type StaffPinKey } from "@/lib/staff-pin";
 import { createStore, type EngineOptions } from "@/lib/store/engine";
 import type { MapSpot, MenuCategory, MenuItem, Restaurant, StaffMember, Table } from "@/types/domain";
 import type {
@@ -48,8 +48,8 @@ type RestaurantState = {
   menuItems: MenuItem[];
   sessions: Map<string, SessionRecord>;
   events: StoreEvent[];
-  staff: { member: StaffMember; pinKey: string }[];
-  guard: StaffGuard;
+  /** Cada pessoa com a chave do PIN e a contagem de erros dela. */
+  staff: { member: StaffMember; pinKey: string; guard: StaffGuard }[];
 };
 
 /** Todos os restaurantes de um processo (`pnpm dev`, `pnpm start` do E2E, CI). */
@@ -67,8 +67,8 @@ const stateFrom = (data: RestaurantData, pinKey: StaffPinKey): RestaurantState =
   staff: data.staff.map(({ pin, ...member }) => ({
     member: structuredClone(member),
     pinKey: pinKey(member.restaurantId, pin),
+    guard: { failedAttempts: 0 },
   })),
-  guard: { failedAttempts: 0 },
 });
 
 /**
@@ -220,7 +220,7 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
     async insertStaff(member, key, event) {
       const current = state();
       if (current.staff.some((entry) => entry.pinKey === key)) return false;
-      current.staff = [...current.staff, { member: structuredClone(member), pinKey: key }];
+      current.staff = [...current.staff, { member: structuredClone(member), pinKey: key, guard: { failedAttempts: 0 } }];
       push(event);
       return true;
     },
@@ -229,23 +229,27 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       const current = state();
       if (key !== null && current.staff.some((entry) => entry.pinKey === key && entry.member.id !== member.id)) return false;
       current.staff = current.staff.map((entry) =>
-        entry.member.id === member.id ? { member: structuredClone(member), pinKey: key ?? entry.pinKey } : entry,
+        entry.member.id === member.id ? { ...entry, member: structuredClone(member), pinKey: key ?? entry.pinKey } : entry,
       );
       push(event);
       return true;
     },
 
     // Sem `await` entre ler e gravar: no processo, cada reserva acontece inteira, uma de cada vez.
-    async claimStaffPinAttempt(nowMs, { max, lockMs }) {
-      const { guard } = state();
+    async claimStaffPinAttempt(staffId, nowMs, policy) {
+      const entry = state().staff.find((candidate) => candidate.member.id === staffId);
+      if (!entry) return false;
+      const { guard } = entry;
       if (guard.lockedUntil !== undefined && guard.lockedUntil > nowMs) return false;
       const attempts = guard.failedAttempts + 1;
-      state().guard = attempts >= max ? { failedAttempts: 0, lockedUntil: nowMs + lockMs } : { failedAttempts: attempts };
+      const lockMs = staffPinLockMs(attempts, policy);
+      entry.guard = lockMs === null ? { failedAttempts: attempts } : { failedAttempts: attempts, lockedUntil: nowMs + lockMs };
       return true;
     },
 
-    async resetStaffPinAttempts() {
-      state().guard = { failedAttempts: 0 };
+    async resetStaffPinAttempts(staffId) {
+      const entry = state().staff.find((candidate) => candidate.member.id === staffId);
+      if (entry) entry.guard = { failedAttempts: 0 };
     },
   };
 };

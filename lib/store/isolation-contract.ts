@@ -121,9 +121,10 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
 
     it("o PIN de um restaurante não entra no outro", async () => {
       const { a, b } = await setup();
-      expect(unwrap(await b.verifyStaffPin("707070")).id).toBe("dono-b");
-      expect(errorOf(await a.verifyStaffPin("707070"))).toBe("wrong_pin");
-      expect(errorOf(await b.verifyStaffPin("2222"))).toBe("wrong_pin");
+      expect(unwrap(await b.verifyStaffPin("dono-b", "707070")).id).toBe("dono-b");
+      expect(errorOf(await a.verifyStaffPin("dono-b", "707070"))).toBe("wrong_pin");
+      expect(errorOf(await b.verifyStaffPin("staff-demo-waiter", "2222"))).toBe("wrong_pin");
+      expect((await b.listStaffForLogin()).map((member) => member.id)).toEqual(["dono-b"]);
       expect(await b.getStaffMember("staff-demo-waiter")).toBeNull();
       expect(await a.getStaffMember("dono-b")).toBeNull();
       expect(errorOf(await b.setStaffActive("staff-demo-waiter", false, { role: "manager", staffId: "dono-b" }))).toBe(
@@ -141,7 +142,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       // A continua inteira.
       expect((await a.listOpenSessions()).map((entry) => entry.session.id)).toEqual([session.id]);
       expect((await a.getMenu()).items.length).toBeGreaterThan(0);
-      expect(unwrap(await a.verifyStaffPin("2222")).id).toBe("staff-demo-waiter");
+      expect(unwrap(await a.verifyStaffPin("staff-demo-waiter", "2222")).id).toBe("staff-demo-waiter");
     });
 
     it("apaga nomes, observações e recados só das mesas fechadas antes do prazo", async () => {

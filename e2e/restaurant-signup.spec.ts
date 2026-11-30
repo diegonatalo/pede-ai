@@ -1,4 +1,4 @@
-import { collectErrors, expect, test, title } from "./fixtures";
+import { collectErrors, expect, fillStaffLogin, test, title } from "./fixtures";
 
 // Conta e endereço novos a cada execução: os testes podem rodar de novo contra o mesmo servidor.
 const unique = () => `${Date.now() % 1e8}${Math.floor(Math.random() * 1e3)}`;
@@ -51,10 +51,8 @@ test("o dono cadastra o restaurante, entra como gerente pela conta e a equipe us
   // Num aparelho do restaurante: o PIN de outro restaurante não entra; o do dono, sim.
   const device = await (await browser.newContext()).newPage();
   await device.goto(`/r/${slug}/garcom`);
-  await device.getByLabel("PIN").fill(restaurant.pins.waiter);
-  await device.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(device, "Diego", restaurant.pins.waiter);
   await expect(device.getByText("PIN errado.")).toBeVisible();
-  await device.getByLabel("PIN").fill(pin);
-  await device.getByRole("button", { name: "Entrar" }).click();
+  await fillStaffLogin(device, "Diego", pin);
   await expect(device.getByRole("heading", { level: 1, name: "Garçom · Diego" })).toBeVisible();
 });

@@ -54,6 +54,8 @@ export type TestRestaurant = {
   /** PIN de cada papel: o do gerente é o do dono; garçom e cozinha são cadastrados pela equipe. */
   pins: Record<StaffRole, string>;
   staffNames: Record<StaffRole, string>;
+  /** Id de cada pessoa, que o login pede junto com o PIN. */
+  staffIds: Record<StaffRole, string>;
   /** Id da mesa pelo nome mostrado ("Mesa 3"). */
   table: (label: string) => string;
   /** Id do item do cardápio pelo nome ("Chope"). */
@@ -78,16 +80,21 @@ export const createRestaurant = async (owner: APIRequestContext, baseURL: string
 
   const created = await owner.post("/api/account/restaurants", json({ name: "Casa Teste", slug }));
   expect(created.ok(), await created.text()).toBe(true);
-  const { pin: managerPin } = await created.json();
+  const { pin: managerPin, restaurant: createdRestaurant } = await created.json();
+  const ownerStaffId = `${createdRestaurant.id}-owner`;
 
   const api = (path: string) => withRestaurant(path, slug);
-  expect((await owner.post(api("/api/staff/login"), json({ role: "manager", pin: managerPin }))).ok()).toBe(true);
+  const managerLogin = json({ role: "manager", staffId: ownerStaffId, pin: managerPin });
+  expect((await owner.post(api("/api/staff/login"), managerLogin)).ok()).toBe(true);
   const staffNames: Record<StaffRole, string> = { manager: ownerName, waiter: "Garçom Teste", kitchen: "Cozinha Teste" };
   const pins: Record<StaffRole, string> = { manager: managerPin, waiter: "", kitchen: "" };
+  const staffIds: Record<StaffRole, string> = { manager: ownerStaffId, waiter: "", kitchen: "" };
   for (const role of ["waiter", "kitchen"] as const) {
     const member = await owner.post(api("/api/staff/team?role=manager"), json({ name: staffNames[role], role }));
     expect(member.ok(), await member.text()).toBe(true);
-    pins[role] = (await member.json()).pin;
+    const body = await member.json();
+    pins[role] = body.pin;
+    staffIds[role] = body.member.id;
   }
 
   const overview = await (await owner.get(api("/api/staff/overview?role=manager"))).json();
@@ -104,6 +111,7 @@ export const createRestaurant = async (owner: APIRequestContext, baseURL: string
     ownerName,
     pins,
     staffNames,
+    staffIds,
     table: lookup(tables, "mesa"),
     item: lookup(items, "item"),
     screen: (path) => `/r/${slug}/${path}`,
@@ -123,8 +131,18 @@ export const test = base.extend<{ restaurant: TestRestaurant }>({
 });
 
 export const staffLogin = async (device: APIRequestContext, restaurant: TestRestaurant, role: StaffRole) => {
-  const response = await device.post(restaurant.api("/api/staff/login"), json({ role, pin: restaurant.pins[role] }));
+  const response = await device.post(
+    restaurant.api("/api/staff/login"),
+    json({ role, staffId: restaurant.staffIds[role], pin: restaurant.pins[role] }),
+  );
   expect(response.ok()).toBe(true);
+};
+
+/** Na tela de entrada da equipe (já aberta): escolhe a pessoa, digita o PIN e entra. */
+export const fillStaffLogin = async (page: Page, name: string, pin: string) => {
+  await page.getByLabel("Quem é você?").selectOption({ label: name });
+  await page.getByLabel("PIN").fill(pin);
+  await page.getByRole("button", { name: "Entrar" }).click();
 };
 
 /** O garçom abre a mesa e devolve o código para o cliente. */

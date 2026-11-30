@@ -64,7 +64,7 @@ test("rotas da equipe exigem PIN e papel", async ({ playwright, baseURL, restaur
   const { api } = restaurant;
   const device = await playwright.request.newContext({ baseURL });
   expect((await device.get(api("/api/staff/overview?role=waiter"))).status()).toBe(401);
-  expect((await device.post(api("/api/staff/login"), json({ role: "waiter", pin: "000000" }))).status()).toBe(401);
+  expect((await device.post(api("/api/staff/login"), json({ role: "waiter", staffId: restaurant.staffIds.waiter, pin: "000000" }))).status()).toBe(401);
   await staffLogin(device, restaurant, "kitchen");
   expect((await device.get(api("/api/staff/overview?role=kitchen"))).ok()).toBe(true);
   expect((await device.get(api("/api/staff/overview?role=waiter"))).status()).toBe(401);
