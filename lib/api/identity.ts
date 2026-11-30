@@ -7,8 +7,14 @@ export const STAFF_ROLES: readonly StaffRole[] = ["kitchen", "waiter", "manager"
 /** Aparelho do cliente: a mesa em que entrou e as comandas que abriu nela. */
 export type CustomerIdentity = { sessionId: string; tabIds: string[]; exp: number };
 
-/** Pessoa da equipe que entrou numa tela. */
-export type StaffSeat = { id: string; name: string };
+/**
+ * Pessoa da equipe que entrou numa tela, com a versão do PIN dela naquele momento: um PIN novo
+ * derruba o assento. Cookie antigo, sem a versão, conta como a versão inicial (0).
+ */
+export type StaffSeat = { id: string; name: string; pinVersion?: number };
+
+/** A versão do PIN com que a pessoa entrou nesta tela. */
+export const seatPinVersion = (seat: StaffSeat) => seat.pinVersion ?? 0;
 
 /**
  * Aparelho da equipe: quem entrou em cada tela de cada restaurante (um aparelho pode abrir várias
@@ -45,7 +51,10 @@ export const parseCustomerIdentity = (value: unknown, nowMs: number): CustomerId
 };
 
 const isSeat = (value: unknown): value is StaffSeat =>
-  isRecord(value) && typeof value.id === "string" && typeof value.name === "string";
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.name === "string" &&
+  (value.pinVersion === undefined || (Number.isInteger(value.pinVersion) && (value.pinVersion as number) >= 0));
 
 export const parseStaffIdentity = (value: unknown, nowMs: number): StaffIdentity | null => {
   if (!isRecord(value)) return null;
@@ -54,7 +63,7 @@ export const parseStaffIdentity = (value: unknown, nowMs: number): StaffIdentity
   const parsed: Partial<Record<string, StaffSeat>> = {};
   for (const [key, seat] of Object.entries(seats)) {
     if (!SEAT_KEY.test(key) || !isSeat(seat)) return null;
-    parsed[key] = { id: seat.id, name: seat.name };
+    parsed[key] = { id: seat.id, name: seat.name, ...(seat.pinVersion !== undefined && { pinVersion: seat.pinVersion }) };
   }
   return Object.keys(parsed).length > 0 ? { seats: parsed, exp } : null;
 };

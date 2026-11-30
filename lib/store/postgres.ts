@@ -95,6 +95,7 @@ const toStaff = (row: typeof staffMembers.$inferSelect): StaffMember => ({
   role: row.role as StaffMember["role"],
   active: row.active,
   system: row.system,
+  pinVersion: row.pinVersion,
   createdAt: row.createdAt,
 });
 
@@ -568,7 +569,13 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
         await atomic(db, (tx) => [
           tx
             .update(staffMembers)
-            .set({ name: member.name, role: member.role, active: member.active, ...(key !== null && { pinKey: key }) })
+            .set({
+              name: member.name,
+              role: member.role,
+              active: member.active,
+              // PIN novo sobe a versão no próprio UPDATE: os cookies com a versão anterior caem.
+              ...(key !== null && { pinKey: key, pinVersion: sql`${staffMembers.pinVersion} + 1` }),
+            })
             .where(and(eq(staffMembers.id, member.id), eq(staffMembers.restaurantId, restaurantId))),
           tx.insert(events).values(eventRow(event, restaurantId)),
         ] as const);
@@ -766,8 +773,10 @@ export const createPostgresPushStore = ({ db }: { db: Db }): PushStore => {
         .values(record)
         .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: replaceAll(pushSubscriptions, ["endpoint"]) });
     },
-    async remove(endpoint) {
-      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
+    async remove(endpoint, restaurantId) {
+      await db
+        .delete(pushSubscriptions)
+        .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.restaurantId, restaurantId)));
     },
     async listForRestaurant(restaurantId) {
       return db.select().from(pushSubscriptions).where(eq(pushSubscriptions.restaurantId, restaurantId));

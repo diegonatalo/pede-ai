@@ -23,8 +23,17 @@ export const describePushStoreContract = (makeStore: () => PushStore) => {
         ["https://push.example/1", "s2"],
       ]);
       expect((await store.listForRestaurant("rest-b")).map((entry) => entry.endpoint)).toEqual(["https://push.example/2"]);
-      await store.remove("https://push.example/1");
+      await store.remove("https://push.example/1", "demo");
       expect(await store.listForRestaurant("demo")).toEqual([]);
+    });
+
+    it("não apaga a inscrição de outro restaurante", async () => {
+      const store = makeStore();
+      await store.save(record("https://push.example/b", "rest-b"));
+      await store.remove("https://push.example/b", "demo");
+      expect((await store.listForRestaurant("rest-b")).map((entry) => entry.endpoint)).toEqual(["https://push.example/b"]);
+      await store.remove("https://push.example/b", "rest-b");
+      expect(await store.listForRestaurant("rest-b")).toEqual([]);
     });
   });
 };

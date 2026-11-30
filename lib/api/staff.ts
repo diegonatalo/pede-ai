@@ -1,4 +1,4 @@
-import { roleOf } from "@/lib/actor";
+import { roleOf, staffIdOf } from "@/lib/actor";
 import { isRecord, optionalString } from "@/lib/api/body";
 import {
   IDENTITY_TTL_MS,
@@ -67,7 +67,8 @@ export const staffLogin = async (
   if (!result.ok) return result.error === "locked" ? staffLocked() : error(result.error);
   const member = result.value;
   if (!canUseScreen(member, body.role)) return error("wrong_screen");
-  const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, body.role)]: { id: member.id, name: member.name } };
+  const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
+  const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, body.role)]: seat };
   const staff = { seats, exp: now + IDENTITY_TTL_MS };
   return success({ roles: rolesOf(staff, restaurantId), name: member.name }, { staff });
 };
@@ -275,8 +276,24 @@ export const createTeamMember = async (store: Store, actor: StaffActor, body: un
   return fromResult(await store.createStaff({ name: body.name, role: body.role }, actor));
 };
 
-export const resetTeamPin = async (store: Store, actor: StaffActor, staffId: string) =>
-  fromResult(await store.resetStaffPin(staffId, actor));
+/**
+ * Gera outro PIN. A versão do PIN sobe e as sessões abertas da pessoa caem; se o gerente trocou o
+ * próprio PIN, este aparelho continua dentro (as telas dele ganham a versão nova).
+ */
+export const resetTeamPin = async (
+  store: Store,
+  actor: StaffActor,
+  staffId: string,
+  identity: StaffIdentity | null = null,
+): Promise<ApiResult> => {
+  const result = await store.resetStaffPin(staffId, actor);
+  if (!result.ok || !identity || staffIdOf(actor) !== staffId) return fromResult(result);
+  const { pinVersion } = result.value.member;
+  const seats = Object.fromEntries(
+    Object.entries(identity.seats).map(([key, seat]) => [key, seat?.id === staffId ? { ...seat, pinVersion } : seat]),
+  );
+  return success(result.value, { staff: { seats, exp: identity.exp } });
+};
 
 export const setTeamActive = async (store: Store, actor: StaffActor, staffId: string, body: unknown): Promise<ApiResult> => {
   if (!isRecord(body) || typeof body.active !== "boolean") return error("invalid_input");

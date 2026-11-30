@@ -87,7 +87,7 @@ describe("dono entra como gerente", () => {
     expect(result.body).toEqual({ slug: "cantina" });
     expect(result.staff?.seats).toEqual({
       "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
-      [`${restaurantId}:manager`]: { id: `${restaurantId}-owner`, name: "Ana" },
+      [`${restaurantId}:manager`]: { id: `${restaurantId}-owner`, name: "Ana", pinVersion: 0 },
     });
     expect(result.staff?.exp).toBeGreaterThan(NOW);
   });

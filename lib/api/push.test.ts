@@ -6,7 +6,7 @@ import { createMemoryPushStore } from "@/lib/store/memory";
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
 const waiter = { role: "waiter" as const, staffId: "w1", name: "Bruno" };
 const kitchen = { role: "kitchen" as const, staffId: "k1", name: "Caio" };
-const subscription = { endpoint: "https://push.example/1", keys: { p256dh: "chave", auth: "segredo" } };
+const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/1", keys: { p256dh: "chave", auth: "segredo" } };
 const NOW = "2026-11-20T20:00:00.000Z";
 
 describe("avisos da equipe", () => {
@@ -22,7 +22,23 @@ describe("avisos da equipe", () => {
     expect(await pushStore.listForRestaurant("demo")).toEqual([
       { endpoint: subscription.endpoint, p256dh: "chave", auth: "segredo", restaurantId: "demo", staffId: "w1", createdAt: NOW },
     ]);
-    expect(errorOf(await unsubscribePush(pushStore, waiter, { endpoint: subscription.endpoint }))).toBe("ok");
+    expect(errorOf(await unsubscribePush(pushStore, waiter, "demo", { endpoint: subscription.endpoint }))).toBe("ok");
+    expect(await pushStore.listForRestaurant("demo")).toEqual([]);
+  });
+
+  it("só desinscreve o aparelho no restaurante em que ele se inscreveu", async () => {
+    const pushStore = createMemoryPushStore();
+    await subscribePush(pushStore, waiter, "rest-b", { subscription }, NOW, true);
+    expect(errorOf(await unsubscribePush(pushStore, waiter, "demo", { endpoint: subscription.endpoint }))).toBe("ok");
+    expect(await pushStore.listForRestaurant("rest-b")).toHaveLength(1);
+  });
+
+  it("recusa endereço fora dos serviços de push", async () => {
+    const pushStore = createMemoryPushStore();
+    const elsewhere = { ...subscription, endpoint: "https://interno.example/hook" };
+    expect(errorOf(await subscribePush(pushStore, waiter, "demo", { subscription: elsewhere }, NOW, true))).toBe(
+      "invalid_input",
+    );
     expect(await pushStore.listForRestaurant("demo")).toEqual([]);
   });
 
@@ -33,6 +49,6 @@ describe("avisos da equipe", () => {
       "invalid_input",
     );
     expect(errorOf(await subscribePush(pushStore, waiter, "demo", { subscription }, NOW, false))).toBe("invalid_input");
-    expect(errorOf(await unsubscribePush(pushStore, waiter, {}))).toBe("invalid_input");
+    expect(errorOf(await unsubscribePush(pushStore, waiter, "demo", {}))).toBe("invalid_input");
   });
 });
