@@ -18,9 +18,6 @@ export const restaurants = pgTable("restaurants", {
   serviceFeePercent: integer("service_fee_percent").notNull(),
   couvertCents: integer("couvert_cents").notNull(),
   requireFirstOrderApproval: boolean("require_first_order_approval").notNull(),
-  // Sem uso desde que o PIN conta por pessoa (staff_members.failed_attempts); sai num PR seguinte.
-  staffFailedAttempts: integer("staff_failed_attempts").notNull().default(0),
-  staffLockedUntil: bigint("staff_locked_until", { mode: "number" }),
 });
 
 /**
