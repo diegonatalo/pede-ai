@@ -49,14 +49,16 @@ export const joinTable = async (
   guard?: JoinGuard,
 ): Promise<ApiResult> => {
   if (!isRecord(body) || typeof body.code !== "string") return error("invalid_input");
-  if (guard && (await guard.isBlocked())) return error("locked");
+  if (guard && !(await guard.claim())) return error("locked");
   const session = await store.getOpenSessionByTable(tableId);
-  if (!session) return error("session_closed");
-  const verified = await store.verifyJoinCode(session.id, body.code.trim());
-  if (!verified.ok) {
-    if (verified.error === "wrong_code") await guard?.recordFailure();
-    return error(verified.error);
+  if (!session) {
+    await guard?.refund();
+    return error("session_closed");
   }
+  const verified = await store.verifyJoinCode(session.id, body.code.trim());
+  // Só código errado conta contra o endereço: o resto devolve a tentativa reservada.
+  if (verified.ok || verified.error !== "wrong_code") await guard?.refund();
+  if (!verified.ok) return error(verified.error);
   // Quem já estava nesta mesa mantém as comandas; outra mesa começa do zero.
   const tabIds = identity?.sessionId === session.id ? identity.tabIds : [];
   return success({ sessionId: session.id }, { customer: renew({ sessionId: session.id, tabIds }, now) });

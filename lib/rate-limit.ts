@@ -6,12 +6,19 @@ import { createHmac } from "node:crypto";
  */
 export const JOIN_LIMIT = { failures: 15, windowMs: 10 * 60_000 } as const;
 
-/** Contagem de falhas numa janela de tempo, guardada por chave. */
+/**
+ * Contagem de tentativas numa janela de tempo, guardada por chave. A tentativa é reservada
+ * ANTES de conferir o código ou o PIN, numa operação só: conferir primeiro e somar o erro
+ * depois deixava passar quantas tentativas chegassem ao mesmo tempo.
+ */
 export type RateLimiter = {
-  /** Já passou do limite na janela atual? */
-  isBlocked(key: string, nowMs: number): Promise<boolean>;
-  /** Soma uma falha (começa uma janela nova se a anterior acabou). */
-  recordFailure(key: string, nowMs: number): Promise<void>;
+  /**
+   * Soma uma tentativa (começa uma janela nova se a anterior acabou) e diz se ela ainda
+   * cabe no limite. A contagem para em `failures + 1`.
+   */
+  claim(key: string, nowMs: number): Promise<boolean>;
+  /** Devolve uma tentativa reservada que não era erro (código ou PIN certo). */
+  refund(key: string, nowMs: number): Promise<void>;
   /** Apaga contagens de janelas que começaram antes de `beforeMs`. Devolve quantas. */
   prune(beforeMs: number): Promise<number>;
 };
@@ -19,7 +26,34 @@ export type RateLimiter = {
 export type RateLimitConfig = { failures: number; windowMs: number };
 
 /** Limite de erros de quem está tentando (o endereço de internet), já com a chave dele. */
-export type FailureGuard = { isBlocked: () => Promise<boolean>; recordFailure: () => Promise<void> };
+export type FailureGuard = { claim: () => Promise<boolean>; refund: () => Promise<void> };
+
+/** O limitador preso a uma chave, no relógio da requisição. */
+export const guardFor = (limiter: RateLimiter, key: string, now: () => number = Date.now): FailureGuard => ({
+  claim: () => limiter.claim(key, now()),
+  refund: () => limiter.refund(key, now()),
+});
+
+/**
+ * A rede de quem tentou: o próprio endereço no IPv4 e a faixa /64 no IPv6, que costuma ser
+ * de um aparelho só e troca de endereço à vontade (contar o endereço inteiro dava uma
+ * tentativa nova a cada um dos 2^64 endereços da faixa).
+ */
+export const networkOf = (ip: string): string => {
+  const clean = ip.trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(clean);
+  if (mapped) return mapped[1];
+  if (!clean.includes(":")) return clean;
+  const [head, tail] = clean.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups =
+    tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups
+    .slice(0, 4)
+    .map((group) => (Number.parseInt(group, 16) || 0).toString(16))
+    .join(":")}::/64`;
+};
 
 export type Attempt = { key: string; nowMs: number; windowMs: number; max: number };
 
@@ -44,4 +78,4 @@ export const clientIp = (headers: Headers) =>
  * (endereço de internet é dado pessoal).
  */
 export const rateKey = (scope: string, ip: string, secret: string) =>
-  `${scope}:${createHmac("sha256", secret).update(ip).digest("base64url").slice(0, 32)}`;
+  `${scope}:${createHmac("sha256", secret).update(networkOf(ip)).digest("base64url").slice(0, 32)}`;

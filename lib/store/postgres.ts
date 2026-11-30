@@ -22,7 +22,7 @@ import type { Db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { ANONYMOUS_NAME } from "@/lib/privacy";
 import type { PushStore } from "@/lib/push";
-import { JOIN_LIMIT, windowActive, type CountAttempt, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
+import { JOIN_LIMIT, type CountAttempt, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import type { RestaurantData } from "@/lib/restaurant-template";
 import { defaultStaffPinKey, type StaffPinKey } from "@/lib/staff-pin";
 import type {
@@ -727,22 +727,28 @@ export const createPostgresRateLimiter = ({
   windowMs = JOIN_LIMIT.windowMs,
 }: { db: Db } & Partial<RateLimitConfig>): RateLimiter => {
   return {
-    async isBlocked(key, nowMs) {
-      const [row] = await db.select().from(rateLimits).where(eq(rateLimits.key, key));
-      return Boolean(row && windowActive(row.windowStart, nowMs, windowMs) && row.count >= failures);
-    },
-    async recordFailure(key, nowMs) {
+    // Um INSERT … ON CONFLICT só: a linha fica travada durante ele, então duas reservas ao
+    // mesmo tempo nunca leem a mesma contagem.
+    async claim(key, nowMs) {
       const expired = sql`${rateLimits.windowStart} <= ${nowMs - windowMs}`;
-      await db
+      const [row] = await db
         .insert(rateLimits)
         .values({ key, count: 1, windowStart: nowMs })
         .onConflictDoUpdate({
           target: rateLimits.key,
           set: {
-            count: sql`case when ${expired} then 1 else ${rateLimits.count} + 1 end`,
+            count: sql`case when ${expired} then 1 else least(${rateLimits.count} + 1, ${failures + 1}) end`,
             windowStart: sql`case when ${expired} then ${nowMs} else ${rateLimits.windowStart} end`,
           },
-        });
+        })
+        .returning({ count: rateLimits.count });
+      return row.count <= failures;
+    },
+    async refund(key, nowMs) {
+      await db
+        .update(rateLimits)
+        .set({ count: sql`greatest(${rateLimits.count} - 1, 0)` })
+        .where(and(eq(rateLimits.key, key), gt(rateLimits.windowStart, nowMs - windowMs)));
     },
     async prune(beforeMs) {
       const removed = await db.delete(rateLimits).where(lt(rateLimits.windowStart, beforeMs)).returning({ key: rateLimits.key });

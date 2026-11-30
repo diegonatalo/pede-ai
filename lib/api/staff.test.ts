@@ -1,3 +1,4 @@
+import { guardFor } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
 import type { StaffIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
@@ -59,10 +60,7 @@ describe("login da equipe", () => {
   it("conta os PINs errados de quem tenta e barra quem passou do limite, mesmo com o PIN certo", async () => {
     const store = createMemoryStore();
     const limiter = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
-    const guard = {
-      isBlocked: () => limiter.isBlocked("staff-pin:x", NOW),
-      recordFailure: () => limiter.recordFailure("staff-pin:x", NOW),
-    };
+    const guard = guardFor(limiter, "staff-pin:x", () => NOW);
     const login = (pin: string) => staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin }, NOW, "demo", guard);
     // PIN certo não conta como erro.
     expect(errorOf(await login(SAMPLE_PINS.waiter))).toBe("ok");
