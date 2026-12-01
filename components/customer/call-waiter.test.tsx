@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CallWaiter } from "@/components/customer/call-waiter";
+import { ERROR_MESSAGES } from "@/lib/api/result";
 import { TABLES } from "@/lib/seed-data";
 import type { CustomerView } from "@/lib/views";
 import type { WaiterCall } from "@/types/domain";
@@ -59,5 +60,13 @@ describe("CallWaiter", () => {
     render(<CallWaiter view={view([call("acknowledged")])} tabId="a" refresh={vi.fn(async () => {})} />);
     expect(screen.getByRole("status")).toHaveTextContent("O garçom está a caminho");
     expect(screen.queryByRole("button", { name: "Não preciso mais" })).not.toBeInTheDocument();
+  });
+  it("mostra o aviso quando a equipe já foi chamada há pouco", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ error: "call_too_soon", message: ERROR_MESSAGES.call_too_soon }, { status: 429 }),
+    );
+    render(<CallWaiter view={view([])} tabId="a" refresh={vi.fn(async () => {})} />);
+    await userEvent.click(screen.getByRole("button", { name: "Chamar o garçom" }));
+    expect(await screen.findByText(ERROR_MESSAGES.call_too_soon)).toBeInTheDocument();
   });
 });

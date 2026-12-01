@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineOptions } from "@/lib/store/engine";
+import { LIMITS } from "@/lib/store/input";
 import type { Result, Store } from "@/types/store";
 
 /**
@@ -451,6 +452,47 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(
         errorOf(await store.createCall({ sessionId: session.id, tabId: stranger.id, reason: "question" }, "customer")),
       ).toBe("not_found");
+    });
+  });
+
+  describe("limites contra spam do cliente", () => {
+    it("recusa comanda nova com a mesa no limite, e libera quando uma fecha", async () => {
+      const { store, session, couple } = await openTable();
+      // A mesa já tem 2 comandas abertas.
+      for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) {
+        unwrap(await store.createTab({ sessionId: session.id, customerName: `Pessoa ${index}`, peopleCount: 1 }, "customer"));
+      }
+      expect(
+        errorOf(await store.createTab({ sessionId: session.id, customerName: "Mais um", peopleCount: 1 }, "customer")),
+      ).toBe("too_many_tabs");
+      expect(
+        errorOf(await store.createTab({ sessionId: session.id, customerName: "Mais um", peopleCount: 1 }, "waiter")),
+      ).toBe("too_many_tabs");
+      // Comanda paga deixa de contar.
+      unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
+      unwrap(await store.createTab({ sessionId: session.id, customerName: "Mais um", peopleCount: 1 }, "customer"));
+    });
+
+    it("limita os chamados abertos por comanda e o intervalo entre eles", async () => {
+      const { store, session, couple, friend, advance } = await openTable();
+      const call = (tabId?: string) =>
+        store.createCall({ sessionId: session.id, ...(tabId !== undefined && { tabId }), reason: "question" }, "customer");
+      const first = unwrap(await call(couple.id));
+      // Logo em seguida, da mesma comanda: espera o intervalo. Outra comanda chama na hora.
+      expect(errorOf(await call(couple.id))).toBe("call_too_soon");
+      unwrap(await call(friend.id));
+      advance(LIMITS.callIntervalSeconds / 60);
+      const second = unwrap(await call(couple.id));
+      advance(1);
+      // Dois chamados abertos: o terceiro só depois que um for resolvido.
+      expect(errorOf(await call(couple.id))).toBe("too_many_calls");
+      unwrap(await store.setCallStatus(first.id, "acknowledged", "waiter"));
+      expect(errorOf(await call(couple.id))).toBe("too_many_calls");
+      unwrap(await store.setCallStatus(second.id, "resolved", "customer"));
+      unwrap(await call(couple.id));
+      // Chamado da mesa, sem comanda, conta à parte com as mesmas regras.
+      unwrap(await call());
+      expect(errorOf(await call())).toBe("call_too_soon");
     });
   });
 

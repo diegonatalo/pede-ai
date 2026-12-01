@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/customer";
 import type { CustomerIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
+import { LIMITS } from "@/lib/store/input";
 import { createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
 import type { CustomerView } from "@/lib/views";
 import type { OrderItem, Tab, WaiterCall } from "@/types/domain";
@@ -213,6 +214,21 @@ describe("pedidos e itens", () => {
   });
 });
 
+describe("limite de comandas", () => {
+  it("recusa comanda nova quando a mesa chegou ao limite", async () => {
+    const { store, join, openTab } = await setup();
+    let identity = await join();
+    // O casal e a amiga já abriram 2 comandas.
+    for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) {
+      identity = (await openTab(identity, `Pessoa ${index}`)).identity;
+    }
+    const refused = await createCustomerTab(store, identity, { customerName: "Mais um", peopleCount: 1 }, NOW);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: "too_many_tabs", message: expect.stringContaining("Chame o garçom") });
+    expect(refused.customer).toBeUndefined();
+  });
+});
+
 describe("chamados e feed", () => {
   it("chama o garçom pela própria comanda e desiste do chamado", async () => {
     const { store, couple, friend } = await setup();
@@ -226,6 +242,14 @@ describe("chamados e feed", () => {
       "forbidden",
     );
     expect((await setCustomerCallStatus(store, couple.identity, call.id, { to: "resolved" })).status).toBe(200);
+  });
+
+  it("recusa chamado repetido com status e mensagem claros", async () => {
+    const { store, couple } = await setup();
+    expect((await createCustomerCall(store, couple.identity, { tabId: couple.tab.id, reason: "question" })).status).toBe(200);
+    const again = await createCustomerCall(store, couple.identity, { tabId: couple.tab.id, reason: "bill" });
+    expect(again.status).toBe(429);
+    expect(again.body).toMatchObject({ error: "call_too_soon", message: expect.stringContaining("Espere") });
   });
 
   it("avisa quando algo mudou na mesa", async () => {

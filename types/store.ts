@@ -51,6 +51,12 @@ export type StoreError =
   | "floor_full"
   /** Mesa aberta agora não pode sair do salão. */
   | "table_in_use"
+  /** Mesa no limite de comandas abertas. */
+  | "too_many_tabs"
+  /** Comanda no limite de chamados abertos. */
+  | "too_many_calls"
+  /** Chamado novo da mesma comanda antes do intervalo mínimo. */
+  | "call_too_soon"
   | SharesError;
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: StoreError };

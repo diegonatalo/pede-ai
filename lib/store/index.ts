@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { RESTAURANT } from "@/lib/seed-data";
 import { createStore } from "@/lib/store/engine";
+import { storeKind } from "@/lib/store/kind";
 import type { PushStore } from "@/lib/push";
 import type { RateLimiter } from "@/lib/rate-limit";
 import {
@@ -31,17 +32,7 @@ const holder = globalThis as typeof globalThis & {
 
 const methodsOf = (store: Store) => Object.keys(store).sort().join(",");
 
-type Env = Record<string, string | undefined>;
-
-/**
- * Qual banco usar. Postgres na Vercel (`VERCEL`) ou quando pedido (`PEDE_AI_STORE=postgres`, que no
- * computador usa a branch `dev` do Neon do `.env.local`). No resto (`pnpm dev`, testes e E2E), memória.
- */
-export const storeKind = (env: Env): "postgres" | "memory" => {
-  // Na Vercel, sem banco, o app gravaria pedidos e contas na memória e os perderia: melhor parar.
-  if (env.VERCEL && !env.DATABASE_URL) throw new Error("pede-ai: DATABASE_URL ausente na Vercel.");
-  return env.DATABASE_URL && (env.VERCEL || env.PEDE_AI_STORE === "postgres") ? "postgres" : "memory";
-};
+export { storeKind };
 
 /** Mundo em memória do processo, refeito no `next dev` se o motor ganhou métodos novos. */
 const memoryWorld = () => {

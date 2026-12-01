@@ -13,6 +13,12 @@ export const LIMITS = {
   couvertCents: 10_000,
   joinAttempts: 5,
   joinLockMinutes: 5,
+  /** Comandas abertas (ou com a conta pedida) por mesa: freia quem cria comandas sem parar. */
+  openTabsPerSession: 20,
+  /** Chamados ainda não resolvidos por comanda (ou da mesa, sem comanda). */
+  openCallsPerTab: 2,
+  /** Intervalo mínimo entre dois chamados da mesma comanda; cada chamado avisa o celular da equipe. */
+  callIntervalSeconds: 30,
 } as const;
 
 export const STAFF: readonly Role[] = ["waiter", "manager"];

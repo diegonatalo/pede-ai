@@ -9,7 +9,12 @@ import { assertDevDatabase } from "./lib/dev-database";
 const envFiles = [".env", ".env.production", ".env.local", ".env.production.local"]
   .map((name) => join(__dirname, name))
   .filter((file) => existsSync(file));
-assertDevDatabase(Object.assign({}, ...envFiles.map((file) => parseEnv(readFileSync(file, "utf8"))), process.env));
+const env: Record<string, string | undefined> = Object.assign(
+  {},
+  ...envFiles.map((file) => parseEnv(readFileSync(file, "utf8"))),
+  process.env,
+);
+assertDevDatabase(env);
 
 const CI = Boolean(process.env.CI);
 // Uma porta por pasta (20000 a 29999), para um projeto nunca testar o servidor de outro,
@@ -36,5 +41,8 @@ export default defineConfig({
     // Porta ocupada é erro: quem está nela pode ser outro app, com outro banco.
     reuseExistingServer: false,
     timeout: 180_000,
+    // Em produção fora da Vercel, a memória precisa ser pedida (lib/store/kind.ts). Quem já escolheu
+    // o banco (`postgres` no CI ou no .env.local) continua com ele.
+    env: { PEDE_AI_STORE: env.PEDE_AI_STORE || "memory" },
   },
 });
