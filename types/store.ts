@@ -131,6 +131,8 @@ export type Store = {
   openSession(tableId: string, joinCode: string, actor: Actor): Promise<Result<TableSession>>;
   /** Código da mesa, para o garçom mostrar ao cliente. */
   getJoinCode(sessionId: string, actor: Actor): Promise<Result<string>>;
+  /** Códigos de todas as mesas abertas (id da sessão → código), numa leitura só. */
+  listJoinCodes(actor: Actor): Promise<Result<Record<string, string>>>;
   /** Confere o código digitado; bloqueia a sessão por alguns minutos depois de muitos erros. */
   verifyJoinCode(sessionId: string, code: string): Promise<Result<true>>;
   getOpenSessionByTable(tableId: string): Promise<TableSession | null>;
@@ -138,8 +140,11 @@ export type Store = {
   /** Todas as mesas abertas, para a cozinha, o garçom e o gerente. */
   listOpenSessions(): Promise<SessionSnapshot[]>;
   closeSession(sessionId: string, actor: Actor): Promise<Result<TableSession>>;
-  /** Mesas abertas agora e as abertas desde `since` (inclusive as já fechadas), para o gerente. */
-  listSessionsSince(since: IsoDateTime, actor: Actor): Promise<Result<SessionSnapshot[]>>;
+  /**
+   * Mesas abertas agora e as abertas desde `since` (inclusive as já fechadas), para o gerente.
+   * Com `until`, só as abertas antes dele (as abertas agora vêm sempre).
+   */
+  listSessionsSince(since: IsoDateTime, actor: Actor, until?: IsoDateTime): Promise<Result<SessionSnapshot[]>>;
 
   createTab(
     input: { sessionId: string; customerName: string; peopleCount: number },
@@ -236,8 +241,10 @@ export type Repository = {
 
   findSessionId(ref: SessionRef): Promise<string | null>;
   loadSession(sessionId: string): Promise<SessionRecord | null>;
-  /** Mesas abertas, ou abertas e as criadas a partir de `since` (ISO). */
-  listSessions(filter: { since?: IsoDateTime }): Promise<SessionRecord[]>;
+  /** Mesas abertas, ou abertas e as criadas a partir de `since` e antes de `until` (ISO). */
+  listSessions(filter: { since?: IsoDateTime; until?: IsoDateTime }): Promise<SessionRecord[]>;
+  /** Id e código de cada mesa aberta, sem carregar comandas e itens. */
+  listOpenJoinCodes(): Promise<{ sessionId: string; joinCode: string }[]>;
   /** Cria a mesa. `false` se a mesa já tem uma sessão aberta. */
   insertSession(record: Omit<SessionRecord, "version">, event: NewEvent): Promise<boolean>;
   /**

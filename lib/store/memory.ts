@@ -159,13 +159,21 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       return record ? structuredClone(record) : null;
     },
 
-    async listSessions({ since }) {
+    async listSessions({ since, until }) {
       const sinceMs = since ? Date.parse(since) : Number.POSITIVE_INFINITY;
+      const untilMs = until ? Date.parse(until) : Number.POSITIVE_INFINITY;
       return structuredClone(
-        [...state().sessions.values()].filter(
-          (record) => record.session.status === "open" || Date.parse(record.session.openedAt) >= sinceMs,
-        ),
+        [...state().sessions.values()].filter((record) => {
+          const opened = Date.parse(record.session.openedAt);
+          return record.session.status === "open" || (opened >= sinceMs && opened < untilMs);
+        }),
       );
+    },
+
+    async listOpenJoinCodes() {
+      return [...state().sessions.values()]
+        .filter((record) => record.session.status === "open")
+        .map((record) => ({ sessionId: record.session.id, joinCode: record.secret.joinCode }));
     },
 
     async insertSession(record, event) {

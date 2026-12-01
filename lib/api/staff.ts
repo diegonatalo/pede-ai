@@ -108,12 +108,13 @@ export const getStaffOverview = async (store: Store, actor: StaffActor): Promise
     store.getRestaurant(),
     store.getEvents(Number.MAX_SAFE_INTEGER),
   ]);
-  // O código da mesa aparece para quem atende, não para a cozinha.
+  // O código da mesa aparece para quem atende, não para a cozinha. Uma leitura só, para todas as mesas.
   const joinCodes: Record<string, string> = {};
   if (roleOf(actor) !== "kitchen") {
-    for (const { session } of sessions) {
-      const code = await store.getJoinCode(session.id, actor);
-      if (code.ok) joinCodes[session.id] = code.value;
+    const codes = await store.listJoinCodes(actor);
+    if (codes.ok) {
+      // Só das sessões da lista acima (uma mesa aberta entre as duas leituras fica para a próxima).
+      for (const { session } of sessions) if (session.id in codes.value) joinCodes[session.id] = codes.value[session.id];
     }
   }
   // Quem está na tela, para o cabeçalho ("Garçom · Bruno").
@@ -220,7 +221,10 @@ export const updateSettings = async (store: Store, actor: StaffActor, body: unkn
   return fromResult(await store.updateRestaurant(settings, actor));
 };
 
-/** Números do dia para o gerente. `since` é o início do dia no fuso de quem pede. */
+/**
+ * Números do período para o gerente. `since` é o início do dia no fuso de quem pede; sem `until`,
+ * o período vai até o teto de `MAX_PERIOD_DAYS` dias, para nunca carregar o histórico inteiro.
+ */
 export const getManagerReport = async (
   store: Store,
   actor: StaffActor,
@@ -228,10 +232,11 @@ export const getManagerReport = async (
   until: string | null = null,
 ): Promise<ApiResult> => {
   const start = since ? Date.parse(since) : Number.NaN;
-  const end = until ? Date.parse(until) : Number.POSITIVE_INFINITY;
-  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return error("invalid_input");
-  if (Number.isFinite(end) && (end - start) / 86_400_000 > MAX_PERIOD_DAYS + 1) return error("invalid_input");
-  const sessions = await store.listSessionsSince(new Date(start).toISOString(), actor);
+  const end = until ? Date.parse(until) : start + MAX_PERIOD_DAYS * 86_400_000;
+  // `new Date(end)` fora do intervalo de datas do JavaScript também é inválido.
+  if (Number.isNaN(start) || Number.isNaN(new Date(end).getTime()) || end <= start) return error("invalid_input");
+  if ((end - start) / 86_400_000 > MAX_PERIOD_DAYS + 1) return error("invalid_input");
+  const sessions = await store.listSessionsSince(new Date(start).toISOString(), actor, new Date(end).toISOString());
   if (!sessions.ok) return error(sessions.error);
   // Mesas abertas no período (a lista do store também traz as abertas agora, de qualquer dia).
   const inPeriod = sessions.value.filter(({ session }) => {
