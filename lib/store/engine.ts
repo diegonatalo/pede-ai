@@ -273,6 +273,8 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const customerName = cleanText(input.customerName, LIMITS.customerName);
         if (!customerName || !isIntInRange(input.peopleCount, 1, LIMITS.peopleCount)) return { result: fail("invalid_input") };
+        const openTabs = record.tabs.filter((tab) => tab.status === "open" || tab.status === "bill_requested");
+        if (openTabs.length >= LIMITS.openTabsPerSession) return { result: fail("too_many_tabs") };
         const tab: Tab = {
           id: newId(),
           sessionId: record.session.id,
@@ -416,6 +418,12 @@ export const createStore = (
         if (!["question", "bill", "other"].includes(input.reason)) return { result: fail("invalid_input") };
         const message = cleanOptionalText(input.message, LIMITS.callMessage);
         if (message === null) return { result: fail("invalid_input") };
+        // Chamados da mesma comanda (ou da mesa, sem comanda): cada um avisa o celular da equipe.
+        const sameTab = record.calls.filter((call) => call.tabId === input.tabId);
+        if (sameTab.filter((call) => call.status !== "resolved").length >= LIMITS.openCallsPerTab)
+          return { result: fail("too_many_calls") };
+        const last = Math.max(...sameTab.map((call) => Date.parse(call.createdAt)));
+        if (now().getTime() - last < LIMITS.callIntervalSeconds * 1000) return { result: fail("call_too_soon") };
         const call: WaiterCall = {
           id: newId(),
           sessionId: record.session.id,
