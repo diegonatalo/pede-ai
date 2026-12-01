@@ -285,11 +285,16 @@ describe("cardápio, configuração e feed", () => {
     await placeStaffOrder(store, "waiter", { tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 2 }] });
     await setStaffTabStatus(store, "waiter", tab.id, { to: "paid" });
 
-    const since = "2000-01-01T00:00:00.000Z";
+    // Sem `until`, o período vai até MAX_PERIOD_DAYS dias depois de `since`.
+    const since = new Date(Date.now() - 86_400_000).toISOString();
     const result = await getManagerReport(store, "manager", since);
     expect(result.body).toMatchObject({ since, report: { revenueCents: 2860, paidTabs: 1, peopleServed: 2, itemsSold: 2 } });
     expect(errorOf(await getManagerReport(store, "waiter", since))).toBe("forbidden");
     expect(errorOf(await getManagerReport(store, "manager", null))).toBe("invalid_input");
+    // Começo antigo sem fim não carrega o histórico inteiro: a mesa de hoje fica fora do período.
+    const old = await getManagerReport(store, "manager", "2000-01-01T00:00:00.000Z");
+    expect(old.body).toMatchObject({ report: { revenueCents: 0, paidTabs: 0 } });
+    expect(errorOf(await getManagerReport(store, "manager", "+275760-09-13T00:00:00.000Z"))).toBe("invalid_input");
   });
 
   it("filtra o relatório pelo período e devolve as linhas das planilhas", async () => {

@@ -165,6 +165,16 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(unwrap(await store.getJoinCode(session.id, "waiter"))).toBe("1234");
     });
 
+    it("lista os códigos das mesas abertas numa leitura só, só para a equipe", async () => {
+      const { store, session } = await openTable();
+      const other = unwrap(await store.openSession("mesa-1", "5678", "waiter"));
+      expect(errorOf(await store.listJoinCodes("customer"))).toBe("forbidden");
+      expect(unwrap(await store.listJoinCodes("waiter"))).toEqual({ [session.id]: "1234", [other.id]: "5678" });
+      // Mesa fechada sai da lista.
+      unwrap(await store.closeSession(other.id, "waiter"));
+      expect(unwrap(await store.listJoinCodes("manager"))).toEqual({ [session.id]: "1234" });
+    });
+
     it("bloqueia o código depois de 5 erros e libera depois de 5 minutos", async () => {
       const { store, session, advance } = await openTable();
       for (let attempt = 1; attempt < 5; attempt += 1) {
@@ -418,6 +428,12 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       // A mesa fechada antes do período fica de fora; a aberta aparece sempre.
       const later = unwrap(await store.listSessionsSince("2026-11-18T20:30:00.000Z", "manager"));
       expect(later.map((entry) => entry.table.id)).toEqual(["mesa-1"]);
+      // Com `until`, a fechada depois do fim também sai; a aberta agora continua.
+      const before = unwrap(await store.listSessionsSince("2026-11-18T03:00:00.000Z", "manager", "2026-11-18T19:00:00.000Z"));
+      expect(before.map((entry) => entry.table.id)).toEqual(["mesa-1"]);
+      const until = unwrap(await store.listSessionsSince("2026-11-18T03:00:00.000Z", "manager", "2026-11-18T21:00:00.000Z"));
+      expect(until.map((entry) => entry.table.id)).toEqual(["mesa-3", "mesa-1"]);
+      expect(errorOf(await store.listSessionsSince("2026-11-18T03:00:00.000Z", "manager", "amanhã"))).toBe("invalid_input");
 
       expect(errorOf(await store.listSessionsSince("2026-11-18T03:00:00.000Z", "waiter"))).toBe("forbidden");
       expect(errorOf(await store.listSessionsSince("ontem", "manager"))).toBe("invalid_input");

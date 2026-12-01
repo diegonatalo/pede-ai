@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authBaseURL, authSecret, missingSecretOnVercel } from "@/lib/auth/config";
+import { authBaseURL, authRateLimitEnabled, authSecret, missingSecretOnVercel } from "@/lib/auth/config";
 
 const SITE = "https://dn-pede-ai.vercel.app";
 
@@ -36,5 +36,19 @@ describe("missingSecretOnVercel", () => {
     expect(missingSecretOnVercel({ VERCEL: "1" })).toBe(true);
     expect(missingSecretOnVercel({ VERCEL: "1", SESSION_SECRET: "x" })).toBe(false);
     expect(missingSecretOnVercel({})).toBe(false);
+  });
+});
+
+describe("authRateLimitEnabled", () => {
+  it("liga sempre em produção, na Vercel ou fora dela", () => {
+    expect(authRateLimitEnabled({ NODE_ENV: "production" })).toBe(true);
+    expect(authRateLimitEnabled({ NODE_ENV: "production", VERCEL: "1" })).toBe(true);
+    expect(authRateLimitEnabled({ VERCEL: "1" })).toBe(true);
+  });
+
+  it("fica desligado no desenvolvimento e quando o E2E pede", () => {
+    expect(authRateLimitEnabled({ NODE_ENV: "development" })).toBe(false);
+    expect(authRateLimitEnabled({ NODE_ENV: "test" })).toBe(false);
+    expect(authRateLimitEnabled({ NODE_ENV: "production", AUTH_RATE_LIMIT: "off" })).toBe(false);
   });
 });

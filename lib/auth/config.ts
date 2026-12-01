@@ -27,3 +27,11 @@ export const authSecret = (env: Env) => env.BETTER_AUTH_SECRET || readSessionSec
 /** Na Vercel sem chave fixa, cada instância teria a própria chave e as sessões cairiam. */
 export const missingSecretOnVercel = (env: Env) =>
   Boolean(env.VERCEL) && !env.BETTER_AUTH_SECRET && !env.SESSION_SECRET;
+
+/**
+ * Limite de tentativas do login: sempre ligado em produção (na Vercel ou num `next start` em
+ * outro servidor). O E2E desliga com `AUTH_RATE_LIMIT=off` (playwright.config.ts), porque todos
+ * os testes vêm do mesmo endereço e criam contas mais rápido que o limite de cadastro.
+ */
+export const authRateLimitEnabled = (env: Env) =>
+  env.AUTH_RATE_LIMIT !== "off" && (env.NODE_ENV === "production" || Boolean(env.VERCEL));

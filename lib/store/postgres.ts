@@ -427,10 +427,24 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return record ?? null;
     },
 
-    async listSessions({ since }) {
+    async listSessions({ since, until }) {
       const open = eq(tableSessions.status, "open");
       // Datas em ISO UTC comparam certo como texto.
-      return loadRecords(since ? (or(open, gte(tableSessions.openedAt, since)) as SQL) : open);
+      const period = since
+        ? until
+          ? and(gte(tableSessions.openedAt, since), lt(tableSessions.openedAt, until))
+          : gte(tableSessions.openedAt, since)
+        : undefined;
+      return loadRecords(period ? (or(open, period) as SQL) : open);
+    },
+
+    async listOpenJoinCodes() {
+      const rows = await db
+        .select({ sessionId: tableSessions.id, joinCode: tableSessions.joinCode })
+        .from(tableSessions)
+        .where(and(eq(tableSessions.restaurantId, restaurantId), eq(tableSessions.status, "open")))
+        .orderBy(asc(tableSessions.n));
+      return rows;
     },
 
     async insertSession({ session, secret }, event) {

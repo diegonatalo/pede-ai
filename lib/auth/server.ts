@@ -3,7 +3,7 @@ import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { deleteOwnedRestaurants } from "@/lib/api/account";
-import { authBaseURL, authSecret, missingSecretOnVercel, USER_NAME_MAX } from "@/lib/auth/config";
+import { authBaseURL, authRateLimitEnabled, authSecret, missingSecretOnVercel, USER_NAME_MAX } from "@/lib/auth/config";
 import { guardAccountRoutes, limitUser } from "@/lib/auth-guard";
 import { createAuthRateLimit } from "@/lib/auth/rate-limit";
 import { db } from "@/lib/db";
@@ -46,11 +46,11 @@ export const createAuth = (env: Env = process.env) => {
     database: database(env),
     // excluir a conta sempre pede a senha (lib/auth-guard.ts)
     hooks: { before: guardAccountRoutes() },
-    // Limite de tentativas só na Vercel, contado no Postgres quando o app o usa. No `next start`
-    // local (E2E), todos os testes vêm do mesmo endereço e criariam contas mais rápido que o
-    // limite de cadastro (3 a cada 10 s).
+    // Limite de tentativas sempre em produção, contado no Postgres quando o app o usa. O E2E
+    // desliga com AUTH_RATE_LIMIT=off: todos os testes vêm do mesmo endereço e criariam contas
+    // mais rápido que o limite de cadastro (3 a cada 10 s).
     rateLimit: {
-      enabled: Boolean(env.VERCEL),
+      enabled: authRateLimitEnabled(env),
       // a senha de quem já está logado não pode ser adivinhada pela exclusão da conta
       customRules: { "/delete-user": { window: 60, max: 5 } },
       ...(storeKind(env) === "postgres" && {

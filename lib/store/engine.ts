@@ -211,6 +211,12 @@ export const createStore = (
       return record && requireOpen(record) ? ok(record.secret.joinCode) : fail("not_found");
     },
 
+    async listJoinCodes(actor) {
+      if (!can(actor, STAFF)) return fail("forbidden");
+      const codes = await repo.listOpenJoinCodes();
+      return ok(Object.fromEntries(codes.map(({ sessionId, joinCode }) => [sessionId, joinCode])));
+    },
+
     verifyJoinCode: (sessionId, code) =>
       mutate(sessionId, (record) => {
         if (!requireOpen(record)) return { result: fail("session_closed") };
@@ -249,10 +255,12 @@ export const createStore = (
       return structuredClone(records.filter(requireOpen).map((record) => snapshot(record, tables)));
     },
 
-    async listSessionsSince(since, actor) {
+    async listSessionsSince(since, actor, until) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
-      if (Number.isNaN(Date.parse(since))) return fail("invalid_input");
-      const [records, tables] = await Promise.all([repo.listSessions({ since }), repo.listTables()]);
+      if (Number.isNaN(Date.parse(since)) || (until !== undefined && Number.isNaN(Date.parse(until)))) {
+        return fail("invalid_input");
+      }
+      const [records, tables] = await Promise.all([repo.listSessions({ since, until: until && new Date(until).toISOString() }), repo.listTables()]);
       return ok(records.map((record) => snapshot(record, tables)));
     },
 

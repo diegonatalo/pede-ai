@@ -42,7 +42,8 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 180_000,
     // Em produção fora da Vercel, a memória precisa ser pedida (lib/store/kind.ts). Quem já escolheu
-    // o banco (`postgres` no CI ou no .env.local) continua com ele.
-    env: { PEDE_AI_STORE: env.PEDE_AI_STORE || "memory" },
+    // o banco (`postgres` no CI ou no .env.local) continua com ele. Cada teste cria a própria
+    // conta, então o limite de tentativas do login fica desligado.
+    env: { PEDE_AI_STORE: env.PEDE_AI_STORE || "memory", AUTH_RATE_LIMIT: "off" },
   },
 });
