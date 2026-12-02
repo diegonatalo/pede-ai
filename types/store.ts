@@ -23,8 +23,12 @@ import type {
   TabStatus,
   Table,
   TableSession,
+  TeamMember,
   WaiterCall,
 } from "@/types/domain";
+
+/** Situação do PIN de uma pessoa: erros seguidos e até quando o login dela fica parado (ms). */
+export type StaffPinGuard = { staffId: string; failedAttempts: number; lockedUntil?: number };
 
 export type StoreError =
   | "not_found"
@@ -167,11 +171,16 @@ export type Store = {
   setCallStatus(callId: string, to: CallStatus, actor: Actor): Promise<Result<WaiterCall>>;
 
   /** Equipe do restaurante, sem os PINs (só o gerente). */
-  listStaff(actor: Actor): Promise<Result<StaffMember[]>>;
+  listStaff(actor: Actor): Promise<Result<TeamMember[]>>;
   /** Cadastra a pessoa e devolve o PIN gerado, que só aparece desta vez. */
   createStaff(input: { name: string; role: StaffRole }, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   resetStaffPin(staffId: string, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   setStaffActive(staffId: string, active: boolean, actor: Actor): Promise<Result<StaffMember>>;
+  /**
+   * Zera os PINs errados e o bloqueio da pessoa (só o gerente). É a saída quando alguém trava o
+   * login de outra pessoa de propósito; gerar um PIN novo também destrava.
+   */
+  unlockStaff(staffId: string, actor: Actor): Promise<Result<StaffMember>>;
   /**
    * Confere o PIN da pessoa escolhida. Erros seguidos bloqueiam só o login dela, por um tempo
    * que cresce a cada bloqueio (`STAFF_PIN_POLICY` em lib/staff-pin.ts).
@@ -264,7 +273,10 @@ export type Repository = {
   findStaffById(staffId: string): Promise<StaffMember | null>;
   /** Grava a pessoa nova. `false` se a chave do PIN já é de outra pessoa do restaurante. */
   insertStaff(member: StaffMember, pinKey: string, event: NewEvent): Promise<boolean>;
-  /** Atualiza a pessoa; `pinKey` nulo mantém o PIN. `false` se o PIN novo já é de outra pessoa. */
+  /**
+   * Atualiza a pessoa; `pinKey` nulo mantém o PIN. Com PIN novo, a versão sobe e os erros e o
+   * bloqueio dela são zerados. `false` se o PIN novo já é de outra pessoa.
+   */
   updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
   /**
    * Reserva uma tentativa de PIN da pessoa, numa operação só: `false` se o login dela está
@@ -273,8 +285,10 @@ export type Repository = {
    * limita as tentativas mesmo quando muitas chegam ao mesmo tempo.
    */
   claimStaffPinAttempt(staffId: string, nowMs: number, policy: StaffPinPolicy): Promise<boolean>;
-  /** Zera a contagem da pessoa depois de um PIN certo. */
+  /** Zera a contagem e o bloqueio da pessoa (PIN certo ou gerente destravando). */
   resetStaffPinAttempts(staffId: string): Promise<void>;
+  /** Erros seguidos e bloqueio de cada pessoa que tem algum (para a lista do gerente). */
+  listStaffPinGuards(): Promise<StaffPinGuard[]>;
 };
 
 /** Restaurante no cadastro geral (sem os dados de dentro dele). */

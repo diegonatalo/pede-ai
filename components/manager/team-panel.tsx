@@ -6,7 +6,7 @@ import { BUTTON, CARD, INPUT, LABEL, SELECT } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
 import { cn } from "@/lib/cn";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
-import type { StaffMember, StaffRole } from "@/types/domain";
+import type { StaffRole, TeamMember } from "@/types/domain";
 
 type Props = {
   /** Pessoa que está usando a tela do gerente (não pode desativar a si mesma). */
@@ -17,28 +17,38 @@ type NewPin = { name: string; pin: string };
 
 const ROLES: StaffRole[] = ["waiter", "kitchen", "manager"];
 
+/** Situação do PIN na lista: travado agora, ou quantos erros seguidos já tem. */
+const pinStatus = (member: TeamMember) => {
+  if (member.pinLocked) return " · PIN travado";
+  if (member.failedPinAttempts === 1) return " · 1 PIN errado";
+  if (member.failedPinAttempts > 1) return ` · ${member.failedPinAttempts} PINs errados`;
+  return "";
+};
+
 /**
- * Equipe do restaurante: cadastrar quem trabalha, ver o PIN gerado uma vez só, trocar o PIN
- * e desativar quem saiu. Pessoas fixas do sistema aparecem, mas não podem ser alteradas.
+ * Equipe do restaurante: cadastrar quem trabalha, ver o PIN gerado uma vez só, trocar o PIN,
+ * destravar quem errou o PIN (ou foi travado por outra pessoa) e desativar quem saiu. Pessoas
+ * fixas do sistema aparecem, mas não podem ser alteradas (só destravadas).
  */
 export const TeamPanel = ({ meId }: Props) => {
   const apiRequest = useApi();
-  const [team, setTeam] = useState<StaffMember[] | null>(null);
+  const [team, setTeam] = useState<TeamMember[] | null>(null);
   const [name, setName] = useState("");
   const [role, setRole] = useState<StaffRole>("waiter");
   const [newPin, setNewPin] = useState<NewPin | null>(null);
   const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const response = await apiRequest<StaffMember[]>("/api/staff/team?role=manager");
+    const response = await apiRequest<TeamMember[]>("/api/staff/team?role=manager");
     if (response.ok) setTeam(response.data);
     else setMessage(response.message);
   }, [apiRequest]);
 
   useEffect(() => {
     let active = true;
-    void apiRequest<StaffMember[]>("/api/staff/team?role=manager").then((response) => {
+    void apiRequest<TeamMember[]>("/api/staff/team?role=manager").then((response) => {
       if (!active) return;
       if (response.ok) setTeam(response.data);
       else setMessage(response.message);
@@ -52,7 +62,8 @@ export const TeamPanel = ({ meId }: Props) => {
     event.preventDefault();
     setBusy("novo");
     setMessage("");
-    const response = await apiRequest<{ member: StaffMember; pin: string }>("/api/staff/team?role=manager", {
+    setNotice("");
+    const response = await apiRequest<{ member: TeamMember; pin: string }>("/api/staff/team?role=manager", {
       method: "POST",
       body: { name, role },
     });
@@ -66,20 +77,41 @@ export const TeamPanel = ({ meId }: Props) => {
     await load();
   };
 
-  const resetPin = async (member: StaffMember) => {
+  const resetPin = async (member: TeamMember) => {
     setBusy(member.id);
     setMessage("");
+    setNotice("");
     const response = await apiRequest<{ pin: string }>(`/api/staff/team/${member.id}/pin?role=manager`, {
       method: "POST",
     });
     setBusy(null);
-    if (response.ok) setNewPin({ name: member.name, pin: response.data.pin });
-    else setMessage(response.message);
+    if (!response.ok) {
+      setMessage(response.message);
+      return;
+    }
+    setNewPin({ name: member.name, pin: response.data.pin });
+    // O PIN novo também destrava: a lista mostra a situação nova.
+    await load();
   };
 
-  const setActive = async (member: StaffMember, active: boolean) => {
+  const unlock = async (member: TeamMember) => {
     setBusy(member.id);
     setMessage("");
+    setNotice("");
+    const response = await apiRequest(`/api/staff/team/${member.id}/unlock?role=manager`, { method: "POST" });
+    setBusy(null);
+    if (!response.ok) {
+      setMessage(response.message);
+      return;
+    }
+    setNotice(`${member.name} pode entrar de novo com o PIN de sempre.`);
+    await load();
+  };
+
+  const setActive = async (member: TeamMember, active: boolean) => {
+    setBusy(member.id);
+    setMessage("");
+    setNotice("");
     const response = await apiRequest(`/api/staff/team/${member.id}/active?role=manager`, {
       method: "POST",
       body: { active },
@@ -132,6 +164,12 @@ export const TeamPanel = ({ meId }: Props) => {
         </button>
       </form>
 
+      {notice && (
+        <p className="rounded-2xl bg-card p-3 text-sm font-medium" role="status">
+          {notice}
+        </p>
+      )}
+
       {message && (
         <p className="rounded-2xl bg-danger-soft p-3 text-sm font-medium text-danger" role="alert">
           {message}
@@ -153,8 +191,20 @@ export const TeamPanel = ({ meId }: Props) => {
                   {!member.active && " · desativado"}
                   {member.system && " · fixo"}
                   {member.id === ownerStaffIdFor(member.restaurantId) && " · dono"}
+                  {pinStatus(member)}
                 </p>
               </div>
+              {(member.pinLocked || member.failedPinAttempts > 0) && (
+                <button
+                  type="button"
+                  className={`${BUTTON.small} self-start`}
+                  disabled={busy === member.id}
+                  onClick={() => void unlock(member)}
+                  aria-label={`Destravar PIN de ${member.name}`}
+                >
+                  Destravar PIN
+                </button>
+              )}
               {member.system ? (
                 <p className="text-sm text-muted">PIN fixo; não pode ser alterado.</p>
               ) : (

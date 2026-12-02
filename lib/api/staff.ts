@@ -15,7 +15,7 @@ import { generateJoinCode } from "@/lib/join-code";
 import { parseMenuChange } from "@/lib/menu-editor";
 import { computeDayReport } from "@/lib/metrics";
 import { MAX_PERIOD_DAYS } from "@/lib/periods";
-import type { FailureGuard } from "@/lib/rate-limit";
+import { MAX_STAFF_ID_LENGTH, staffPinPersonScope, type FailureGuard, type RateLimiter } from "@/lib/rate-limit";
 import { reportRows } from "@/lib/report-rows";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
 import type { CallStatus, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
@@ -47,7 +47,9 @@ export const staffLoginOptions = async (store: Store, role: string | null): Prom
 /**
  * Entra numa tela da equipe com a pessoa escolhida e o PIN dela. O cookie guarda quem entrou
  * em cada tela. Os erros contam por pessoa (ver `verifyStaffPin`); `guard` ainda limita os
- * PINs errados de um mesmo endereço, em todas as pessoas e restaurantes.
+ * PINs errados de um mesmo endereço, em todas as pessoas e restaurantes, e `personGuard`, os
+ * de um mesmo endereço contra cada pessoa (`STAFF_PIN_PERSON_LIMIT`): sem ele, um endereço só
+ * mantinha a equipe inteira travada.
  */
 export const staffLogin = async (
   store: Store,
@@ -56,14 +58,30 @@ export const staffLogin = async (
   now: number,
   restaurantId: string,
   guard?: FailureGuard,
+  personGuard?: (staffId: string) => FailureGuard,
 ): Promise<ApiResult> => {
-  if (!isRecord(body) || !isStaffRole(body.role) || typeof body.pin !== "string" || typeof body.staffId !== "string") {
+  if (
+    !isRecord(body) ||
+    !isStaffRole(body.role) ||
+    typeof body.pin !== "string" ||
+    typeof body.staffId !== "string" ||
+    body.staffId.length > MAX_STAFF_ID_LENGTH
+  ) {
     return error("invalid_input");
   }
   if (guard && !(await guard.claim())) return staffLocked();
+  const person = personGuard?.(body.staffId);
+  if (person && !(await person.claim())) {
+    // Nem chegou a conferir: a tentativa não conta contra o endereço.
+    await guard?.refund();
+    return staffLocked();
+  }
   const result = await store.verifyStaffPin(body.staffId, body.pin.trim());
-  // Só PIN errado conta contra o endereço: o resto devolve a tentativa reservada.
-  if (result.ok || result.error !== "wrong_pin") await guard?.refund();
+  // Só PIN errado conta contra o endereço: o resto devolve as tentativas reservadas.
+  if (result.ok || result.error !== "wrong_pin") {
+    await guard?.refund();
+    await person?.refund();
+  }
   if (!result.ok) return result.error === "locked" ? staffLocked() : error(result.error);
   const member = result.value;
   if (!canUseScreen(member, body.role)) return error("wrong_screen");
@@ -290,14 +308,32 @@ export const resetTeamPin = async (
   actor: StaffActor,
   staffId: string,
   identity: StaffIdentity | null = null,
+  limiter?: RateLimiter,
 ): Promise<ApiResult> => {
   const result = await store.resetStaffPin(staffId, actor);
+  // PIN novo também destrava: zera os erros da pessoa (no store) e os de cada endereço.
+  if (result.ok) await limiter?.clear(`${staffPinPersonScope(staffId)}:`);
   if (!result.ok || !identity || staffIdOf(actor) !== staffId) return fromResult(result);
   const { pinVersion } = result.value.member;
   const seats = Object.fromEntries(
     Object.entries(identity.seats).map(([key, seat]) => [key, seat?.id === staffId ? { ...seat, pinVersion } : seat]),
   );
   return success(result.value, { staff: { seats, exp: identity.exp } });
+};
+
+/**
+ * Destrava o login por PIN da pessoa: zera os erros e o bloqueio dela e as contagens de cada
+ * endereço contra ela. O PIN continua o mesmo.
+ */
+export const unlockTeamMember = async (
+  store: Store,
+  actor: StaffActor,
+  staffId: string,
+  limiter?: RateLimiter,
+): Promise<ApiResult> => {
+  const result = await store.unlockStaff(staffId, actor);
+  if (result.ok) await limiter?.clear(`${staffPinPersonScope(staffId)}:`);
+  return fromResult(result);
 };
 
 export const setTeamActive = async (store: Store, actor: StaffActor, staffId: string, body: unknown): Promise<ApiResult> => {

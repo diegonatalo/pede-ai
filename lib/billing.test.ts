@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_PARTS,
   allocateCents,
   allocateItem,
   computeSessionBills,
@@ -72,12 +73,17 @@ describe("validateShares", () => {
   it("aceita uma divisão válida", () => {
     expect(validateShares(split("ana", "bia"), tabIds)).toBeNull();
     expect(validateShares([{ tabId: "ana", parts: 2 }], tabIds)).toBeNull();
+    expect(validateShares([{ tabId: "ana", parts: 1 }, { tabId: "bia", parts: MAX_PARTS }], tabIds)).toBeNull();
   });
 
   it("aponta o problema", () => {
     expect(validateShares([], tabIds)).toBe("empty");
     expect(validateShares([{ tabId: "ana", parts: 0 }], tabIds)).toBe("invalid_parts");
     expect(validateShares([{ tabId: "ana", parts: 1.5 }], tabIds)).toBe("invalid_parts");
+    expect(validateShares([{ tabId: "ana", parts: MAX_PARTS + 1 }], tabIds)).toBe("invalid_parts");
+    expect(validateShares([{ tabId: "ana", parts: 1e308 }], tabIds)).toBe("invalid_parts");
+    expect(validateShares([{ tabId: "ana", parts: Number.POSITIVE_INFINITY }], tabIds)).toBe("invalid_parts");
+    expect(validateShares([{ tabId: "ana", parts: Number.NaN }], tabIds)).toBe("invalid_parts");
     expect(validateShares(split("ana", "ana"), tabIds)).toBe("duplicate_tab");
     expect(validateShares(split("ana", "caio"), tabIds)).toBe("unknown_tab");
   });

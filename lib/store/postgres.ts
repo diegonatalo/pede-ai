@@ -588,7 +588,13 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
               role: member.role,
               active: member.active,
               // PIN novo sobe a versão no próprio UPDATE: os cookies com a versão anterior caem.
-              ...(key !== null && { pinKey: key, pinVersion: sql`${staffMembers.pinVersion} + 1` }),
+              // E zera os erros e o bloqueio: trocar o PIN também destrava a pessoa.
+              ...(key !== null && {
+                pinKey: key,
+                pinVersion: sql`${staffMembers.pinVersion} + 1`,
+                failedAttempts: 0,
+                lockedUntil: null,
+              }),
             })
             .where(and(eq(staffMembers.id, member.id), eq(staffMembers.restaurantId, restaurantId))),
           tx.insert(events).values(eventRow(event, restaurantId)),
@@ -634,6 +640,23 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
             or(gt(staffMembers.failedAttempts, 0), isNotNull(staffMembers.lockedUntil)),
           ),
         );
+    },
+
+    async listStaffPinGuards() {
+      const rows = await db
+        .select({ staffId: staffMembers.id, failedAttempts: staffMembers.failedAttempts, lockedUntil: staffMembers.lockedUntil })
+        .from(staffMembers)
+        .where(
+          and(
+            eq(staffMembers.restaurantId, restaurantId),
+            or(gt(staffMembers.failedAttempts, 0), isNotNull(staffMembers.lockedUntil)),
+          ),
+        );
+      return rows.map(({ staffId, failedAttempts, lockedUntil }) => ({
+        staffId,
+        failedAttempts,
+        ...(lockedUntil !== null && { lockedUntil }),
+      }));
     },
   };
 };
@@ -773,6 +796,14 @@ export const createPostgresRateLimiter = ({
     },
     async prune(beforeMs) {
       const removed = await db.delete(rateLimits).where(lt(rateLimits.windowStart, beforeMs)).returning({ key: rateLimits.key });
+      return removed.length;
+    },
+    async clear(prefix) {
+      // `starts_with` compara o texto como é: `%` e `_` no prefixo não viram curinga (como no LIKE).
+      const removed = await db
+        .delete(rateLimits)
+        .where(sql`starts_with(${rateLimits.key}, ${prefix})`)
+        .returning({ key: rateLimits.key });
       return removed.length;
     },
   };

@@ -35,6 +35,18 @@ export const describeRateLimiterContract = (makeLimiter: (config: { failures: nu
       expect(await limiter.claim("join:d", T0 + 1)).toBe(false);
     });
 
+    it("apaga as contagens de um prefixo, sem tratar % e _ como curinga", async () => {
+      const limiter = makeLimiter({ failures: 1, windowMs: MINUTE });
+      for (const key of ["staff-pin-person:ana:x", "staff-pin-person:ana:y", "staff-pin-person:anabel:x", "staff-pin-person:a_a:x"]) {
+        expect(await limiter.claim(key, T0)).toBe(true);
+      }
+      expect(await limiter.clear("staff-pin-person:ana:")).toBe(2);
+      expect(await limiter.claim("staff-pin-person:ana:x", T0)).toBe(true);
+      expect(await limiter.claim("staff-pin-person:anabel:x", T0)).toBe(false);
+      expect(await limiter.clear("staff-pin-person:a%:")).toBe(0);
+      expect(await limiter.clear("staff-pin-person:a_a:")).toBe(1);
+    });
+
     it("apaga contagens antigas", async () => {
       const limiter = makeLimiter({ failures: 3, windowMs: MINUTE });
       await limiter.claim("join:velha", T0);

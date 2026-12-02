@@ -2,9 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TeamPanel } from "@/components/manager/team-panel";
-import type { StaffMember } from "@/types/domain";
+import type { TeamMember } from "@/types/domain";
 
-const member = (id: string, name: string, role: StaffMember["role"], extra: Partial<StaffMember> = {}): StaffMember => ({
+const member = (id: string, name: string, role: TeamMember["role"], extra: Partial<TeamMember> = {}): TeamMember => ({
   id,
   restaurantId: "demo",
   name,
@@ -13,10 +13,12 @@ const member = (id: string, name: string, role: StaffMember["role"], extra: Part
   system: false,
   pinVersion: 0,
   createdAt: "2026-11-19T00:00:00.000Z",
+  failedPinAttempts: 0,
+  pinLocked: false,
   ...extra,
 });
 
-let team: StaffMember[] = [];
+let team: TeamMember[] = [];
 
 /** Simula a API da equipe; guarda as chamadas para conferir o corpo. */
 const mockApi = () =>
@@ -32,6 +34,11 @@ const mockApi = () =>
     }
     if (url.includes("/pin")) return Response.json({ member: team[0], pin: "650127" });
     if (url.includes("/active")) return Response.json({});
+    if (url.includes("/unlock")) {
+      const id = url.split("/")[4];
+      team = team.map((entry) => (entry.id === id ? { ...entry, failedPinAttempts: 0, pinLocked: false } : entry));
+      return Response.json(team.find((entry) => entry.id === id));
+    }
     throw new Error(`rota não simulada: ${method} ${url}`);
   });
 
@@ -74,5 +81,30 @@ describe("TeamPanel", () => {
     const active = spy.mock.calls.find(([url]) => String(url).includes("/active"));
     expect(active?.[1]?.body).toBe(JSON.stringify({ active: false }));
     expect(screen.queryByRole("button", { name: "Desativar Dona" })).not.toBeInTheDocument();
+  });
+
+  it("mostra quem está com o PIN travado e destrava sem trocar o PIN", async () => {
+    team = [
+      member("ana", "Ana", "waiter", { failedPinAttempts: 5, pinLocked: true }),
+      member("bia", "Bia", "kitchen", { failedPinAttempts: 2 }),
+      member("caio", "Caio", "waiter"),
+      member("demo-g", "Garçom da demo", "waiter", { system: true, failedPinAttempts: 5, pinLocked: true }),
+    ];
+    const spy = mockApi();
+    render(<TeamPanel meId="eu" />);
+    expect(await screen.findByText("Garçom · PIN travado", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("2 PINs errados", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Destravar PIN de Bia" })).toBeInTheDocument();
+    // Pessoas fixas também podem ser destravadas; quem não errou não tem o botão.
+    expect(screen.getByRole("button", { name: "Destravar PIN de Garçom da demo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Destravar PIN de Caio" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Destravar PIN de Ana" }));
+    expect(await screen.findByText("Ana pode entrar de novo com o PIN de sempre.")).toBeInTheDocument();
+    expect(String(spy.mock.calls.find(([url]) => String(url).includes("/unlock"))?.[0])).toBe(
+      "/api/staff/team/ana/unlock?role=manager",
+    );
+    expect(spy.mock.calls.some(([url]) => String(url).includes("/pin"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Destravar PIN de Ana" })).not.toBeInTheDocument();
   });
 });

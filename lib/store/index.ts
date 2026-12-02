@@ -3,7 +3,7 @@ import { RESTAURANT } from "@/lib/seed-data";
 import { createStore } from "@/lib/store/engine";
 import { storeKind } from "@/lib/store/kind";
 import type { PushStore } from "@/lib/push";
-import type { RateLimiter } from "@/lib/rate-limit";
+import { JOIN_LIMIT, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import {
   createMemoryPushStore,
   createMemoryRateLimiter,
@@ -26,7 +26,7 @@ const holder = globalThis as typeof globalThis & {
   __pedeAiWorld?: MemoryWorld;
   __pedeAiStores?: Map<string, Store>;
   __pedeAiPostgresStores?: Map<string, Store>;
-  __pedeAiRateLimiter?: RateLimiter;
+  __pedeAiRateLimiters?: Map<string, RateLimiter>;
   __pedeAiPushStore?: PushStore;
 };
 
@@ -74,13 +74,22 @@ export const getStore = (restaurantId: string): Store => {
   return store;
 };
 
-/** Limite de códigos de mesa errados por endereço de internet (todas as mesas e restaurantes). */
-export const getRateLimiter = (): RateLimiter => {
+/**
+ * Limitador de tentativas erradas, por padrão o dos códigos de mesa e PINs por endereço
+ * (`JOIN_LIMIT`). Cada limite usa as próprias chaves; todos ficam na mesma tabela.
+ */
+export const getRateLimiter = (config: RateLimitConfig = JOIN_LIMIT): RateLimiter => {
   if (storeKind(process.env) === "postgres") {
-    return createPostgresRateLimiter({ db });
+    return createPostgresRateLimiter({ db, ...config });
   }
-  holder.__pedeAiRateLimiter ??= createMemoryRateLimiter();
-  return holder.__pedeAiRateLimiter;
+  holder.__pedeAiRateLimiters ??= new Map();
+  const id = `${config.failures}:${config.windowMs}`;
+  let limiter = holder.__pedeAiRateLimiters.get(id);
+  if (!limiter) {
+    limiter = createMemoryRateLimiter(config);
+    holder.__pedeAiRateLimiters.set(id, limiter);
+  }
+  return limiter;
 };
 
 /** Aparelhos da equipe inscritos para receber avisos. */
