@@ -243,6 +243,8 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
               // PIN novo sobe a versão a partir da gravada, não da cópia que o engine leu.
               member: { ...structuredClone(member), pinVersion: entry.member.pinVersion + (key === null ? 0 : 1) },
               pinKey: key ?? entry.pinKey,
+              // PIN novo também destrava: o gerente tem como tirar a pessoa de um bloqueio.
+              guard: key === null ? entry.guard : { failedAttempts: 0 },
             }
           : entry,
       );
@@ -265,6 +267,12 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
     async resetStaffPinAttempts(staffId) {
       const entry = state().staff.find((candidate) => candidate.member.id === staffId);
       if (entry) entry.guard = { failedAttempts: 0 };
+    },
+
+    async listStaffPinGuards() {
+      return state()
+        .staff.filter(({ guard }) => guard.failedAttempts > 0 || guard.lockedUntil !== undefined)
+        .map(({ member, guard }) => ({ staffId: member.id, ...guard }));
     },
   };
 };
@@ -345,6 +353,16 @@ export const createMemoryRateLimiter = ({ failures, windowMs }: RateLimitConfig 
       let removed = 0;
       for (const [key, entry] of counts) {
         if (entry.windowStart < beforeMs) {
+          counts.delete(key);
+          removed += 1;
+        }
+      }
+      return removed;
+    },
+    async clear(prefix) {
+      let removed = 0;
+      for (const key of counts.keys()) {
+        if (key.startsWith(prefix)) {
           counts.delete(key);
           removed += 1;
         }

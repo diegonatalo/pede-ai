@@ -1,4 +1,4 @@
-import { guardFor } from "@/lib/rate-limit";
+import { STAFF_PIN_PERSON_LIMIT, guardFor, staffPinPersonScope } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
 import type { StaffIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
@@ -22,6 +22,7 @@ import {
   setStaffTabStatus,
   setTeamActive,
   staffLogin,
+  unlockTeamMember,
   staffLoginOptions,
   staffLogout,
   STAFF_LOCKED_MESSAGE,
@@ -73,6 +74,55 @@ describe("login da equipe", () => {
     expect(
       errorOf(await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo")),
     ).toBe("ok");
+  });
+
+  it("um endereço só soma 5 PINs errados por dia contra a mesma pessoa, e o gerente apaga a contagem", async () => {
+    const store = createMemoryStore();
+    const boss = { role: "manager" as const, staffId: ID.manager, name: "Gerente da demo" };
+    const network = createMemoryRateLimiter({ failures: 1000, windowMs: 60_000 });
+    const perPerson = createMemoryRateLimiter(STAFF_PIN_PERSON_LIMIT);
+    const from = (ip: string) => ({
+      guard: guardFor(network, `staff-pin:${ip}`, () => NOW),
+      person: (staffId: string) => guardFor(perPerson, `${staffPinPersonScope(staffId)}:${ip}`, () => NOW),
+    });
+    const login = (ip: string, staffId: string, pin: string) => {
+      const { guard, person } = from(ip);
+      return staffLogin(store, null, { role: "waiter", staffId, pin }, NOW, "demo", guard, person);
+    };
+    for (let attempt = 1; attempt <= 5; attempt += 1) expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("wrong_pin");
+    // A pessoa ficou travada (no store); o gerente destrava só a pessoa, sem apagar as contagens do endereço.
+    expect((await store.unlockStaff(ID.waiter, boss)).ok).toBe(true);
+    // Do mesmo endereço, nem o PIN certo é conferido: o bloqueio por pessoa não cresce mais por ele.
+    expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("locked");
+    expect(errorOf(await login("x", ID.waiter, SAMPLE_PINS.waiter))).toBe("locked");
+    const team = (await getTeam(store, boss)).body as { id: string; failedPinAttempts: number }[];
+    expect(team.find((member) => member.id === ID.waiter)?.failedPinAttempts).toBe(0);
+    // As outras pessoas e os outros endereços continuam.
+    expect(errorOf(await login("x", ID.manager, SAMPLE_PINS.manager))).toBe("ok");
+    expect(errorOf(await login("y", ID.waiter, SAMPLE_PINS.waiter))).toBe("ok");
+    // Destravar pela API também apaga a contagem de cada endereço contra a pessoa.
+    expect(errorOf(await unlockTeamMember(store, "waiter", ID.waiter, perPerson))).toBe("forbidden");
+    expect(errorOf(await unlockTeamMember(store, boss, ID.waiter, perPerson))).toBe("ok");
+    expect(errorOf(await login("x", ID.waiter, SAMPLE_PINS.waiter))).toBe("ok");
+  });
+
+  it("PIN certo não gasta a contagem do endereço contra a pessoa", async () => {
+    const store = createMemoryStore();
+    const perPerson = createMemoryRateLimiter(STAFF_PIN_PERSON_LIMIT);
+    const person = (staffId: string) => guardFor(perPerson, `${staffPinPersonScope(staffId)}:x`, () => NOW);
+    const login = (pin: string) => staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin }, NOW, "demo", undefined, person);
+    for (let attempt = 1; attempt <= 10; attempt += 1) expect(errorOf(await login(SAMPLE_PINS.waiter))).toBe("ok");
+    for (let attempt = 1; attempt <= 4; attempt += 1) expect(errorOf(await login("9999"))).toBe("wrong_pin");
+    expect(errorOf(await login(SAMPLE_PINS.waiter))).toBe("ok");
+  });
+
+  it("recusa id de pessoa grande demais antes de gastar qualquer tentativa", async () => {
+    const store = createMemoryStore();
+    const limiter = createMemoryRateLimiter({ failures: 1, windowMs: 60_000 });
+    const guard = guardFor(limiter, "staff-pin:x", () => NOW);
+    const body = { role: "waiter", staffId: "a".repeat(101), pin: "9999" };
+    expect(errorOf(await staffLogin(store, null, body, NOW, "demo", guard))).toBe("invalid_input");
+    expect(await limiter.claim("staff-pin:x", NOW)).toBe(true);
   });
 
   it("recusa PIN errado, papel de cliente e login sem a pessoa", async () => {

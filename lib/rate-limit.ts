@@ -7,6 +7,15 @@ import { createHmac } from "node:crypto";
 export const JOIN_LIMIT = { failures: 15, windowMs: 10 * 60_000 } as const;
 
 /**
+ * PINs errados de um mesmo endereço contra uma mesma pessoa da equipe, por dia. É do tamanho de
+ * um bloco do bloqueio por pessoa (`STAFF_PIN_POLICY.every`, lib/staff-pin.ts): de um endereço só,
+ * dá para travar cada pessoa por 1 minuto uma vez por dia, e não mais mantê-la travada por horas
+ * (com o limite de 10 minutos, um endereço chegava a 90 erros por hora, o bastante para segurar
+ * 18 pessoas travadas por 1 h). O gerente destrava e apaga estas contagens.
+ */
+export const STAFF_PIN_PERSON_LIMIT = { failures: 5, windowMs: 24 * 60 * 60_000 } as const;
+
+/**
  * Contagem de tentativas numa janela de tempo, guardada por chave. A tentativa é reservada
  * ANTES de conferir o código ou o PIN, numa operação só: conferir primeiro e somar o erro
  * depois deixava passar quantas tentativas chegassem ao mesmo tempo.
@@ -21,6 +30,8 @@ export type RateLimiter = {
   refund(key: string, nowMs: number): Promise<void>;
   /** Apaga contagens de janelas que começaram antes de `beforeMs`. Devolve quantas. */
   prune(beforeMs: number): Promise<number>;
+  /** Apaga as contagens cujas chaves começam com `prefix` (o gerente destravando alguém). Devolve quantas. */
+  clear(prefix: string): Promise<number>;
 };
 
 export type RateLimitConfig = { failures: number; windowMs: number };
@@ -79,3 +90,9 @@ export const clientIp = (headers: Headers) =>
  */
 export const rateKey = (scope: string, ip: string, secret: string) =>
   `${scope}:${createHmac("sha256", secret).update(networkOf(ip)).digest("base64url").slice(0, 32)}`;
+
+/** Começo das chaves de uma pessoa da equipe em `STAFF_PIN_PERSON_LIMIT` (um endereço por chave). */
+export const staffPinPersonScope = (staffId: string) => `staff-pin-person:${staffId}`;
+
+/** Ids de pessoa que cabem numa chave do limitador; os de verdade são bem menores. */
+export const MAX_STAFF_ID_LENGTH = 100;

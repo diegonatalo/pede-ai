@@ -27,6 +27,7 @@ import type {
   OrderItem,
   Role,
   StaffMember,
+  TeamMember,
   Tab,
   Table,
   TableSession,
@@ -458,7 +459,18 @@ export const createStore = (
 
     async listStaff(actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
-      return ok(await repo.listStaff());
+      const [members, guards] = await Promise.all([repo.listStaff(), repo.listStaffPinGuards()]);
+      const nowMs = now().getTime();
+      return ok(
+        members.map((member): TeamMember => {
+          const guard = guards.find((entry) => entry.staffId === member.id);
+          return {
+            ...member,
+            failedPinAttempts: guard?.failedAttempts ?? 0,
+            pinLocked: guard?.lockedUntil !== undefined && guard.lockedUntil > nowMs,
+          };
+        }),
+      );
     },
 
     async createStaff(input, actor) {
@@ -499,6 +511,14 @@ export const createStore = (
         }
       }
       return fail("conflict");
+    },
+
+    async unlockStaff(staffId, actor) {
+      if (roleOf(actor) !== "manager") return fail("forbidden");
+      const member = await repo.findStaffById(staffId);
+      if (!member) return fail("not_found");
+      await repo.resetStaffPinAttempts(member.id);
+      return ok(member);
     },
 
     async setStaffActive(staffId, active, actor) {

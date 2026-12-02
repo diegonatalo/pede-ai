@@ -1,9 +1,10 @@
+import { MAX_PARTS } from "@/lib/billing";
 import type { ItemShare, OrderItem, Tab } from "@/types/domain";
 
 /** Rascunho da divisão de um item: partes por comanda (0 = fora da divisão). */
 export type SplitDraft = Record<string, number>;
 
-export const MAX_PARTS = 10;
+export { MAX_PARTS };
 
 /** Comandas que podem entrar numa divisão: abertas ou com a conta pedida. */
 export const splittableTabs = <T extends Pick<Tab, "id" | "status">>(tabs: T[]) =>

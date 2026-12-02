@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PARTS } from "@/lib/billing";
 import type { EngineOptions } from "@/lib/store/engine";
 import { LIMITS } from "@/lib/store/input";
 import type { Result, Store } from "@/types/store";
@@ -351,6 +352,27 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.setItemShares(item.id, [], "customer"))).toBe("empty");
     });
 
+    it("recusa partes fora do limite da tela (1 a 10), de qualquer papel", async () => {
+      const { store, session, item, couple, friend } = await orderOne();
+      for (const parts of [MAX_PARTS + 1, 1_000_000, 1e308]) {
+        const shares = [
+          { tabId: couple.id, parts: 1 },
+          { tabId: friend.id, parts },
+        ];
+        expect(errorOf(await store.setItemShares(item.id, shares, "customer"))).toBe("invalid_parts");
+        expect(errorOf(await store.setItemShares(item.id, shares, "waiter"))).toBe("invalid_parts");
+      }
+      // A divisão anterior continua: nada foi gravado.
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items.find((entry) => entry.id === item.id)?.shares).toEqual([
+        { tabId: couple.id, parts: 1 },
+      ]);
+      const limit = [
+        { tabId: couple.id, parts: 1 },
+        { tabId: friend.id, parts: MAX_PARTS },
+      ];
+      expect(unwrap(await store.setItemShares(item.id, limit, "customer")).shares).toEqual(limit);
+    });
+
     it("o cliente não passa o próprio item inteiro para a comanda de outra pessoa; a equipe passa", async () => {
       const { store, item, couple, friend } = await orderOne();
       expect(errorOf(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "customer"))).toBe(
@@ -590,6 +612,43 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(results.filter((result) => errorOf(result) === "locked")).toHaveLength(195);
       expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
       expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
+    });
+
+    it("o gerente vê quem está travado e destrava a pessoa sem trocar o PIN", async () => {
+      const { store, advance } = setup();
+      const lockOf = async (staffId: string) => {
+        const found = unwrap(await store.listStaff("manager")).find((member) => member.id === staffId);
+        return found && { failedPinAttempts: found.failedPinAttempts, pinLocked: found.pinLocked };
+      };
+      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 0, pinLocked: false });
+      for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
+      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 5, pinLocked: true });
+      expect(await lockOf(KITCHEN)).toEqual({ failedPinAttempts: 0, pinLocked: false });
+      // Passado o bloqueio, a lista mostra os erros, mas não mais o bloqueio.
+      advance(1);
+      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 5, pinLocked: false });
+      for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
+      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
+
+      expect(errorOf(await store.unlockStaff(WAITER, "waiter"))).toBe("forbidden");
+      expect(errorOf(await store.unlockStaff("ninguem", manager))).toBe("not_found");
+      expect(unwrap(await store.unlockStaff(WAITER, manager)).id).toBe(WAITER);
+      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 0, pinLocked: false });
+      // O PIN de sempre volta a funcionar, e a contagem recomeça do primeiro bloqueio (1 minuto).
+      for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
+      advance(1);
+      expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
+    });
+
+    it("gerar um PIN novo também destrava a pessoa", async () => {
+      const { store } = setup(["111222", "333444"]);
+      const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
+      for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(member.id, "999999");
+      expect(errorOf(await store.verifyStaffPin(member.id, "111222"))).toBe("locked");
+      unwrap(await store.resetStaffPin(member.id, manager));
+      const listed = unwrap(await store.listStaff("manager")).find((entry) => entry.id === member.id);
+      expect(listed).toMatchObject({ failedPinAttempts: 0, pinLocked: false });
+      expect(unwrap(await store.verifyStaffPin(member.id, "333444")).id).toBe(member.id);
     });
 
     it("cadastra a pessoa com um PIN novo, sorteando outro se o primeiro já for de alguém", async () => {

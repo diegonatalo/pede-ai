@@ -21,12 +21,21 @@ export const allocateCents = (total: Cents, weights: number[]): Cents[] => {
   return shares;
 };
 
+/**
+ * Partes de uma comanda num item dividido: inteiro de 1 a 10, como na tela de dividir.
+ * O servidor repete o limite: sem ele, `[{própria, 1}, {vizinha, 1000000}]` jogava quase todo o
+ * item na conta de outra pessoa, e números enormes levavam as contas a `Infinity`/`NaN`.
+ */
+export const MAX_PARTS = 10;
+
 export type SharesError = "empty" | "invalid_parts" | "duplicate_tab" | "unknown_tab" | "owner_required";
 
 /** Confere a divisão de um item antes de gravar. `null` quando está tudo certo. */
 export const validateShares = (shares: ItemShare[], tabIds: string[]): SharesError | null => {
   if (shares.length === 0) return "empty";
-  if (shares.some((share) => !Number.isInteger(share.parts) || share.parts < 1)) return "invalid_parts";
+  if (shares.some((share) => !Number.isInteger(share.parts) || share.parts < 1 || share.parts > MAX_PARTS)) {
+    return "invalid_parts";
+  }
   if (new Set(shares.map((share) => share.tabId)).size !== shares.length) return "duplicate_tab";
   const known = new Set(tabIds);
   if (shares.some((share) => !known.has(share.tabId))) return "unknown_tab";

@@ -111,6 +111,35 @@ test("PINs errados bloqueiam só a pessoa, e o resto da equipe continua entrando
   await expect(kitchen.getByRole("heading", { name: /^Novos/ })).toBeVisible();
 });
 
+test("o gerente vê o PIN travado e destrava a pessoa, que entra com o PIN de sempre", async ({ browser, restaurant }) => {
+  const waiterName = restaurant.staffNames.waiter;
+  // Endereço próprio: o limite por endereço é dividido com os outros testes.
+  const ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}-${Date.now() % 1e6}`;
+  const device = await (await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": ip } })).newPage();
+  await device.goto(restaurant.screen("garcom"));
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    await fillStaffLogin(device, waiterName, String(200000 + attempt));
+    await expect(device.getByText("PIN errado.")).toBeVisible();
+  }
+  await fillStaffLogin(device, waiterName, restaurant.pins.waiter);
+  await expect(device.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
+
+  const manager = await (await browser.newContext()).newPage();
+  await loginOnScreen(manager, restaurant.screen("gerente"), restaurant.ownerName, restaurant.pins.manager);
+  await expect(manager.getByRole("heading", { level: 1, name: `Gerente · ${restaurant.ownerName}` })).toBeVisible();
+  const errors = collectErrors(manager);
+  await manager.getByRole("button", { name: "Equipe" }).click();
+  await expect(manager.getByText("Garçom · PIN travado")).toBeVisible();
+  await manager.getByRole("button", { name: `Destravar PIN de ${waiterName}` }).click();
+  await expect(manager.getByRole("status").filter({ hasText: `${waiterName} pode entrar de novo` })).toBeVisible();
+  await expect(manager.getByRole("button", { name: `Destravar PIN de ${waiterName}` })).toHaveCount(0);
+
+  // Do mesmo aparelho e endereço, o PIN de sempre volta a funcionar na hora.
+  await fillStaffLogin(device, waiterName, restaurant.pins.waiter);
+  await expect(device.getByRole("heading", { level: 1, name: `Garçom · ${waiterName}` })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("o gerente pode usar a tela do garçom com o próprio PIN", async ({ page, restaurant }) => {
   await loginOnScreen(page, restaurant.screen("garcom"), restaurant.ownerName, restaurant.pins.manager);
   await expect(page.getByRole("heading", { level: 1, name: `Garçom · ${restaurant.ownerName}` })).toBeVisible();

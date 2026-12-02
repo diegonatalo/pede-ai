@@ -68,7 +68,7 @@ const STATUS: Record<ApiError, number> = {
 export const ERROR_MESSAGES: Record<ApiError, string> = {
   invalid_input: "Confira os dados e tente de novo.",
   empty: "Escolha pelo menos uma comanda.",
-  invalid_parts: "As partes precisam ser números inteiros a partir de 1.",
+  invalid_parts: "As partes precisam ser números inteiros de 1 a 10.",
   duplicate_tab: "Cada comanda aparece uma vez só na divisão.",
   unknown_tab: "Só dá para dividir com comandas abertas desta mesa.",
   owner_required: "Quem pediu o item continua na divisão. Para passar o item inteiro para outra comanda, chame o garçom.",
