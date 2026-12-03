@@ -34,4 +34,6 @@ export const missingSecretOnVercel = (env: Env) =>
  * os testes vêm do mesmo endereço e criam contas mais rápido que o limite de cadastro.
  */
 export const authRateLimitEnabled = (env: Env) =>
-  env.AUTH_RATE_LIMIT !== "off" && (env.NODE_ENV === "production" || Boolean(env.VERCEL));
+  (env.NODE_ENV === "production" || Boolean(env.VERCEL)) &&
+  // o "off" nunca vale em produção na Vercel: uma variável configurada por engano não desliga o limite
+  (env.AUTH_RATE_LIMIT !== "off" || env.VERCEL_ENV === "production");
