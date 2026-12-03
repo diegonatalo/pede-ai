@@ -436,6 +436,12 @@ export const createStore = (
           return { result: fail("too_many_calls") };
         const last = Math.max(...sameTab.map((call) => Date.parse(call.createdAt)));
         if (now().getTime() - last < LIMITS.callIntervalSeconds * 1000) return { result: fail("call_too_soon") };
+        // Tetos por janela: contam também os chamados já resolvidos, então encerrar o próprio chamado
+        // e abrir outro não burla o limite.
+        const windowStart = now().getTime() - LIMITS.callWindowMinutes * 60_000;
+        const recent = (calls: WaiterCall[]) => calls.filter((call) => Date.parse(call.createdAt) > windowStart).length;
+        if (recent(sameTab) >= LIMITS.callsPerTabWindow) return { result: fail("too_many_recent_calls") };
+        if (recent(record.calls) >= LIMITS.callsPerSessionWindow) return { result: fail("table_calls_limit") };
         const call: WaiterCall = {
           id: newId(),
           sessionId: record.session.id,

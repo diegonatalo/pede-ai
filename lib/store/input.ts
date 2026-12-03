@@ -29,6 +29,16 @@ export const LIMITS = {
   openCallsPerTab: 2,
   /** Intervalo mínimo entre dois chamados da mesma comanda; cada chamado avisa o celular da equipe. */
   callIntervalSeconds: 30,
+  /**
+   * Janela dos tetos abaixo. Eles contam todo chamado criado, mesmo o que o próprio cliente já
+   * encerrou: encerrar e chamar de novo não devolve a vaga (senão sobrava 1 aviso a cada 30 s por
+   * comanda, ~40 por minuto com 20 comandas).
+   */
+  callWindowMinutes: 5,
+  /** Chamados de uma comanda (ou da mesa, sem comanda) por janela: chamar, desistir e chamar de novo cabe. */
+  callsPerTabWindow: 3,
+  /** Chamados da mesa toda por janela: no máximo 6 avisos a cada 5 min por mesa, somando as comandas. */
+  callsPerSessionWindow: 6,
 } as const;
 
 export const STAFF: readonly Role[] = ["waiter", "manager"];

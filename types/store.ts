@@ -63,6 +63,10 @@ export type StoreError =
   | "too_many_calls"
   /** Chamado novo da mesma comanda antes do intervalo mínimo. */
   | "call_too_soon"
+  /** Comanda no teto de chamados na janela (conta também os já resolvidos). */
+  | "too_many_recent_calls"
+  /** Mesa no teto de chamados na janela, somando todas as comandas. */
+  | "table_calls_limit"
   | SharesError;
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: StoreError };
