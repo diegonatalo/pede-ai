@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "prevercel-build": "node scripts/check-deploy-env.mjs",
     "vercel-build": "drizzle-kit migrate && next build",
     "start": "next start",
     "lint": "eslint",

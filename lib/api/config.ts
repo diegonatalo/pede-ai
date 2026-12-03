@@ -1,7 +1,13 @@
 import { assertProductionSecrets } from "@/lib/env";
 
-// Cookies e PINs da equipe dependem de SESSION_SECRET; a limpeza LGPD diária, de CRON_SECRET.
-assertProductionSecrets(["SESSION_SECRET", "CRON_SECRET"]);
+/**
+ * Cookies e PINs da equipe dependem de SESSION_SECRET; a limpeza LGPD diária, de CRON_SECRET.
+ * O deploy confere os mesmos antes das migrações (scripts/check-deploy-env.mjs); este fica
+ * como segunda linha, para o `next build` rodado sem o `prevercel-build`.
+ */
+export const PRODUCTION_SECRETS = ["SESSION_SECRET", "CRON_SECRET"] as const;
+
+assertProductionSecrets(PRODUCTION_SECRETS);
 
 type Env = Record<string, string | undefined>;
 
