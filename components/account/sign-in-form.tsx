@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { authClient } from "@/lib/auth/client";
@@ -19,6 +19,7 @@ const goToAccount = () =>
 
 /** Entrar ou criar a conta do dono do restaurante, com e-mail e senha. */
 export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => void }) => {
+  const passwordHintId = useId();
   const [mode, setMode] = useState<Mode>("sign-in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -119,11 +120,11 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              aria-describedby={mode === "sign-up" ? "ajuda-senha" : undefined}
+              aria-describedby={mode === "sign-up" ? passwordHintId : undefined}
             />
           </label>
           {mode === "sign-up" && (
-            <p id="ajuda-senha" className="text-sm text-muted">
+            <p id={passwordHintId} className="text-sm text-muted">
               Pelo menos 8 caracteres.
             </p>
           )}

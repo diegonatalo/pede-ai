@@ -140,7 +140,7 @@ export const staffLogin = async (device: APIRequestContext, restaurant: TestRest
 
 /** Na tela de entrada da equipe (já aberta): escolhe a pessoa, digita o PIN e entra. */
 export const fillStaffLogin = async (page: Page, name: string, pin: string) => {
-  await page.getByLabel("Quem é você?").selectOption({ label: name });
+  await page.getByRole("combobox", { name: "Quem é você?" }).selectOption({ label: name });
   await page.getByLabel("PIN").fill(pin);
   await page.getByRole("button", { name: "Entrar" }).click();
 };
@@ -172,9 +172,9 @@ export const joinAndOpenTab = async (
   people = 1,
 ) => {
   await page.goto(restaurant.screen(`mesa/${restaurant.table(label)}`));
-  await page.getByLabel("Código da mesa").fill(joinCode);
+  await page.getByRole("textbox", { name: "Código da mesa" }).fill(joinCode);
   await page.getByRole("button", { name: "Entrar na mesa" }).click();
-  await page.getByLabel("Como podemos te chamar?").fill(name);
+  await page.getByRole("textbox", { name: "Como podemos te chamar?" }).fill(name);
   for (let count = 1; count < people; count += 1) {
     await page.getByRole("button", { name: "Uma pessoa a mais" }).click();
   }
@@ -188,14 +188,14 @@ export const openOwnRestaurant = async (page: Page) => {
   const slug = `teste-${id}`;
   await page.goto("/entrar");
   await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByLabel("Seu nome").fill("Dona");
+  await page.getByRole("textbox", { name: "Seu nome" }).fill("Dona");
   const email = `dona-${id}@exemplo.com`;
-  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
   await page.getByLabel("Senha").fill("senha-forte-1");
   await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
   await page.getByRole("button", { name: "Criar minha conta" }).click();
-  await page.getByLabel("Nome do restaurante").fill("Casa Teste");
-  await page.getByLabel("Endereço").fill(slug);
+  await page.getByRole("textbox", { name: "Nome do restaurante" }).fill("Casa Teste");
+  await page.getByRole("textbox", { name: "Endereço" }).fill(slug);
   await page.getByRole("button", { name: "Criar restaurante" }).click();
   await page.getByRole("button", { name: "Já anotei" }).click();
   await page.getByRole("button", { name: "Abrir a tela do gerente de Casa Teste" }).click();

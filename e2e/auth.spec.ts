@@ -4,8 +4,8 @@ import { PASSWORD, collectErrors, expect, json, signUpByApi, test, title, unique
 /** Preenche o cadastro na tela de entrar, com o aceite dos termos. */
 const fillSignUp = async (page: Page, name: string, email: string) => {
   await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByLabel("Seu nome").fill(name);
-  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("textbox", { name: "Seu nome" }).fill(name);
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
   await page.getByLabel("Senha").fill(PASSWORD);
   await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
   await page.getByRole("button", { name: "Criar minha conta" }).click();
@@ -13,7 +13,7 @@ const fillSignUp = async (page: Page, name: string, email: string) => {
 
 /** Entra pela tela de entrar. */
 const signIn = async (page: Page, email: string, password = PASSWORD) => {
-  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
   await page.getByLabel("Senha").fill(password);
   await page.getByRole("button", { name: "Entrar na conta" }).click();
 };
@@ -69,8 +69,8 @@ test("o dono cria a conta, sai e entra de novo", async ({ page }) => {
 test("só cria a conta depois de aceitar os termos", async ({ page }) => {
   await page.goto("/entrar");
   await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByLabel("Seu nome").fill("Rita");
-  await page.getByLabel("E-mail").fill(uniqueEmail());
+  await page.getByRole("textbox", { name: "Seu nome" }).fill("Rita");
+  await page.getByRole("textbox", { name: "E-mail" }).fill(uniqueEmail());
   await page.getByLabel("Senha").fill(PASSWORD);
   await page.getByRole("button", { name: "Criar minha conta" }).click();
   // O navegador barra o envio: a caixa é obrigatória.

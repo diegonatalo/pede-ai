@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { InPageLink } from "@/components/skip-link";
 import { formatLegalDate } from "@/lib/legal";
 
 export type LegalSection = {
@@ -22,6 +23,11 @@ type LegalPageProps = {
 /**
  * Layout de `/privacidade` e `/termos`: título, data, sumário com âncoras e seções.
  * Sem cores fixas (só opacidade), para herdar a paleta de cada projeto.
+ *
+ * Com `cacheComponents`, /privacidade e /termos podem estar no DOM ao mesmo tempo (uma
+ * escondida), com as mesmas âncoras. Por isso o sumário usa `InPageLink`, que ignora a cópia
+ * escondida, e a seção leva `aria-label` em vez de `aria-labelledby` com id. `useId()` não
+ * resolveria: num Server Component cada página é renderizada à parte e as duas recebem o mesmo id.
  */
 export const LegalPage = ({ title, summary, updatedAt, sections, header }: LegalPageProps) => (
   <main id="conteudo" className="mx-auto w-full max-w-3xl flex-1 px-6 py-16">
@@ -35,9 +41,9 @@ export const LegalPage = ({ title, summary, updatedAt, sections, header }: Legal
         <ol className="list-decimal space-y-1 pl-5 text-sm">
           {sections.map((section) => (
             <li key={section.id}>
-              <a href={`#${section.id}`} className="underline-offset-4 hover:underline">
+              <InPageLink href={`#${section.id}`} className="underline-offset-4 hover:underline">
                 {section.title}
-              </a>
+              </InPageLink>
             </li>
           ))}
         </ol>
@@ -46,8 +52,8 @@ export const LegalPage = ({ title, summary, updatedAt, sections, header }: Legal
 
     <div className="mt-10 space-y-10">
       {sections.map((section) => (
-        <section key={section.id} id={section.id} aria-labelledby={`${section.id}-titulo`} className="scroll-mt-20">
-          <h2 id={`${section.id}-titulo`} className="text-xl font-semibold">
+        <section key={section.id} id={section.id} aria-label={section.title} className="scroll-mt-20">
+          <h2 className="text-xl font-semibold">
             {section.title}
           </h2>
           <div className="mt-3 space-y-3 leading-7 opacity-90">{section.content}</div>

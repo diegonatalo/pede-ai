@@ -7,6 +7,7 @@ import cozinha from "@/public/images/landing/cozinha.webp";
 import hero from "@/public/images/landing/hero.webp";
 import mesaAmigos from "@/public/images/landing/mesa-amigos.webp";
 import salao from "@/public/images/landing/salao.webp";
+import { InPageLink } from "@/components/skip-link";
 import { BrandMark } from "@/components/ui/brand";
 import { BUTTON } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
@@ -97,9 +98,9 @@ export const LandingPage = () => (
           <Link href="/conta" className={BUTTON.primaryLarge}>
             Criar conta grátis
           </Link>
-          <a href="#como-funciona" className={ON_PHOTO}>
+          <InPageLink href="#como-funciona" className={ON_PHOTO}>
             Ver como funciona
-          </a>
+          </InPageLink>
         </div>
         <p className="text-sm text-white/70">Sem cartão de crédito e sem app para instalar.</p>
       </div>
@@ -117,9 +118,9 @@ export const LandingPage = () => (
         </ul>
       </section>
 
-      <section id="como-funciona" aria-labelledby="titulo-como-funciona" className="mx-auto w-full max-w-6xl scroll-mt-6 px-6 py-20">
+      <section id="como-funciona" aria-label="Do QR code à conta paga, todo mundo na mesma página" className="mx-auto w-full max-w-6xl scroll-mt-6 px-6 py-20">
         <p className="text-sm font-semibold tracking-widest text-accent uppercase">Como funciona</p>
-        <h2 id="titulo-como-funciona" className="mt-2 max-w-2xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
+        <h2 className="mt-2 max-w-2xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
           Do QR code à conta paga, todo mundo na mesma página
         </h2>
         <ol className="mt-14 flex flex-col gap-16 sm:gap-24">
@@ -145,11 +146,11 @@ export const LandingPage = () => (
         </ol>
       </section>
 
-      <section aria-labelledby="titulo-para-quem" className="bg-card">
+      <section aria-label="Do bistrô ao boteco, da cafeteria ao bar de drinques" className="bg-card">
         <div className="mx-auto grid w-full max-w-6xl gap-6 px-6 py-20 md:grid-cols-2">
           <div className="md:col-span-2">
             <p className="text-sm font-semibold tracking-widest text-accent uppercase">Para quem</p>
-            <h2 id="titulo-para-quem" className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+            <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
               Do bistrô ao boteco, da cafeteria ao bar de drinques
             </h2>
           </div>
@@ -167,9 +168,9 @@ export const LandingPage = () => (
         </div>
       </section>
 
-      <section aria-labelledby="titulo-gestao" className="mx-auto w-full max-w-6xl px-6 py-20">
+      <section aria-label="Tudo o que o gerente precisa numa tela só" className="mx-auto w-full max-w-6xl px-6 py-20">
         <p className="text-sm font-semibold tracking-widest text-accent uppercase">Para quem gerencia</p>
-        <h2 id="titulo-gestao" className="mt-2 max-w-2xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
+        <h2 className="mt-2 max-w-2xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
           Tudo o que o gerente precisa numa tela só
         </h2>
         <ul className="mt-10 grid gap-4 sm:grid-cols-2">
@@ -182,9 +183,9 @@ export const LandingPage = () => (
         </ul>
       </section>
 
-      <section aria-labelledby="titulo-comece" className="px-6 pb-20">
+      <section aria-label="Teste com o seu restaurante hoje" className="px-6 pb-20">
         <div className="mx-auto flex max-w-6xl flex-col items-start gap-6 rounded-3xl bg-accent p-8 text-on-accent sm:p-12">
-          <h2 id="titulo-comece" className="max-w-2xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
+          <h2 className="max-w-2xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
             Teste com o seu restaurante hoje
           </h2>
           <p className="max-w-2xl text-lg opacity-90">

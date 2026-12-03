@@ -5,7 +5,7 @@ test("o gerente muda o nome do restaurante", async ({ page, restaurant }) => {
   await page.goto(restaurant.screen("gerente"));
   const errors = collectErrors(page);
   await page.getByRole("button", { name: "Ajustes" }).click();
-  await page.getByLabel("Nome do restaurante").fill("Cantina da Esquina");
+  await page.getByRole("textbox", { name: "Nome do restaurante" }).fill("Cantina da Esquina");
   await page.getByRole("button", { name: "Salvar ajustes" }).click();
   await expect(page.getByText("Ajustes salvos.")).toBeVisible();
   await expect(page.getByRole("banner").getByText("Cantina da Esquina")).toBeVisible();
@@ -20,7 +20,7 @@ test("o dono exclui um restaurante, que some de vez", async ({ page }) => {
   await page.getByRole("button", { name: "Excluir Casa Teste" }).click();
   const form = page.getByRole("form", { name: "Excluir Casa Teste para sempre" });
   await expect(form.getByRole("button", { name: "Excluir para sempre" })).toBeDisabled();
-  await form.getByLabel(/Para confirmar, digite/).fill(slug);
+  await form.getByRole("textbox", { name: /Para confirmar, digite/ }).fill(slug);
   await form.getByRole("button", { name: "Excluir para sempre" }).click();
   await expect(page.getByRole("heading", { name: "Cadastre o seu restaurante" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Seus restaurantes" })).toHaveCount(0);
@@ -45,7 +45,7 @@ test("o dono exclui a conta com a senha, e os restaurantes vão junto", async ({
   expect((await page.request.get(`/api/menu?r=${slug}`)).status()).toBe(404);
 
   // A conta não existe mais.
-  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
   await page.getByLabel("Senha").fill(password);
   await page.getByRole("button", { name: "Entrar na conta" }).click();
   await expect(page.getByText("E-mail ou senha errados.")).toBeVisible();

@@ -15,8 +15,8 @@ const Stat = ({ label, value, hint }: { label: string; value: string; hint?: str
 /** Números do período: faturamento, movimento, tempos e os mais pedidos. */
 export const ReportPanel = ({ report, periodLabel = "Hoje" }: { report: DayReport; periodLabel?: string }) => (
   <div className="flex flex-col gap-6">
-    <section aria-labelledby="titulo-caixa" className="flex flex-col gap-3">
-      <h2 id="titulo-caixa" className="text-lg font-bold">
+    <section aria-label={periodLabel} className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold">
         {periodLabel}
       </h2>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -35,8 +35,8 @@ export const ReportPanel = ({ report, periodLabel = "Hoje" }: { report: DayRepor
       </dl>
     </section>
 
-    <section aria-labelledby="titulo-mais-pedidos" className="flex flex-col gap-3">
-      <h2 id="titulo-mais-pedidos" className="text-lg font-bold">
+    <section aria-label="Mais pedidos" className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold">
         Mais pedidos
       </h2>
       {report.topItems.length === 0 ? (

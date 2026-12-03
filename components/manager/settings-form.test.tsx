@@ -9,6 +9,18 @@ afterEach(() => {
 });
 
 describe("SettingsForm", () => {
+  it("liga cada campo à própria ajuda, sem id repetido entre cópias da tela", () => {
+    render(
+      <>
+        <SettingsForm restaurant={RESTAURANT} onSaved={vi.fn(async () => {})} />
+        <SettingsForm restaurant={RESTAURANT} onSaved={vi.fn(async () => {})} />
+      </>,
+    );
+    const fees = screen.getAllByRole("textbox", { name: "Taxa de serviço (%)" });
+    for (const fee of fees) expect(fee).toHaveAccessibleDescription(/Cobrada sobre os itens/);
+    expect(fees[0].getAttribute("aria-describedby")).not.toBe(fees[1].getAttribute("aria-describedby"));
+  });
+
   it("começa com a configuração atual e salva taxa, couvert e confirmação", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     const onSaved = vi.fn(async () => {});

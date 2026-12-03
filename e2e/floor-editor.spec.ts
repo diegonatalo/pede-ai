@@ -9,7 +9,7 @@ test("o gerente cria e tira mesas do salão e ajusta o mapa", async ({ page, res
 
   // Mesa nova: aparece na lista, nos QR codes e já pode ser aberta pelo cliente.
   const newTable = page.getByRole("form", { name: "Nova mesa" });
-  await newTable.getByLabel("Nova mesa").fill("Varanda");
+  await newTable.getByRole("textbox", { name: "Nova mesa" }).fill("Varanda");
   await newTable.getByRole("button", { name: "Criar mesa" }).click();
   const tables = page.getByRole("list", { name: "Mesas" });
   await expect(tables.getByText("Varanda", { exact: true })).toBeVisible();
@@ -30,7 +30,7 @@ test("o gerente cria e tira mesas do salão e ajusta o mapa", async ({ page, res
   await expect(page.getByRole("button", { name: "Tirar Mesa 1 do salão" })).toBeDisabled({ timeout: 10_000 });
 
   // Mapa: põe a Varanda no mapa, tira a entrada e salva.
-  await page.getByLabel("Adicionar ao mapa").selectOption({ label: "Varanda" });
+  await page.getByRole("combobox", { name: "Adicionar ao mapa" }).selectOption({ label: "Varanda" });
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
   await page.getByRole("button", { name: "Mover para a esquerda" }).click();
   await page.getByRole("button", { name: "Entrada", exact: true }).click();

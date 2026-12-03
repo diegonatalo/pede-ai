@@ -10,7 +10,7 @@ test("a cozinha e o bar preparam pela fila, e o cliente acompanha", async ({ bro
   await customer.getByRole("button", { name: "Adicionar Caipirinha" }).click();
   await customer.getByRole("button", { name: "Adicionar Lasanha à bolonhesa" }).click();
   await customer.getByRole("button", { name: /Ver pedido/ }).click();
-  await customer.getByLabel("Observação (opcional)").first().fill("pouco açúcar");
+  await customer.getByRole("textbox", { name: "Observação (opcional)" }).first().fill("pouco açúcar");
   await customer.getByRole("button", { name: "Enviar pedido" }).click();
 
   // O garçom confirma pela API (a tela dele tem o próprio teste).

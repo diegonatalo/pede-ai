@@ -33,6 +33,19 @@ afterEach(() => {
 });
 
 describe("CallWaiter", () => {
+  it("cada cópia da tela tem o próprio título e grupo de rádios (cacheComponents mantém telas escondidas)", () => {
+    render(
+      <>
+        <CallWaiter view={view([])} tabId="a" refresh={vi.fn(async () => {})} />
+        <CallWaiter view={view([])} tabId="a" refresh={vi.fn(async () => {})} />
+      </>,
+    );
+    const [first, second] = screen.getAllByRole("region", { name: "Chamar o garçom" });
+    expect(first).not.toBe(second);
+    const names = screen.getAllByRole("radio").map((radio) => radio.getAttribute("name"));
+    expect(new Set(names).size).toBe(2);
+  });
+
   it("chama o garçom com o motivo e o recado", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     const refresh = vi.fn(async () => {});

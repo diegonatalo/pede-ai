@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
 import { formatCents, parseCents } from "@/lib/money";
@@ -11,6 +11,9 @@ type Props = { restaurant: Restaurant; onSaved: () => Promise<void> };
 
 /** Nome do restaurante, taxa de serviço, couvert e a confirmação do primeiro pedido. */
 export const SettingsForm = ({ restaurant, onSaved }: Props) => {
+  const nameHintId = useId();
+  const feeHintId = useId();
+  const couvertHintId = useId();
   const apiRequest = useApi();
   const [name, setName] = useState(restaurant.name);
   const [fee, setFee] = useState(String(restaurant.serviceFeePercent));
@@ -57,10 +60,10 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
             maxLength={LIMITS.restaurantName}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            aria-describedby="ajuda-nome"
+            aria-describedby={nameHintId}
           />
         </label>
-        <p id="ajuda-nome" className="text-sm text-muted">
+        <p id={nameHintId} className="text-sm text-muted">
           Aparece no topo das telas e no celular do cliente. O endereço (/r/…) continua o mesmo.
         </p>
       </div>
@@ -73,10 +76,10 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
             inputMode="numeric"
             value={fee}
             onChange={(event) => setFee(event.target.value.replace(/\D/g, "").slice(0, 2))}
-            aria-describedby="ajuda-taxa"
+            aria-describedby={feeHintId}
           />
         </label>
-        <p id="ajuda-taxa" className="text-sm text-muted">
+        <p id={feeHintId} className="text-sm text-muted">
           Cobrada sobre os itens de cada comanda. Use 0 para não cobrar.
         </p>
       </div>
@@ -88,10 +91,10 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
             inputMode="decimal"
             value={couvert}
             onChange={(event) => setCouvert(event.target.value)}
-            aria-describedby="ajuda-couvert"
+            aria-describedby={couvertHintId}
           />
         </label>
-        <p id="ajuda-couvert" className="text-sm text-muted">
+        <p id={couvertHintId} className="text-sm text-muted">
           Multiplicado pelo número de pessoas da comanda, sem taxa de serviço.
         </p>
       </div>
