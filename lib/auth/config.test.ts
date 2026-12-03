@@ -51,4 +51,11 @@ describe("authRateLimitEnabled", () => {
     expect(authRateLimitEnabled({ NODE_ENV: "test" })).toBe(false);
     expect(authRateLimitEnabled({ NODE_ENV: "production", AUTH_RATE_LIMIT: "off" })).toBe(false);
   });
+
+  it("ignora o AUTH_RATE_LIMIT=off em produção na Vercel", () => {
+    expect(
+      authRateLimitEnabled({ NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production", AUTH_RATE_LIMIT: "off" }),
+    ).toBe(true);
+    expect(authRateLimitEnabled({ NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "preview", AUTH_RATE_LIMIT: "off" })).toBe(false);
+  });
 });
