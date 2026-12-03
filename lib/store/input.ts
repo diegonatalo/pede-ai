@@ -13,8 +13,18 @@ export const LIMITS = {
   couvertCents: 10_000,
   joinAttempts: 5,
   joinLockMinutes: 5,
-  /** Comandas abertas (ou com a conta pedida) por mesa: freia quem cria comandas sem parar. */
+  /**
+   * Comandas abertas (ou com a conta pedida) por mesa até onde o cliente ainda abre uma pelo
+   * celular: freia quem cria comandas sem parar. A equipe continua abrindo até `openTabsPerSessionStaff`.
+   */
   openTabsPerSession: 20,
+  /**
+   * Teto da equipe: um cliente que esgota as vagas dos celulares não impede o garçom de abrir
+   * comanda, e uma mesa grande de verdade (evento) passa das 20 pela equipe.
+   */
+  openTabsPerSessionStaff: 60,
+  /** Comandas abertas de um mesmo celular (cookie da mesa); mais que isso, pelo garçom. */
+  openTabsPerDevice: 5,
   /** Chamados ainda não resolvidos por comanda (ou da mesa, sem comanda). */
   openCallsPerTab: 2,
   /** Intervalo mínimo entre dois chamados da mesma comanda; cada chamado avisa o celular da equipe. */

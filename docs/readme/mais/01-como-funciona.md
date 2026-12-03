@@ -3,7 +3,7 @@
 | Conceito | Regra |
 |---|---|
 | **Sessão da mesa** | O garçom abre a mesa quando o grupo senta. Só dá para pedir com a mesa aberta e o código de 4 dígitos. |
-| **Comanda** | Cada pessoa (ou aparelho) tem a sua. O primeiro pedido de cada comanda passa pela confirmação do garçom. |
+| **Comanda** | Cada pessoa (ou aparelho) tem a sua. O primeiro pedido de cada comanda passa pela confirmação do garçom. Pelo celular, cada aparelho abre até 5 comandas e a mesa chega a 20 abertas; daí em diante quem abre é o garçom, até 60 por mesa, então um cliente que esgota as vagas não trava a mesa. |
 | **Item** | Enviado → em preparo → pronto → retirado → entregue. Cada item vai para a cozinha ou para o bar. |
 | **Cardápio** | O gerente cria, edita, ordena e exclui categorias e itens (nome, descrição, preço, cozinha ou bar) na seção Cardápio, e o cliente vê na hora. Categoria só é excluída vazia, e excluir pede confirmação. Cada pedido guarda o nome e o preço do momento, então mudar o cardápio não muda contas abertas. Limite de 30 categorias e 300 itens por restaurante. |
 | **Salão** | Em Ajustes, o gerente cria, renomeia, ordena e tira mesas do salão, e desenha o mapa (opcional) numa grade: mesas, cozinha, bar, banheiros, caixa e entrada, movidos e redimensionados por botões e salvos de uma vez. Mesa aberta não sai do salão; a que sai some das telas e do QR, mas fica guardada para o histórico de vendas. A quantidade de lugares não é guardada, porque muda no dia a dia. |

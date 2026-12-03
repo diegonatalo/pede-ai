@@ -223,17 +223,31 @@ describe("pedidos e itens", () => {
 });
 
 describe("limite de comandas", () => {
-  it("recusa comanda nova quando a mesa chegou ao limite", async () => {
+  it("recusa comanda nova pelo celular quando a mesa chegou ao limite", async () => {
     const { store, join, openTab } = await setup();
-    let identity = await join();
-    // O casal e a amiga já abriram 2 comandas.
-    for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) {
+    // O casal e a amiga já abriram 2 comandas; cada celular novo abre uma.
+    for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) await openTab(await join(), `Pessoa ${index}`);
+    const refused = await createCustomerTab(store, await join(), { customerName: "Mais um", peopleCount: 1 }, NOW);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: "too_many_tabs", message: expect.stringContaining("Chame o garçom") });
+    expect(refused.customer).toBeUndefined();
+  });
+
+  it("limita as comandas abertas de um mesmo celular, sem barrar os outros", async () => {
+    const { store, couple, join, openTab } = await setup();
+    let identity = couple.identity;
+    for (let index = 1; index < LIMITS.openTabsPerDevice; index += 1) {
       identity = (await openTab(identity, `Pessoa ${index}`)).identity;
     }
     const refused = await createCustomerTab(store, identity, { customerName: "Mais um", peopleCount: 1 }, NOW);
     expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ error: "too_many_tabs", message: expect.stringContaining("Chame o garçom") });
+    expect(refused.body).toMatchObject({ error: "too_many_device_tabs", message: expect.stringContaining("chame o garçom") });
     expect(refused.customer).toBeUndefined();
+    // Outro celular na mesma mesa abre normalmente.
+    expect((await openTab(await join(), "Outra pessoa")).tab.customerName).toBe("Outra pessoa");
+    // Comanda paga deixa de contar.
+    expect((await store.setTabStatus(couple.tab.id, "paid", "waiter")).ok).toBe(true);
+    expect((await createCustomerTab(store, identity, { customerName: "Mais um", peopleCount: 1 }, NOW)).status).toBe(200);
   });
 });
 

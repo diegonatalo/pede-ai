@@ -13,7 +13,8 @@ export type ApiError =
   | "not_signed_in"
   | "invalid_slug"
   | "slug_taken"
-  | "too_many_restaurants";
+  | "too_many_restaurants"
+  | "too_many_device_tabs";
 
 /**
  * Resposta de um serviço da API, sem depender do Next: os Route Handlers só a convertem.
@@ -56,6 +57,8 @@ const STATUS: Record<ApiError, number> = {
   floor_full: 409,
   table_in_use: 409,
   too_many_tabs: 409,
+  table_full: 409,
+  too_many_device_tabs: 409,
   too_many_calls: 409,
   call_too_soon: 429,
   menu_full: 409,
@@ -94,7 +97,9 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   duplicate_label: "Já existe uma mesa com esse nome.",
   floor_full: "O salão chegou ao limite de 100 mesas ou 150 pontos no mapa.",
   table_in_use: "Esta mesa está aberta. Feche a mesa antes de tirá-la do salão.",
-  too_many_tabs: `Esta mesa chegou ao limite de ${LIMITS.openTabsPerSession} comandas abertas. Chame o garçom.`,
+  too_many_tabs: `Esta mesa chegou ao limite de ${LIMITS.openTabsPerSession} comandas abertas pelo celular. Chame o garçom.`,
+  table_full: `Esta mesa chegou ao limite de ${LIMITS.openTabsPerSessionStaff} comandas abertas. Feche ou cancele uma antes de abrir outra.`,
+  too_many_device_tabs: `Este celular já tem ${LIMITS.openTabsPerDevice} comandas abertas. Para abrir outra, chame o garçom.`,
   too_many_calls: "Você já tem chamados esperando o garçom. Aguarde ele chegar.",
   call_too_soon: `Você acabou de chamar o garçom. Espere ${LIMITS.callIntervalSeconds} segundos antes de chamar de novo.`,
   menu_full: "O cardápio chegou ao limite de 30 categorias ou 300 itens.",

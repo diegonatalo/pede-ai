@@ -2,6 +2,7 @@ import { isRecord, optionalString } from "@/lib/api/body";
 import { IDENTITY_TTL_MS, type CustomerIdentity } from "@/lib/api/identity";
 import { error, fromResult, success, type ApiResult } from "@/lib/api/result";
 import type { AddressGuard } from "@/lib/rate-limit";
+import { LIMITS } from "@/lib/store/input";
 import { customerView, tabOfItem } from "@/lib/views";
 import type { CallReason, CallStatus, ItemStatus, TabStatus } from "@/types/domain";
 import type { SessionSnapshot, Store } from "@/types/store";
@@ -94,6 +95,12 @@ export const createCustomerTab = async (
   if (isFailure(loaded)) return loaded;
   if (!isRecord(body) || typeof body.customerName !== "string" || typeof body.peopleCount !== "number")
     return error("invalid_input");
+  // Cada celular abre poucas comandas; o resto da mesa (e a equipe) continua abrindo.
+  const mine = new Set(loaded.identity.tabIds);
+  const openOnDevice = loaded.snapshot.tabs.filter(
+    (tab) => mine.has(tab.id) && (tab.status === "open" || tab.status === "bill_requested"),
+  ).length;
+  if (openOnDevice >= LIMITS.openTabsPerDevice) return error("too_many_device_tabs");
   const result = await store.createTab(
     { sessionId: loaded.snapshot.session.id, customerName: body.customerName, peopleCount: body.peopleCount },
     "customer",
