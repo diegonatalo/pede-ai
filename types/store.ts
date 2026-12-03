@@ -55,8 +55,10 @@ export type StoreError =
   | "floor_full"
   /** Mesa aberta agora não pode sair do salão. */
   | "table_in_use"
-  /** Mesa no limite de comandas abertas. */
+  /** Mesa no limite de comandas abertas pelo celular do cliente. */
   | "too_many_tabs"
+  /** Mesa no teto de comandas abertas, também para a equipe. */
+  | "table_full"
   /** Comanda no limite de chamados abertos. */
   | "too_many_calls"
   /** Chamado novo da mesma comanda antes do intervalo mínimo. */

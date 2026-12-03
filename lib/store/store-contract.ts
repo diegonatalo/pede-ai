@@ -494,7 +494,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
   });
 
   describe("limites contra spam do cliente", () => {
-    it("recusa comanda nova com a mesa no limite, e libera quando uma fecha", async () => {
+    it("recusa comanda nova do cliente com a mesa no limite, e libera quando uma fecha", async () => {
       const { store, session, couple } = await openTable();
       // A mesa já tem 2 comandas abertas.
       for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) {
@@ -503,12 +503,23 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(
         errorOf(await store.createTab({ sessionId: session.id, customerName: "Mais um", peopleCount: 1 }, "customer")),
       ).toBe("too_many_tabs");
-      expect(
-        errorOf(await store.createTab({ sessionId: session.id, customerName: "Mais um", peopleCount: 1 }, "waiter")),
-      ).toBe("too_many_tabs");
       // Comanda paga deixa de contar.
       unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
       unwrap(await store.createTab({ sessionId: session.id, customerName: "Mais um", peopleCount: 1 }, "customer"));
+    });
+
+    it("deixa a equipe abrir comanda depois do limite do cliente, até o teto da mesa", async () => {
+      const { store, session } = await openTable();
+      const create = (actor: "customer" | "waiter" | "manager", customerName: string) =>
+        store.createTab({ sessionId: session.id, customerName, peopleCount: 1 }, actor);
+      for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) unwrap(await create("customer", `Pessoa ${index}`));
+      expect(errorOf(await create("customer", "Mais um"))).toBe("too_many_tabs");
+      // O cliente esgotou as vagas dos celulares, mas o garçom ainda abre (e a mesa grande passa das 20).
+      for (let index = LIMITS.openTabsPerSession; index < LIMITS.openTabsPerSessionStaff; index += 1) {
+        unwrap(await create(index % 2 === 0 ? "waiter" : "manager", `Pessoa ${index}`));
+      }
+      expect(errorOf(await create("waiter", "Mais um"))).toBe("table_full");
+      expect(errorOf(await create("customer", "Mais um"))).toBe("too_many_tabs");
     });
 
     it("limita os chamados abertos por comanda e o intervalo entre eles", async () => {

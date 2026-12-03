@@ -90,6 +90,7 @@ Regras que valem sempre, e regras marcadas com "Se..." que valem só quando o pr
 - Variáveis no `.env.example`. Segredo nunca com `NEXT_PUBLIC_`. Um segredo diferente por ambiente. O que dá para derivar do `SITE_URL` não vira variável.
 - Leitura em `lib/data/queries.ts` (`server-only`) e escrita em `lib/data/actions.ts` (`"use server"`). Toda ação confere a sessão, valida a entrada como `unknown` com limites de tamanho (`LIMITS`) e filtra pelo `user_id` da sessão. Tabelas do app com chave `(user_id, id)`.
 - Escrita em mais de uma tabela é feita numa transação, inclusive criar os dados iniciais na primeira visita (duas abas abertas ao mesmo tempo criam os dados duas vezes).
+- Consultas em paralelo (`Promise.all`) usam conexões diferentes do pool e não veem o mesmo retrato do banco. Não deduza o resultado de uma a partir de outra feita ao mesmo tempo (ex.: "não há ajustes, então é a primeira visita"); quando uma depende da outra, leia em sequência ou numa transação.
 - Salvamento em segundo plano mostra o erro e avisa antes de fechar a aba (`beforeunload`) enquanto houver algo pendente. O service worker nunca guarda rotas logadas nem respostas RSC (`?_rsc`).
 - Dependência nova com script de instalação vai para o `allowBuilds` do `pnpm-workspace.yaml`, senão o `pnpm install` do CI falha.
 

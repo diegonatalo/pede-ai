@@ -1,4 +1,4 @@
-import { STAFF_PIN_PERSON_LIMIT, guardFor, staffPinPersonScope } from "@/lib/rate-limit";
+import { STAFF_PIN_PERSON_LIMIT, addressGuardFor, guardFor, staffPinPersonScope } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
 import type { StaffIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
@@ -58,18 +58,25 @@ describe("login da equipe", () => {
     );
   });
 
-  it("conta os PINs errados de quem tenta e barra quem passou do limite, mesmo com o PIN certo", async () => {
+  it("conta os PINs errados de quem tenta; passou do limite, só o certo entra; no teto, nem confere", async () => {
     const store = createMemoryStore();
-    const limiter = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
-    const guard = guardFor(limiter, "staff-pin:x", () => NOW);
-    const login = (pin: string) => staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin }, NOW, "demo", guard);
+    const soft = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
+    const hard = createMemoryRateLimiter({ failures: 4, windowMs: 60_000 });
+    const guard = addressGuardFor(guardFor(soft, "staff-pin:x", () => NOW), guardFor(hard, "staff-pin-hard:x", () => NOW));
+    const login = (pin: string, staffId: string = ID.waiter) =>
+      staffLogin(store, null, { role: "waiter", staffId, pin }, NOW, "demo", guard);
     // PIN certo não conta como erro.
     expect(errorOf(await login(SAMPLE_PINS.waiter))).toBe("ok");
     expect(errorOf(await login("9999"))).toBe("wrong_pin");
     expect(errorOf(await login("9998"))).toBe("wrong_pin");
-    const blocked = await login(SAMPLE_PINS.waiter);
-    expect(blocked.status).toBe(429);
-    expect(blocked.body).toEqual({ error: "locked", message: STAFF_LOCKED_MESSAGE });
+    // Passou do limite: o erro responde `locked`, mas o PIN certo (outra pessoa na mesma rede) entra.
+    const over = await login("9997", ID.manager);
+    expect(over.status).toBe(429);
+    expect(over.body).toEqual({ error: "locked", message: STAFF_LOCKED_MESSAGE });
+    expect(errorOf(await login(SAMPLE_PINS.manager, ID.manager))).toBe("ok");
+    expect(errorOf(await login("9996", ID.manager))).toBe("locked");
+    // No teto, nem o PIN certo é conferido.
+    expect(errorOf(await login(SAMPLE_PINS.waiter))).toBe("locked");
     // Barrado pelo endereço, nem chega a gastar as tentativas da pessoa: de outro aparelho ela entra.
     expect(
       errorOf(await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo")),
@@ -82,7 +89,7 @@ describe("login da equipe", () => {
     const network = createMemoryRateLimiter({ failures: 1000, windowMs: 60_000 });
     const perPerson = createMemoryRateLimiter(STAFF_PIN_PERSON_LIMIT);
     const from = (ip: string) => ({
-      guard: guardFor(network, `staff-pin:${ip}`, () => NOW),
+      guard: addressGuardFor(guardFor(network, `staff-pin:${ip}`, () => NOW), guardFor(network, `staff-pin-hard:${ip}`, () => NOW)),
       person: (staffId: string) => guardFor(perPerson, `${staffPinPersonScope(staffId)}:${ip}`, () => NOW),
     });
     const login = (ip: string, staffId: string, pin: string) => {
@@ -119,7 +126,7 @@ describe("login da equipe", () => {
   it("recusa id de pessoa grande demais antes de gastar qualquer tentativa", async () => {
     const store = createMemoryStore();
     const limiter = createMemoryRateLimiter({ failures: 1, windowMs: 60_000 });
-    const guard = guardFor(limiter, "staff-pin:x", () => NOW);
+    const guard = addressGuardFor(guardFor(limiter, "staff-pin:x", () => NOW), guardFor(limiter, "staff-pin-hard:x", () => NOW));
     const body = { role: "waiter", staffId: "a".repeat(101), pin: "9999" };
     expect(errorOf(await staffLogin(store, null, body, NOW, "demo", guard))).toBe("invalid_input");
     expect(await limiter.claim("staff-pin:x", NOW)).toBe(true);

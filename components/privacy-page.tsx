@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-11-22";
+const UPDATED_AT = "2026-12-03";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -105,10 +105,14 @@ export const PrivacyPage = () => (
         title: "Proteção contra abusos",
         content: (
           <p>
-            Para barrar abusos, contamos por endereço de internet (IP) os códigos de mesa errados e as chamadas ao
-            login das contas. Nessas contagens o IP vira uma chave embaralhada, apagada na limpeza diária depois de um
-            dia. Os PINs errados são contados por restaurante, sem IP. Já no <strong>login do dono</strong>, cada sessão
-            guarda o IP e o navegador usados, que podem ficar no banco até a conta ser excluída.
+            Para barrar abusos, contamos por endereço de internet (IP) os códigos de mesa errados, os PINs errados da
+            equipe (no total e contra cada pessoa) e as chamadas ao login das contas. Nessas contagens o IP nunca é
+            guardado: ele vira uma chave embaralhada (HMAC), junto com o número de tentativas e o início da janela. A
+            limpeza diária apaga as contagens cuja janela começou há mais de um dia. Além disso, sem IP, cada mesa
+            aberta conta os próprios códigos errados, e cada pessoa da equipe tem no cadastro os PINs errados seguidos
+            e até quando está travada; essa contagem volta a zero quando ela acerta o PIN ou o gerente a destrava ou gera um PIN novo. Já
+            no <strong>login do dono</strong>, cada sessão guarda o IP e o navegador usados, que podem ficar no banco
+            até a conta ser excluída.
           </p>
         ),
       },

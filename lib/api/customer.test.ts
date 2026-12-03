@@ -1,4 +1,4 @@
-import { guardFor } from "@/lib/rate-limit";
+import { addressGuardFor, guardFor } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
 import {
   createCustomerCall,
@@ -68,18 +68,26 @@ describe("entrada na mesa", () => {
     expect(result.customer?.exp).toBeGreaterThan(NOW);
   });
 
-  it("conta os códigos errados de quem tenta e barra quem passou do limite, mesmo com o código certo", async () => {
+  it("conta os códigos errados de quem tenta; passou do limite, só o certo entra; no teto, nem confere", async () => {
     const { store } = await setup();
-    const limiter = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
-    const guard = guardFor(limiter, "join:x", () => NOW);
+    const soft = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
+    const hard = createMemoryRateLimiter({ failures: 4, windowMs: 60_000 });
+    const guardOf = (key: string) => addressGuardFor(guardFor(soft, key, () => NOW), guardFor(hard, `${key}-hard`, () => NOW));
+    const guard = guardOf("join:x");
+    const join = (code: string, tableId = "mesa-3") => joinTable(store, null, tableId, { code }, NOW, guard);
     // Código certo não conta como falha.
-    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, guard))).toBe("ok");
-    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "0000" }, NOW, guard))).toBe("wrong_code");
-    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "0001" }, NOW, guard))).toBe("wrong_code");
-    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, guard))).toBe("locked");
+    expect(errorOf(await join("1234"))).toBe("ok");
+    expect(errorOf(await join("0000"))).toBe("wrong_code");
+    expect(errorOf(await join("0001"))).toBe("wrong_code");
+    // Passou do limite: o erro responde `locked`, mas quem sabe o código (outra pessoa na mesma rede) entra.
+    expect(errorOf(await join("0002"))).toBe("locked");
+    expect(errorOf(await join("1234"))).toBe("ok");
+    expect(errorOf(await join("0003"))).toBe("locked");
+    // No teto, nem o código certo é conferido.
+    expect(errorOf(await join("1234"))).toBe("locked");
     // Mesa fechada não conta (não é tentativa de código).
-    const other = guardFor(limiter, "join:y", () => NOW);
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    const other = guardOf("join:y");
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       expect(errorOf(await joinTable(store, null, "mesa-1", { code: "1234" }, NOW, other))).toBe("session_closed");
     }
     expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, other))).toBe("ok");
@@ -215,17 +223,31 @@ describe("pedidos e itens", () => {
 });
 
 describe("limite de comandas", () => {
-  it("recusa comanda nova quando a mesa chegou ao limite", async () => {
+  it("recusa comanda nova pelo celular quando a mesa chegou ao limite", async () => {
     const { store, join, openTab } = await setup();
-    let identity = await join();
-    // O casal e a amiga já abriram 2 comandas.
-    for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) {
+    // O casal e a amiga já abriram 2 comandas; cada celular novo abre uma.
+    for (let index = 2; index < LIMITS.openTabsPerSession; index += 1) await openTab(await join(), `Pessoa ${index}`);
+    const refused = await createCustomerTab(store, await join(), { customerName: "Mais um", peopleCount: 1 }, NOW);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: "too_many_tabs", message: expect.stringContaining("Chame o garçom") });
+    expect(refused.customer).toBeUndefined();
+  });
+
+  it("limita as comandas abertas de um mesmo celular, sem barrar os outros", async () => {
+    const { store, couple, join, openTab } = await setup();
+    let identity = couple.identity;
+    for (let index = 1; index < LIMITS.openTabsPerDevice; index += 1) {
       identity = (await openTab(identity, `Pessoa ${index}`)).identity;
     }
     const refused = await createCustomerTab(store, identity, { customerName: "Mais um", peopleCount: 1 }, NOW);
     expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ error: "too_many_tabs", message: expect.stringContaining("Chame o garçom") });
+    expect(refused.body).toMatchObject({ error: "too_many_device_tabs", message: expect.stringContaining("chame o garçom") });
     expect(refused.customer).toBeUndefined();
+    // Outro celular na mesma mesa abre normalmente.
+    expect((await openTab(await join(), "Outra pessoa")).tab.customerName).toBe("Outra pessoa");
+    // Comanda paga deixa de contar.
+    expect((await store.setTabStatus(couple.tab.id, "paid", "waiter")).ok).toBe(true);
+    expect((await createCustomerTab(store, identity, { customerName: "Mais um", peopleCount: 1 }, NOW)).status).toBe(200);
   });
 });
 

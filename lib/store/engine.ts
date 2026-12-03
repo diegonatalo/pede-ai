@@ -283,7 +283,10 @@ export const createStore = (
         const customerName = cleanText(input.customerName, LIMITS.customerName);
         if (!customerName || !isIntInRange(input.peopleCount, 1, LIMITS.peopleCount)) return { result: fail("invalid_input") };
         const openTabs = record.tabs.filter((tab) => tab.status === "open" || tab.status === "bill_requested");
-        if (openTabs.length >= LIMITS.openTabsPerSession) return { result: fail("too_many_tabs") };
+        // O cliente para no limite dos celulares; a equipe tem um teto maior (ver LIMITS).
+        if (can(actor, STAFF)) {
+          if (openTabs.length >= LIMITS.openTabsPerSessionStaff) return { result: fail("table_full") };
+        } else if (openTabs.length >= LIMITS.openTabsPerSession) return { result: fail("too_many_tabs") };
         const tab: Tab = {
           id: newId(),
           sessionId: record.session.id,
