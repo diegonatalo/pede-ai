@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
 import { CALL_REASON_LABEL, CALL_STATUS_LABEL } from "@/lib/labels";
@@ -15,6 +15,8 @@ const REASONS: CallReason[] = ["question", "other"];
 
 /** Chama o garçom à mesa e mostra os chamados em andamento. */
 export const CallWaiter = ({ view, tabId, refresh }: Props) => {
+  const titleId = useId();
+  const reasonName = useId();
   const apiRequest = useApi();
   const [reason, setReason] = useState<CallReason>("question");
   const [text, setText] = useState("");
@@ -44,8 +46,8 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="titulo-chamar">
-      <h2 id="titulo-chamar" className="text-xl font-bold">
+    <section className="flex flex-col gap-4" aria-labelledby={titleId}>
+      <h2 id={titleId} className="text-xl font-bold">
         Chamar o garçom
       </h2>
 
@@ -80,7 +82,7 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
             <label key={value} className="flex min-h-11 items-center gap-3">
               <input
                 type="radio"
-                name="motivo"
+                name={reasonName}
                 className="size-5 accent-accent"
                 checked={reason === value}
                 onChange={() => setReason(value)}

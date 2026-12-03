@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { LegalPage } from "@/components/legal-page";
 import { SiteFooter } from "@/components/site-footer";
@@ -27,6 +27,21 @@ describe("LegalPage", () => {
       <LegalPage title="Privacidade" summary="Resumo." updatedAt="2026-11-20" sections={sections} header={<a href="/marca">Marca</a>} />,
     );
     expect(screen.getByRole("link", { name: "Marca" })).toHaveAttribute("href", "/marca");
+  });
+
+  it("o sumário ignora a página escondida com as mesmas âncoras (cacheComponents)", () => {
+    Element.prototype.scrollIntoView = () => {};
+    render(
+      <>
+        <div style={{ display: "none" }}>
+          <LegalPage title="Termos" summary="Resumo." updatedAt="2026-11-20" sections={sections} />
+        </div>
+        <LegalPage title="Privacidade" summary="Resumo." updatedAt="2026-11-20" sections={sections} />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Contato" }));
+    expect(screen.getByRole("region", { name: "Contato" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Contato" })).toHaveTextContent("Escreva para nós.");
   });
 
   it("sem sumário quando há uma seção só", () => {

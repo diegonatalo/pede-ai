@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { SplitItemForm } from "@/components/customer/split-item-form";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
@@ -14,6 +14,7 @@ type Props = { view: CustomerView; refresh: () => Promise<void> };
 
 /** Conta de cada comanda do aparelho, com divisão de itens e o pedido da conta ao garçom. */
 export const BillView = ({ view, refresh }: Props) => {
+  const titleId = useId();
   const apiRequest = useApi();
   const [splitting, setSplitting] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -45,8 +46,8 @@ export const BillView = ({ view, refresh }: Props) => {
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="titulo-conta">
-      <h2 id="titulo-conta" className="text-xl font-bold">
+    <section className="flex flex-col gap-4" aria-labelledby={titleId}>
+      <h2 id={titleId} className="text-xl font-bold">
         Conta
       </h2>
       {message && (

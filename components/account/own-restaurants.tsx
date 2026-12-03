@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { CreateRestaurantForm } from "@/components/account/create-restaurant-form";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useOwnRestaurants } from "@/hooks/use-own-restaurants";
@@ -13,6 +13,7 @@ import type { RestaurantRecord } from "@/types/store";
 
 /** Restaurantes da conta: entrar como gerente, abrir as telas e cadastrar um novo. */
 export const OwnRestaurants = () => {
+  const newRestaurantTitleId = useId();
   const router = useRouter();
   const { state, refresh } = useOwnRestaurants();
   const [created, setCreated] = useState<{ restaurant: RestaurantRecord; pin: string } | null>(null);
@@ -119,8 +120,8 @@ export const OwnRestaurants = () => {
       )}
 
       {state.restaurants.length < MAX_RESTAURANTS_PER_OWNER ? (
-        <section aria-labelledby="titulo-novo-restaurante" className="flex flex-col gap-3">
-          <h2 id="titulo-novo-restaurante" className="text-lg font-bold">
+        <section aria-labelledby={newRestaurantTitleId} className="flex flex-col gap-3">
+          <h2 id={newRestaurantTitleId} className="text-lg font-bold">
             {state.restaurants.length === 0 ? "Cadastre o seu restaurante" : "Cadastrar outro restaurante"}
           </h2>
           <p className="text-sm text-muted">

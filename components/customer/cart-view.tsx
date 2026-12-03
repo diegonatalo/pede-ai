@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { MenuPhoto } from "@/components/ui/menu-photo";
 import { BUTTON, CARD, INPUT, PANEL } from "@/components/ui/styles";
 import { cartTotal, unavailableInCart, type Cart, type CartAction } from "@/lib/cart";
@@ -20,6 +21,7 @@ type Props = {
 };
 
 export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending, message, onSend, onBack }: Props) => {
+  const titleId = useId();
   const byId = new Map(menu.items.map((item) => [item.id, item]));
   const soldOut = new Set(unavailableInCart(cart, menu.items));
 
@@ -36,9 +38,9 @@ export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending
   }
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="titulo-carrinho">
+    <section className="flex flex-col gap-4" aria-labelledby={titleId}>
       <div>
-        <h2 id="titulo-carrinho" className="text-xl font-bold">
+        <h2 id={titleId} className="text-xl font-bold">
           Seu pedido
         </h2>
         <p className="text-sm text-muted">Vai para a comanda de {tabName}.</p>

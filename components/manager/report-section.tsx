@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ReportPanel } from "@/components/manager/report-panel";
 import { BUTTON, INPUT, LABEL } from "@/components/ui/styles";
 import { useManagerReport } from "@/hooks/use-manager-report";
@@ -25,6 +25,7 @@ const download = (name: string, content: string) => {
 
 /** Números do gerente: escolher o período, ver o resumo e baixar as planilhas. */
 export const ReportSection = ({ lastSeq }: { lastSeq: number }) => {
+  const sheetsTitleId = useId();
   const today = useToday();
   const [preset, setPreset] = useState<PeriodPreset>("today");
   const [from, setFrom] = useState("");
@@ -95,8 +96,8 @@ export const ReportSection = ({ lastSeq }: { lastSeq: number }) => {
       {!range ? null : data ? (
         <>
           <ReportPanel report={data.report} periodLabel={range.label} />
-          <section aria-labelledby="titulo-planilhas" className="flex flex-col gap-3">
-            <h2 id="titulo-planilhas" className="text-lg font-bold">
+          <section aria-labelledby={sheetsTitleId} className="flex flex-col gap-3">
+            <h2 id={sheetsTitleId} className="text-lg font-bold">
               Planilhas
             </h2>
             <p className="text-sm text-muted">

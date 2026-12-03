@@ -3,7 +3,7 @@ import { AmbientGlow, BrandMark } from "@/components/ui/brand";
 import { BUTTON } from "@/components/ui/styles";
 
 export const NotFoundScreen = () => (
-  <main className="relative isolate flex flex-1 flex-col items-center justify-center gap-4 px-6 py-24 text-center">
+  <main id="conteudo" className="relative isolate flex flex-1 flex-col items-center justify-center gap-4 px-6 py-24 text-center">
     <AmbientGlow />
     <BrandMark />
     <p className="mt-4 font-display text-8xl font-bold tracking-tight text-accent" aria-hidden="true">

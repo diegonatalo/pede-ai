@@ -15,7 +15,7 @@ test("dois aparelhos na mesma mesa, cada um com a sua comanda", async ({ browser
   await couple.getByRole("button", { name: "Adicionar Chope" }).click();
   await couple.getByRole("button", { name: "Mais um Chope" }).click();
   await couple.getByRole("button", { name: /Ver pedido \(3\)/ }).click();
-  await couple.getByLabel("Observação (opcional)").first().fill("com pão extra");
+  await couple.getByRole("textbox", { name: "Observação (opcional)" }).first().fill("com pão extra");
   await couple.getByRole("button", { name: "Enviar pedido" }).click();
 
   await expect(couple.getByText("Pedido enviado!")).toBeVisible();
@@ -74,11 +74,11 @@ test("código errado não entra na mesa", async ({ page, playwright, baseURL, re
   const wrong = joinCode === "0000" ? "1111" : "0000";
 
   await page.goto(restaurant.screen(`mesa/${restaurant.table("Mesa 8")}`));
-  await page.getByLabel("Código da mesa").fill(wrong);
+  await page.getByRole("textbox", { name: "Código da mesa" }).fill(wrong);
   await page.getByRole("button", { name: "Entrar na mesa" }).click();
   // Por texto: o Next também põe um role="alert" na página (o anunciador de rotas).
   await expect(page.getByText("Código errado. Confira com o garçom.")).toBeVisible();
-  await expect(page.getByLabel("Como podemos te chamar?")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Como podemos te chamar?" })).toHaveCount(0);
 });
 
 test("o cliente acha a mesa, o banheiro e o caixa no mapa", async ({ page, playwright, baseURL, restaurant }) => {

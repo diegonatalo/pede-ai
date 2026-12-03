@@ -48,7 +48,7 @@ Regras que valem sempre, e regras marcadas com "Se..." que valem só quando o pr
   - se houver backup: exportar, ficar sem os dados (de preferência um navegador limpo com `browser.newContext()`; também vale apagar pela própria interface ou limpar o storage), importar e conferir os dados, e recusar um arquivo inválido;
   - `e2e/navigation.spec.ts`: cada página abre sem erro no console, e a 404 leva de volta ao início.
 - Estrutura do E2E: `playwright.config.ts` na raiz, igual ao modelo do standard-kit (`standard-kit/templates/playwright.config.ts`; com contas, `templates/db/playwright.config.ts`); testes em `e2e/*.spec.ts` (o Vitest fica com `*.test.ts`) e passos repetidos em `e2e/fixtures.ts`; script `test:e2e`. Só Chromium, contra o build de produção; o CI roda o E2E sempre que o `playwright.config.ts` existe.
-- Nada de rede de verdade no E2E: APIs externas são simuladas com `page.route`, senão o CI quebra quando a API sai do ar. Seletores por papel e nome (`getByRole`, `getByLabel`), como a pessoa enxerga a tela.
+- Nada de rede de verdade no E2E: APIs externas são simuladas com `page.route`, senão o CI quebra quando a API sai do ar. Seletores por papel e nome, como a pessoa enxerga a tela: de preferência `getByRole`, que ignora as telas escondidas pelo `cacheComponents`; `getByLabel`, `getByText` e `locator("#id")` também acham a cópia escondida.
 
 ## Interface
 - **Responsivo:** mobile-first com os breakpoints do Tailwind, sem rolagem horizontal em telas pequenas.
@@ -58,7 +58,7 @@ Regras que valem sempre, e regras marcadas com "Se..." que valem só quando o pr
 - Se tiver tema claro e escuro: classe `dark` no `<html>` e `@custom-variant dark (&:where(.dark, .dark *));` no CSS global. Escolha salva em `<projeto>:theme:v1`, aplicada antes da primeira pintura (sem flash); sem escolha, segue o sistema.
 - Se tiver 2 a 5 seções principais de navegação: Bottom Tab Bar abaixo do breakpoint `md`.
 - Se tiver modais: prendem o foco e fecham com Esc.
-- Se tiver várias páginas de conteúdo: link "Pular para o conteúdo" no início.
+- Se tiver várias páginas de conteúdo: link "Pular para o conteúdo" no início, com o `SkipLink` de `components/skip-link.tsx` (igual ao modelo) no layout raiz, antes de `{children}`, e `<main id="conteudo">` em cada tela. Link para âncora da própria página (`#secao`) com `InPageLink`, do mesmo arquivo.
 
 ## SEO
 - `lib/site.ts` exporta `SITE_URL` (sem barra final, de `NEXT_PUBLIC_SITE_URL`), `SITE_NAME` e `SITE_DESCRIPTION`.
@@ -106,6 +106,7 @@ Regras que valem sempre, e regras marcadas com "Se..." que valem só quando o pr
 ## Next 16 com cacheComponents
 - Sem `new Date()` nem `Math.random()` durante a renderização; valores que dependem da data são calculados após a hidratação (`useSyncExternalStore` com snapshot de servidor vazio).
 - `searchParams`, `params` e dados de runtime pedem `<Suspense>` ou `export const instant = false`. `dynamicParams` não é permitido.
+- As telas já visitadas continuam montadas e escondidas no DOM (React Activity, `display: none`), então um id fixo aparece várias vezes. Em componentes de tela, nada de `id`, `htmlFor`, `aria-labelledby`, `aria-describedby`, `aria-controls` nem `name` de rádio literais: use `useId()` num componente cliente (`"use client"`). Num Server Component o `useId()` repete o mesmo valor em cada página; lá, envolva o campo no `<label>` ou use `aria-label`. Exceções: `id="conteudo"` do `<main>` (o `SkipLink` acha o visível) e âncoras de URL (`#secao`, com `InPageLink`).
 
 ## Documentação e git
 - `README.md` é gerado pelo readme-kit: edite `docs/readme/` e rode `build` e `check`, nunca o README à mão.

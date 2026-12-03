@@ -42,8 +42,8 @@ test("dois casais e uma amiga na mesma mesa: comandas separadas e vinho dividido
   // O casal 1 divide o vinho: 2 partes para cada casal e 1 para a Lia.
   await couple1.getByRole("button", { name: "Conta" }).click();
   await couple1.getByRole("button", { name: "Dividir Vinho tinto (garrafa)" }).click();
-  await couple1.getByLabel("Bia e Leo").check();
-  await couple1.getByLabel("Lia").check();
+  await couple1.getByRole("checkbox", { name: "Bia e Leo" }).check();
+  await couple1.getByRole("checkbox", { name: "Lia" }).check();
   await couple1.getByRole("button", { name: "Uma parte a mais para Ana e Rui" }).click();
   await couple1.getByRole("button", { name: "Uma parte a mais para Bia e Leo" }).click();
   await couple1.getByRole("button", { name: "Salvar divisão" }).click();
@@ -92,7 +92,7 @@ test("chamar o garçom para tirar uma dúvida", async ({ browser, playwright, ba
   await joinAndOpenTab(customer, restaurant, "Mesa 7", joinCode, "Rafa");
 
   await customer.getByRole("button", { name: "Chamar", exact: true }).click();
-  await customer.getByLabel("Recado (opcional)").fill("tem opção sem glúten?");
+  await customer.getByRole("textbox", { name: "Recado (opcional)" }).fill("tem opção sem glúten?");
   await customer.getByRole("button", { name: "Chamar o garçom" }).click();
   await expect(customer.getByRole("status").filter({ hasText: "Chamando" })).toBeVisible();
 

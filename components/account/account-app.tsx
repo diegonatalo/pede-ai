@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { DeleteAccount } from "@/components/account/delete-account";
 import { OwnRestaurants } from "@/components/account/own-restaurants";
 import { TermsGate } from "@/components/account/terms-gate";
@@ -17,6 +17,7 @@ const leave = async (signOut: () => Promise<void>) => {
 
 /** Área do dono do restaurante: a conta e os restaurantes dela. */
 export const AccountApp = () => {
+  const privacyTitleId = useId();
   const { state, refresh, signOut } = useAccount();
 
   // Cookie que não vale mais (sessão vencida ou apagada): volta para entrar.
@@ -57,8 +58,8 @@ export const AccountApp = () => {
       <section className={`${CARD} p-6`} aria-label="Restaurantes">
         <OwnRestaurants />
       </section>
-      <section className={`${CARD} flex flex-col gap-3 p-6`} aria-labelledby="titulo-privacidade">
-        <h2 id="titulo-privacidade" className="text-lg font-bold">
+      <section className={`${CARD} flex flex-col gap-3 p-6`} aria-labelledby={privacyTitleId}>
+        <h2 id={privacyTitleId} className="text-lg font-bold">
           Seus dados
         </h2>
         <p className="text-sm text-muted">

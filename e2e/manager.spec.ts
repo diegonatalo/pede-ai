@@ -25,8 +25,8 @@ test("o gerente vê o salão, os números do dia e os ajustes", async ({ page, r
   await expect(page.getByText("só funciona neste computador", { exact: false })).toBeVisible();
 
   // Configuração de fábrica do restaurante novo; salvar confere o caminho todo.
-  await expect(page.getByLabel("Taxa de serviço (%)")).toHaveValue("10");
-  await expect(page.getByLabel("Couvert por pessoa (R$)")).toHaveValue("0,00");
+  await expect(page.getByRole("textbox", { name: "Taxa de serviço (%)" })).toHaveValue("10");
+  await expect(page.getByRole("textbox", { name: "Couvert por pessoa (R$)" })).toHaveValue("0,00");
   await expect(page.getByRole("checkbox", { name: /Garçom confirma o primeiro pedido/ })).toBeChecked();
   await page.getByRole("button", { name: "Salvar ajustes" }).click();
   await expect(page.getByText("Ajustes salvos.")).toBeVisible();

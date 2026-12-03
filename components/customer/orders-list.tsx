@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { ItemStatusBadge } from "@/components/customer/item-status-badge";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { checkItemTransition } from "@/lib/transitions";
@@ -16,6 +17,7 @@ const timeFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "
 
 /** Pedidos das comandas do aparelho, do mais novo para o mais antigo, com o estado de cada item. */
 export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
+  const titleId = useId();
   const tabName = new Map(view.tabs.map((tab) => [tab.id, tab.customerName]));
   const orders = [...view.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const waiting = view.items.some((item) => item.status === "awaiting_approval");
@@ -33,8 +35,8 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
   }
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="titulo-pedidos">
-      <h2 id="titulo-pedidos" className="text-xl font-bold">
+    <section className="flex flex-col gap-4" aria-labelledby={titleId}>
+      <h2 id={titleId} className="text-xl font-bold">
         Seus pedidos
       </h2>
       {waiting && (

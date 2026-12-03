@@ -14,16 +14,16 @@ test("o dono cadastra o restaurante, entra como gerente pela conta e a equipe us
 
   await page.goto("/entrar");
   await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByLabel("Seu nome").fill("Diego");
-  await page.getByLabel("E-mail").fill(`dono-${id}@exemplo.com`);
+  await page.getByRole("textbox", { name: "Seu nome" }).fill("Diego");
+  await page.getByRole("textbox", { name: "E-mail" }).fill(`dono-${id}@exemplo.com`);
   await page.getByLabel("Senha").fill("senha-forte-1");
   await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
   await page.getByRole("button", { name: "Criar minha conta" }).click();
   await expect(title(page, "Olá, Diego")).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Cadastre o seu restaurante" })).toBeVisible();
-  await page.getByLabel("Nome do restaurante").fill("Cantina Teste");
-  await page.getByLabel("Endereço").fill(slug);
+  await page.getByRole("textbox", { name: "Nome do restaurante" }).fill("Cantina Teste");
+  await page.getByRole("textbox", { name: "Endereço" }).fill(slug);
   await page.getByRole("button", { name: "Criar restaurante" }).click();
 
   const pinBox = page.getByRole("status", { name: "PIN de gerente de Cantina Teste" });
@@ -34,8 +34,8 @@ test("o dono cadastra o restaurante, entra como gerente pela conta e a equipe us
   await expect(page.getByRole("list", { name: "Seus restaurantes" })).toContainText(`/r/${slug}`);
 
   // Endereço já usado: o servidor explica.
-  await page.getByLabel("Nome do restaurante").fill("Outra Cantina");
-  await page.getByLabel("Endereço").fill(slug);
+  await page.getByRole("textbox", { name: "Nome do restaurante" }).fill("Outra Cantina");
+  await page.getByRole("textbox", { name: "Endereço" }).fill(slug);
   await page.getByRole("button", { name: "Criar restaurante" }).click();
   await expect(page.getByRole("form", { name: "Cadastrar restaurante" }).getByRole("alert")).toHaveText(
     "Esse endereço já está em uso. Escolha outro.",

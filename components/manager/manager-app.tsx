@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MapEditor } from "@/components/manager/map-editor";
 import { MenuEditor } from "@/components/manager/menu-editor";
 import { QrSheet } from "@/components/manager/qr-sheet";
@@ -31,6 +31,10 @@ const SECTIONS: [Section, string, TabItem<Section>["icon"]][] = [
 ];
 
 export const ManagerApp = () => {
+  const tablesTitleId = useId();
+  const mapTitleId = useId();
+  const settingsTitleId = useId();
+  const qrTitleId = useId();
   const { state, refresh } = useStaffOverview("manager");
   const [section, setSection] = useState<Section>("floor");
   const { busy, message, run } = useStaffCommand("manager", refresh);
@@ -104,8 +108,8 @@ export const ManagerApp = () => {
         {section === "team" && <TeamPanel meId={data.me?.staffId} />}
         {section === "settings" && (
           <div className="flex flex-col gap-10">
-            <section aria-labelledby="titulo-mesas" className="flex flex-col gap-4 print:hidden">
-              <h2 id="titulo-mesas" className="text-xl font-bold">
+            <section aria-labelledby={tablesTitleId} className="flex flex-col gap-4 print:hidden">
+              <h2 id={tablesTitleId} className="text-xl font-bold">
                 Mesas
               </h2>
               <TablesEditor
@@ -115,9 +119,9 @@ export const ManagerApp = () => {
                 run={run}
               />
             </section>
-            <section aria-labelledby="titulo-mapa" className="flex flex-col gap-4 print:hidden">
+            <section aria-labelledby={mapTitleId} className="flex flex-col gap-4 print:hidden">
               <div>
-                <h2 id="titulo-mapa" className="text-xl font-bold">
+                <h2 id={mapTitleId} className="text-xl font-bold">
                   Mapa do salão
                 </h2>
                 <p className="text-sm text-muted">
@@ -133,8 +137,8 @@ export const ManagerApp = () => {
                 run={run}
               />
             </section>
-            <section aria-labelledby="titulo-ajustes" className="flex flex-col gap-4 print:hidden">
-              <h2 id="titulo-ajustes" className="text-xl font-bold">
+            <section aria-labelledby={settingsTitleId} className="flex flex-col gap-4 print:hidden">
+              <h2 id={settingsTitleId} className="text-xl font-bold">
                 Restaurante, taxa e couvert
               </h2>
               <SettingsForm
@@ -144,8 +148,8 @@ export const ManagerApp = () => {
                 onSaved={refresh}
               />
             </section>
-            <section aria-labelledby="titulo-qr" className="flex flex-col gap-4">
-              <h2 id="titulo-qr" className="text-xl font-bold print:hidden">
+            <section aria-labelledby={qrTitleId} className="flex flex-col gap-4">
+              <h2 id={qrTitleId} className="text-xl font-bold print:hidden">
                 QR codes das mesas
               </h2>
               <QrSheet tables={data.tables} />

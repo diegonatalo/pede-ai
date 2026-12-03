@@ -12,16 +12,16 @@ test("o gerente monta o cardápio e o cliente vê na hora", async ({ page }) => 
   const publicMenu = async (): Promise<PublicMenu> => (await page.request.get(`/api/menu?r=${slug}`)).json();
 
   await page.getByRole("button", { name: "Cardápio" }).click();
-  await page.getByRole("form", { name: "Nova categoria" }).getByLabel("Nova categoria").fill("Petiscos");
+  await page.getByRole("form", { name: "Nova categoria" }).getByRole("textbox", { name: "Nova categoria" }).fill("Petiscos");
   await page.getByRole("button", { name: "Criar categoria" }).click();
   const petiscos = page.getByRole("region", { name: "Petiscos" });
   await expect(petiscos).toBeVisible();
 
   await petiscos.getByRole("button", { name: "Novo item em Petiscos" }).click();
   const form = petiscos.getByRole("form", { name: "Novo item" });
-  await form.getByLabel("Nome").fill("Batata frita");
-  await form.getByLabel("Descrição").fill("Porção com alecrim");
-  await form.getByLabel("Preço (R$)").fill("28");
+  await form.getByRole("textbox", { name: "Nome" }).fill("Batata frita");
+  await form.getByRole("textbox", { name: "Descrição" }).fill("Porção com alecrim");
+  await form.getByRole("textbox", { name: "Preço (R$)" }).fill("28");
   await form.getByRole("button", { name: "Adicionar item" }).click();
   await expect(petiscos.getByText(/R\$\s28,00 · Cozinha/)).toBeVisible();
   await expect(petiscos.getByText("Porção com alecrim")).toBeVisible();
@@ -33,7 +33,7 @@ test("o gerente monta o cardápio e o cliente vê na hora", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Subir a categoria Petiscos" })).toBeDisabled();
 
   await petiscos.getByRole("button", { name: "Editar Batata frita" }).click();
-  await petiscos.getByLabel("Preço (R$)").fill("31,50");
+  await petiscos.getByRole("textbox", { name: "Preço (R$)" }).fill("31,50");
   await petiscos.getByRole("button", { name: "Salvar item" }).click();
   await expect(petiscos.getByText(/R\$\s31,50/)).toBeVisible();
 

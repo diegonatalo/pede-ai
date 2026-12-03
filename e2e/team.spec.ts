@@ -7,7 +7,7 @@ const loginOnScreen = async (page: Page, path: string, name: string, pin: string
 };
 
 /** Os nomes que a tela de entrada oferece. */
-const loginNames = (page: Page) => page.getByLabel("Quem é você?").getByRole("option").allTextContents();
+const loginNames = (page: Page) => page.getByRole("combobox", { name: "Quem é você?" }).getByRole("option").allTextContents();
 
 test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o acesso ao ser desativado", async ({
   browser,
@@ -20,8 +20,8 @@ test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o aces
   const errors = collectErrors(manager);
 
   await manager.getByRole("button", { name: "Equipe" }).click();
-  await manager.getByLabel("Nome").fill(name);
-  await manager.getByLabel("Papel").selectOption("waiter");
+  await manager.getByRole("textbox", { name: "Nome" }).fill(name);
+  await manager.getByRole("combobox", { name: "Papel" }).selectOption("waiter");
   await manager.getByRole("button", { name: "Cadastrar" }).click();
   const pinBox = manager.getByRole("status", { name: `PIN de ${name}` });
   await expect(pinBox).toBeVisible();
@@ -56,8 +56,8 @@ test("o PIN novo derruba quem entrou com o anterior; o gerente que troca o próp
   const errors = collectErrors(manager);
 
   await manager.getByRole("button", { name: "Equipe" }).click();
-  await manager.getByLabel("Nome").fill(name);
-  await manager.getByLabel("Papel").selectOption("waiter");
+  await manager.getByRole("textbox", { name: "Nome" }).fill(name);
+  await manager.getByRole("combobox", { name: "Papel" }).selectOption("waiter");
   await manager.getByRole("button", { name: "Cadastrar" }).click();
   const readPin = async (who: string) => {
     const box = manager.getByRole("status", { name: `PIN de ${who}` });

@@ -16,7 +16,7 @@ export const ErrorScreen = ({ error, retry }: ErrorScreenProps) => {
   }, [error]);
 
   return (
-    <main className="relative isolate flex flex-1 flex-col items-center justify-center gap-4 px-6 py-24 text-center">
+    <main id="conteudo" className="relative isolate flex flex-1 flex-col items-center justify-center gap-4 px-6 py-24 text-center">
       <AmbientGlow />
       <BrandMark />
       <h1 className="mt-4 text-3xl font-bold tracking-tight">Algo deu errado</h1>

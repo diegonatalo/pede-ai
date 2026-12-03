@@ -1,6 +1,6 @@
 "use client";
 
-import { useReducer, useState } from "react";
+import { useId, useReducer, useState } from "react";
 import { BillView } from "@/components/customer/bill-view";
 import { CallWaiter } from "@/components/customer/call-waiter";
 import { CartView } from "@/components/customer/cart-view";
@@ -23,6 +23,7 @@ type Section = "menu" | "cart" | "orders" | "bill" | "call" | "map" | "new-tab";
 type Props = { data: CustomerData; refresh: () => Promise<void> };
 
 export const CustomerHome = ({ data, refresh }: Props) => {
+  const mapTitleId = useId();
   const apiRequest = useApi();
   const { view, menu } = data;
   const myTabs = view.tabs.filter((tab) => tab.mine);
@@ -148,8 +149,8 @@ export const CustomerHome = ({ data, refresh }: Props) => {
         )}
         {section === "bill" && <BillView view={view} refresh={refresh} />}
         {section === "map" && (
-          <section className="flex flex-col gap-4" aria-labelledby="titulo-mapa">
-            <h2 id="titulo-mapa" className="text-xl font-bold">
+          <section className="flex flex-col gap-4" aria-labelledby={mapTitleId}>
+            <h2 id={mapTitleId} className="text-xl font-bold">
               Mapa do salão
             </h2>
             <VenueMap spots={view.mapSpots} tables={[view.table]} highlightTableId={view.table.id} />
