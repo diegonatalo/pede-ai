@@ -1,6 +1,17 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { clientIp, networkOf, rateKey, windowActive } from "@/lib/rate-limit";
+import {
+  JOIN_HARD_LIMIT,
+  JOIN_LIMIT,
+  addressGuardFor,
+  clientIp,
+  guardFor,
+  hardScope,
+  networkOf,
+  rateKey,
+  windowActive,
+} from "@/lib/rate-limit";
+import { createMemoryRateLimiter } from "@/lib/store/memory";
 
 describe("networkOf", () => {
   it("mantém o IPv4 e agrupa o IPv6 pela faixa /64", () => {
@@ -43,5 +54,23 @@ describe("windowActive", () => {
   it("vale enquanto não passou a janela", () => {
     expect(windowActive(1000, 1500, 600)).toBe(true);
     expect(windowActive(1000, 1600, 600)).toBe(false);
+  });
+});
+
+describe("addressGuardFor", () => {
+  it("diz se o endereço está dentro, passou do limite ou chegou ao teto, e devolve nos dois", async () => {
+    const soft = createMemoryRateLimiter({ failures: 1, windowMs: 60_000 });
+    const hard = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
+    const guard = addressGuardFor(guardFor(soft, "join:x", () => 0), guardFor(hard, `${hardScope("join")}:x`, () => 0));
+    expect(await guard.claim()).toBe("ok");
+    expect(await guard.claim()).toBe("over");
+    await guard.refund();
+    expect(await guard.claim()).toBe("over");
+    expect(await guard.claim()).toBe("blocked");
+    expect(hardScope("join")).toBe("join-hard");
+  });
+
+  it("deixa o teto no dobro do limite, na mesma janela", () => {
+    expect(JOIN_HARD_LIMIT).toEqual({ failures: JOIN_LIMIT.failures * 2, windowMs: JOIN_LIMIT.windowMs });
   });
 });

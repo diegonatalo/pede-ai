@@ -1,7 +1,7 @@
 import { isRecord, optionalString } from "@/lib/api/body";
 import { IDENTITY_TTL_MS, type CustomerIdentity } from "@/lib/api/identity";
 import { error, fromResult, success, type ApiResult } from "@/lib/api/result";
-import type { FailureGuard } from "@/lib/rate-limit";
+import type { AddressGuard } from "@/lib/rate-limit";
 import { customerView, tabOfItem } from "@/lib/views";
 import type { CallReason, CallStatus, ItemStatus, TabStatus } from "@/types/domain";
 import type { SessionSnapshot, Store } from "@/types/store";
@@ -37,8 +37,12 @@ export const getTableStatus = async (store: Store, tableId: string): Promise<Api
   return success({ table, open: session !== null });
 };
 
-/** Limite de códigos errados de quem está tentando (o endereço de internet), em todas as mesas. */
-export type JoinGuard = FailureGuard;
+/**
+ * Limite de códigos errados de quem está tentando (o endereço de internet), em todas as mesas.
+ * Passou do limite, o código ainda é conferido e o certo entra (outras pessoas na mesma rede);
+ * só o errado responde `locked`. No teto, nem confere.
+ */
+export type JoinGuard = AddressGuard;
 
 export const joinTable = async (
   store: Store,
@@ -49,7 +53,8 @@ export const joinTable = async (
   guard?: JoinGuard,
 ): Promise<ApiResult> => {
   if (!isRecord(body) || typeof body.code !== "string") return error("invalid_input");
-  if (guard && !(await guard.claim())) return error("locked");
+  const level = guard ? await guard.claim() : "ok";
+  if (level === "blocked") return error("locked");
   const session = await store.getOpenSessionByTable(tableId);
   if (!session) {
     await guard?.refund();
@@ -58,7 +63,7 @@ export const joinTable = async (
   const verified = await store.verifyJoinCode(session.id, body.code.trim());
   // Só código errado conta contra o endereço: o resto devolve a tentativa reservada.
   if (verified.ok || verified.error !== "wrong_code") await guard?.refund();
-  if (!verified.ok) return error(verified.error);
+  if (!verified.ok) return level === "over" && verified.error === "wrong_code" ? error("locked") : error(verified.error);
   // Quem já estava nesta mesa mantém as comandas; outra mesa começa do zero.
   const tabIds = identity?.sessionId === session.id ? identity.tabIds : [];
   return success({ sessionId: session.id }, { customer: renew({ sessionId: session.id, tabIds }, now) });

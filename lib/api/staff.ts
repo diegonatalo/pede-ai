@@ -15,7 +15,13 @@ import { generateJoinCode } from "@/lib/join-code";
 import { parseMenuChange } from "@/lib/menu-editor";
 import { computeDayReport } from "@/lib/metrics";
 import { MAX_PERIOD_DAYS } from "@/lib/periods";
-import { MAX_STAFF_ID_LENGTH, staffPinPersonScope, type FailureGuard, type RateLimiter } from "@/lib/rate-limit";
+import {
+  MAX_STAFF_ID_LENGTH,
+  staffPinPersonScope,
+  type AddressGuard,
+  type FailureGuard,
+  type RateLimiter,
+} from "@/lib/rate-limit";
 import { reportRows } from "@/lib/report-rows";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
 import type { CallStatus, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
@@ -47,7 +53,8 @@ export const staffLoginOptions = async (store: Store, role: string | null): Prom
 /**
  * Entra numa tela da equipe com a pessoa escolhida e o PIN dela. O cookie guarda quem entrou
  * em cada tela. Os erros contam por pessoa (ver `verifyStaffPin`); `guard` ainda limita os
- * PINs errados de um mesmo endereço, em todas as pessoas e restaurantes, e `personGuard`, os
+ * PINs errados de um mesmo endereço, em todas as pessoas e restaurantes (passou do limite, o PIN
+ * certo ainda entra e só o errado responde `locked`; no teto, nem confere), e `personGuard`, os
  * de um mesmo endereço contra cada pessoa (`STAFF_PIN_PERSON_LIMIT`): sem ele, um endereço só
  * mantinha a equipe inteira travada.
  */
@@ -57,7 +64,7 @@ export const staffLogin = async (
   body: unknown,
   now: number,
   restaurantId: string,
-  guard?: FailureGuard,
+  guard?: AddressGuard,
   personGuard?: (staffId: string) => FailureGuard,
 ): Promise<ApiResult> => {
   if (
@@ -69,7 +76,8 @@ export const staffLogin = async (
   ) {
     return error("invalid_input");
   }
-  if (guard && !(await guard.claim())) return staffLocked();
+  const level = guard ? await guard.claim() : "ok";
+  if (level === "blocked") return staffLocked();
   const person = personGuard?.(body.staffId);
   if (person && !(await person.claim())) {
     // Nem chegou a conferir: a tentativa não conta contra o endereço.
@@ -82,7 +90,10 @@ export const staffLogin = async (
     await guard?.refund();
     await person?.refund();
   }
-  if (!result.ok) return result.error === "locked" ? staffLocked() : error(result.error);
+  if (!result.ok) {
+    const lockedOut = result.error === "locked" || (level === "over" && result.error === "wrong_pin");
+    return lockedOut ? staffLocked() : error(result.error);
+  }
   const member = result.value;
   if (!canUseScreen(member, body.role)) return error("wrong_screen");
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };

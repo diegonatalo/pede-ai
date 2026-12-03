@@ -7,6 +7,19 @@ import { createHmac } from "node:crypto";
 export const JOIN_LIMIT = { failures: 15, windowMs: 10 * 60_000 } as const;
 
 /**
+ * Teto do limite por endereço (`JOIN_LIMIT`). Entre um e outro, o código ou o PIN ainda é
+ * conferido e o acerto entra; só o erro responde `locked`. No Wi-Fi do restaurante e no IPv4
+ * compartilhado das operadoras (CGNAT) todos saem pelo mesmo endereço, e quem errou 15 vezes
+ * barrava também quem sabia o código. Os acertos não contam, então só chega ao teto quem continua
+ * errando de propósito; aí nada mais é conferido. O teto é o dobro: quem tenta adivinhar ganha no
+ * máximo 15 tentativas a mais por janela, e o limite por mesa e o bloqueio por pessoa continuam.
+ */
+export const JOIN_HARD_LIMIT = { failures: JOIN_LIMIT.failures * 2, windowMs: JOIN_LIMIT.windowMs } as const;
+
+/** Começo das chaves do teto (`JOIN_HARD_LIMIT`) de um limite por endereço. */
+export const hardScope = (scope: string) => `${scope}-hard`;
+
+/**
  * PINs errados de um mesmo endereço contra uma mesma pessoa da equipe, por dia. É do tamanho de
  * um bloco do bloqueio por pessoa (`STAFF_PIN_POLICY.every`, lib/staff-pin.ts): de um endereço só,
  * dá para travar cada pessoa por 1 minuto uma vez por dia, e não mais mantê-la travada por horas
@@ -38,6 +51,27 @@ export type RateLimitConfig = { failures: number; windowMs: number };
 
 /** Limite de erros de quem está tentando (o endereço de internet), já com a chave dele. */
 export type FailureGuard = { claim: () => Promise<boolean>; refund: () => Promise<void> };
+
+/**
+ * Onde o endereço está no limite: `ok` (dentro), `over` (passou do limite: confere, mas o erro
+ * responde `locked`) ou `blocked` (chegou ao teto: nem confere).
+ */
+export type AddressLevel = "ok" | "over" | "blocked";
+
+/** Limite de erros de um endereço em dois níveis (`JOIN_LIMIT` e `JOIN_HARD_LIMIT`). */
+export type AddressGuard = { claim: () => Promise<AddressLevel>; refund: () => Promise<void> };
+
+/** Junta o limite (`soft`) e o teto (`hard`) do mesmo endereço. Os dois contam só os erros. */
+export const addressGuardFor = (soft: FailureGuard, hard: FailureGuard): AddressGuard => ({
+  claim: async () => {
+    if (!(await hard.claim())) return "blocked";
+    return (await soft.claim()) ? "ok" : "over";
+  },
+  // Chaves diferentes: devolver nas duas ao mesmo tempo não depende de ordem.
+  refund: async () => {
+    await Promise.all([soft.refund(), hard.refund()]);
+  },
+});
 
 /** O limitador preso a uma chave, no relógio da requisição. */
 export const guardFor = (limiter: RateLimiter, key: string, now: () => number = Date.now): FailureGuard => ({

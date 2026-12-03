@@ -3,7 +3,7 @@ import { expect, json, openTable, staffLogin, test } from "./fixtures";
 /** Endereço de internet inventado e único: o limite é por endereço, e os testes rodam em paralelo. */
 const fakeIp = () => `203.0.113.${Math.floor(Math.random() * 250) + 1}-${Date.now() % 1e6}`;
 
-test("quem erra o código em várias mesas é barrado; quem está em outro endereço, não", async ({
+test("quem erra o código em várias mesas é barrado; quem sabe o código, na mesma rede ou em outra, entra", async ({
   playwright,
   baseURL,
   restaurant,
@@ -26,10 +26,12 @@ test("quem erra o código em várias mesas é barrado; quem está em outro ender
       expect((await join(attacker, label, wrong(codes[index]))).status()).toBe(401);
     }
   }
-  // Agora nem o código certo entra, em qualquer mesa.
-  const blocked = await join(attacker, "Mesa 6", codes[5]);
+  // Passou do limite: código errado responde `locked`, em qualquer mesa…
+  const blocked = await join(attacker, "Mesa 6", wrong(codes[5]));
   expect(blocked.status()).toBe(429);
   expect(await blocked.json()).toMatchObject({ error: "locked" });
+  // …mas quem sabe o código, na mesma rede (Wi-Fi do restaurante), entra.
+  expect((await join(attacker, "Mesa 6", codes[5])).ok()).toBe(true);
 
   // Outro aparelho, em outro endereço, entra normalmente.
   const customer = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": fakeIp() } });
