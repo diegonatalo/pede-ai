@@ -543,6 +543,37 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       unwrap(await call());
       expect(errorOf(await call())).toBe("call_too_soon");
     });
+
+    it("não deixa o cliente encerrar o próprio chamado e chamar de novo sem parar", async () => {
+      const { store, session, couple, friend, advance } = await openTable();
+      const call = (tabId: string) => store.createCall({ sessionId: session.id, tabId, reason: "question" }, "customer");
+      const callAndCancel = async (tabId: string) => {
+        const created = unwrap(await call(tabId));
+        unwrap(await store.setCallStatus(created.id, "resolved", "customer"));
+      };
+      const step = LIMITS.callIntervalSeconds / 60;
+      // Chamar, desistir e chamar de novo cabe; a partir daí a comanda espera a janela.
+      for (let index = 0; index < LIMITS.callsPerTabWindow; index += 1) {
+        await callAndCancel(couple.id);
+        advance(step);
+      }
+      expect(errorOf(await call(couple.id))).toBe("too_many_recent_calls");
+      // Quando o chamado mais antigo sai da janela, a comanda chama de novo.
+      advance(LIMITS.callWindowMinutes - LIMITS.callsPerTabWindow * step);
+      await callAndCancel(couple.id);
+      expect(errorOf(await call(couple.id))).toBe("call_too_soon");
+
+      // A mesa toda também tem teto, somando as comandas (inclusive as abertas para isso).
+      advance(LIMITS.callWindowMinutes);
+      const extra = [];
+      for (let index = 0; index < LIMITS.callsPerSessionWindow; index += 1) {
+        extra.push(unwrap(await store.createTab({ sessionId: session.id, customerName: `Pessoa ${index}`, peopleCount: 1 }, "customer")));
+      }
+      for (const tab of extra) await callAndCancel(tab.id);
+      expect(errorOf(await call(friend.id))).toBe("table_calls_limit");
+      advance(LIMITS.callWindowMinutes);
+      unwrap(await call(friend.id));
+    });
   });
 
   describe("equipe", () => {

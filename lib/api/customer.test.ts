@@ -16,6 +16,7 @@ import {
 import type { CustomerIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
 import { LIMITS } from "@/lib/store/input";
+import type { EngineOptions } from "@/lib/store/engine";
 import { createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
 import type { CustomerView } from "@/lib/views";
 import type { OrderItem, Tab, WaiterCall } from "@/types/domain";
@@ -26,8 +27,8 @@ const NOW = Date.parse("2026-11-18T20:00:00.000Z");
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
 
 /** Mesa 3 aberta com o código 1234 e dois celulares: o casal e a amiga. */
-const setup = async () => {
-  const store: Store = createMemoryStore();
+const setup = async (options: EngineOptions = {}) => {
+  const store: Store = createMemoryStore(options);
   const opened = await store.openSession("mesa-3", "1234", "waiter");
   if (!opened.ok) throw new Error(opened.error);
 
@@ -272,6 +273,24 @@ describe("chamados e feed", () => {
     const again = await createCustomerCall(store, couple.identity, { tabId: couple.tab.id, reason: "bill" });
     expect(again.status).toBe(429);
     expect(again.body).toMatchObject({ error: "call_too_soon", message: expect.stringContaining("Espere") });
+  });
+
+  it("encerrar o próprio chamado não libera chamar de novo sem parar", async () => {
+    let time = NOW;
+    const { store, couple } = await setup({ now: () => new Date(time) });
+    const callAndCancel = async () => {
+      const created = await createCustomerCall(store, couple.identity, { tabId: couple.tab.id, reason: "question" });
+      expect(created.status).toBe(200);
+      const call = created.body as WaiterCall;
+      expect((await setCustomerCallStatus(store, couple.identity, call.id, { to: "resolved" })).status).toBe(200);
+      time += LIMITS.callIntervalSeconds * 1000;
+    };
+    for (let index = 0; index < LIMITS.callsPerTabWindow; index += 1) await callAndCancel();
+    const blocked = await createCustomerCall(store, couple.identity, { tabId: couple.tab.id, reason: "bill" });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ error: "too_many_recent_calls", message: expect.stringContaining("Espere") });
+    time = NOW + LIMITS.callWindowMinutes * 60_000;
+    expect((await createCustomerCall(store, couple.identity, { tabId: couple.tab.id, reason: "bill" })).status).toBe(200);
   });
 
   it("avisa quando algo mudou na mesa", async () => {
