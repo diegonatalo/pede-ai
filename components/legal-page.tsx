@@ -22,7 +22,8 @@ type LegalPageProps = {
 
 /**
  * Layout de `/privacidade` e `/termos`: título, data, sumário com âncoras e seções.
- * Sem cores fixas (só opacidade), para herdar a paleta de cada projeto.
+ * Sem cores fixas, para herdar a paleta de cada projeto, e sem opacidade no texto: texto translúcido
+ * perde contraste conforme as cores de cada projeto (o AA pede 4,5:1); a hierarquia vem do tamanho.
  *
  * Com `cacheComponents`, /privacidade e /termos podem estar no DOM ao mesmo tempo (uma
  * escondida), com as mesmas âncoras. Por isso o sumário usa `InPageLink`, que ignora a cópia
@@ -33,8 +34,8 @@ export const LegalPage = ({ title, summary, updatedAt, sections, header }: Legal
   <main id="conteudo" className="mx-auto w-full max-w-3xl flex-1 px-6 py-16">
     {header}
     <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-    <p className="mt-3 opacity-80">{summary}</p>
-    <p className="mt-1 text-sm opacity-70">Atualizada em {formatLegalDate(updatedAt)}.</p>
+    <p className="mt-3">{summary}</p>
+    <p className="mt-1 text-sm">Atualizada em {formatLegalDate(updatedAt)}.</p>
 
     {sections.length > 1 && (
       <nav aria-label="Nesta página" className="mt-8">
@@ -56,7 +57,7 @@ export const LegalPage = ({ title, summary, updatedAt, sections, header }: Legal
           <h2 className="text-xl font-semibold">
             {section.title}
           </h2>
-          <div className="mt-3 space-y-3 leading-7 opacity-90">{section.content}</div>
+          <div className="mt-3 space-y-3 leading-7">{section.content}</div>
         </section>
       ))}
     </div>
