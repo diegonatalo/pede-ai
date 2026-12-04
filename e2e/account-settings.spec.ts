@@ -17,7 +17,7 @@ test("o gerente muda o nome do restaurante", async ({ page, restaurant }) => {
 test("o dono exclui um restaurante, que some de vez", async ({ page }) => {
   const { slug } = await openOwnRestaurant(page);
   await page.goto("/conta");
-  await page.getByRole("button", { name: "Excluir Casa Teste" }).click();
+  await page.getByRole("button", { name: "Excluir restaurante Casa Teste" }).click();
   const form = page.getByRole("form", { name: "Excluir Casa Teste para sempre" });
   await expect(form.getByRole("button", { name: "Excluir para sempre" })).toBeDisabled();
   await form.getByRole("textbox", { name: /Para confirmar, digite/ }).fill(slug);

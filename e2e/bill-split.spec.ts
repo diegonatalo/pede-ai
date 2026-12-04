@@ -73,7 +73,7 @@ test("dois casais e uma amiga na mesma mesa: comandas separadas e vinho dividido
   await expect(waiter.getByText(/Conta pedida · R\$\s98,78/)).toBeVisible();
 
   for (const name of ["Ana e Rui", "Bia e Leo", "Lia"]) {
-    await waiter.getByRole("button", { name: `Marcar a comanda de ${name} (Mesa 3) como paga` }).click();
+    await waiter.getByRole("button", { name: `Marcar como paga a comanda de ${name} (Mesa 3)` }).click();
   }
   await expect(friend.getByText("Conta paga. Obrigado!")).toBeVisible({ timeout: 10_000 });
   await waiter.getByRole("button", { name: "Fechar a Mesa 3" }).click();

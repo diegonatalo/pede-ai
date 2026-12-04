@@ -17,7 +17,7 @@ test("o gerente cria e tira mesas do salão e ajusta o mapa", async ({ page, res
 
   // Tira a Mesa 8 do salão: some da lista, dos QR codes e do endereço do QR.
   const mesa8 = restaurant.table("Mesa 8");
-  await page.getByRole("button", { name: "Tirar Mesa 8 do salão" }).click();
+  await page.getByRole("button", { name: "Tirar do salão: Mesa 8" }).click();
   await page.getByRole("button", { name: "Confirmar: tirar Mesa 8 do salão" }).click();
   await expect(tables.getByText("Mesa 8", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("img", { name: /QR code da/ })).toHaveCount(8);
@@ -27,7 +27,7 @@ test("o gerente cria e tira mesas do salão e ajusta o mapa", async ({ page, res
   const opened = await page.request.post(api("/api/staff/sessions?role=manager"), json({ tableId: restaurant.table("Mesa 1") }));
   expect(opened.ok()).toBe(true);
   // A tela fica sabendo pela atualização automática.
-  await expect(page.getByRole("button", { name: "Tirar Mesa 1 do salão" })).toBeDisabled({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Tirar do salão: Mesa 1" })).toBeDisabled({ timeout: 10_000 });
 
   // Mapa: põe a Varanda no mapa, tira a entrada e salva.
   await page.getByRole("combobox", { name: "Adicionar ao mapa" }).selectOption({ label: "Varanda" });

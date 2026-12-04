@@ -74,7 +74,7 @@ describe("TeamPanel", () => {
     render(<TeamPanel meId="eu" />);
     await screen.findByText("Ana");
 
-    await userEvent.click(screen.getByRole("button", { name: "Gerar outro PIN para Ana" }));
+    await userEvent.click(screen.getByRole("button", { name: "Novo PIN para Ana" }));
     expect(within(await screen.findByRole("status", { name: "PIN de Ana" })).getByText("650127")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Desativar Ana" }));

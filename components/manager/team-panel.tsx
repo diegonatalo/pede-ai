@@ -215,7 +215,7 @@ export const TeamPanel = ({ meId }: Props) => {
                       className={BUTTON.small}
                       disabled={busy === member.id}
                       onClick={() => void resetPin(member)}
-                      aria-label={`Gerar outro PIN para ${member.name}`}
+                      aria-label={`Novo PIN para ${member.name}`}
                     >
                       Novo PIN
                     </button>

@@ -73,7 +73,7 @@ test("o PIN novo derruba quem entrou com o anterior; o gerente que troca o próp
   await expect(waiter.getByRole("heading", { level: 1, name: `Garçom · ${name}` })).toBeVisible();
 
   // PIN trocado (por suspeita de vazamento): quem entrou com o anterior sai na hora.
-  await manager.getByRole("button", { name: `Gerar outro PIN para ${name}` }).click();
+  await manager.getByRole("button", { name: `Novo PIN para ${name}` }).click();
   const newPin = await readPin(name);
   expect(newPin).not.toBe(oldPin);
   await waiter.reload();
@@ -82,7 +82,7 @@ test("o PIN novo derruba quem entrou com o anterior; o gerente que troca o próp
   await expect(waiter.getByRole("heading", { level: 1, name: `Garçom · ${name}` })).toBeVisible();
 
   // O gerente troca o próprio PIN e continua neste aparelho.
-  await manager.getByRole("button", { name: `Gerar outro PIN para ${restaurant.ownerName}` }).click();
+  await manager.getByRole("button", { name: `Novo PIN para ${restaurant.ownerName}` }).click();
   await readPin(restaurant.ownerName);
   await manager.reload();
   await expect(manager.getByRole("heading", { level: 1, name: `Gerente · ${restaurant.ownerName}` })).toBeVisible();

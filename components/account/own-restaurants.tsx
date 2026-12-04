@@ -155,7 +155,7 @@ const DeleteRestaurant = ({ restaurant, onDeleted }: { restaurant: RestaurantRec
         type="button"
         className={`${BUTTON.smallGhost} self-start text-danger`}
         onClick={() => setOpen(true)}
-        aria-label={`Excluir ${restaurant.name}`}
+        aria-label={`Excluir restaurante ${restaurant.name}`}
       >
         Excluir restaurante
       </button>
