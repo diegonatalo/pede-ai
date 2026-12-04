@@ -67,14 +67,14 @@ describe("TablesPanel", () => {
     // 2 × 13,00 + 10% = 28,60
     expect(screen.getByText(/Conta pedida · R\$\s28,60/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fechar a Mesa 1" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Marcar a comanda de Ana (Mesa 1) como paga" }));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar como paga a comanda de Ana (Mesa 1)" }));
     expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "paid" });
   });
 
   it("fecha a mesa quando está tudo pago", async () => {
     const run = vi.fn();
     render(<TablesPanel board={board([ana("paid")])} busy={null} run={run} />);
-    expect(screen.queryByRole("button", { name: /como paga/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Marcar como paga/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Fechar a Mesa 1" }));
     expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
   });

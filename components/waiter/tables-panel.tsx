@@ -53,7 +53,7 @@ export const TablesPanel = ({ board, busy, run }: Props) => (
               onClick={() => run(table.id, "/api/staff/sessions", { tableId: table.id })}
               aria-label={`Abrir a ${table.label}`}
             >
-              Abrir mesa
+              Abrir a mesa
             </button>
           ) : (
             <>
@@ -80,9 +80,9 @@ export const TablesPanel = ({ board, busy, run }: Props) => (
                             className={BUTTON.small}
                             disabled={busy === tab.id}
                             onClick={() => run(tab.id, `/api/staff/tabs/${tab.id}/status`, { to: "paid" })}
-                            aria-label={`Marcar a comanda de ${tab.customerName} (${table.label}) como paga`}
+                            aria-label={`Marcar como paga a comanda de ${tab.customerName} (${table.label})`}
                           >
-                            Marcar paga
+                            Marcar como paga
                           </button>
                         )}
                       </li>
@@ -102,7 +102,7 @@ export const TablesPanel = ({ board, busy, run }: Props) => (
                   onClick={() => run(session.session.id, `/api/staff/sessions/${session.session.id}/close`)}
                   aria-label={`Fechar a ${table.label}`}
                 >
-                  Fechar mesa
+                  Fechar a mesa
                 </button>
               )}
             </>

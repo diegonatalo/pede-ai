@@ -47,9 +47,9 @@ describe("QueueBoard", () => {
     expect(run).toHaveBeenLastCalledWith("i1", "/api/staff/items/i1/status", { to: "preparing" });
     await userEvent.click(screen.getByRole("button", { name: "Aperol spritz da Mesa 3 está pronto" }));
     expect(run).toHaveBeenLastCalledWith("i2", "/api/staff/items/i2/status", { to: "ready" });
-    await userEvent.click(screen.getByRole("button", { name: "Devolver Aperol spritz da Mesa 3 para a fila" }));
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para a fila: Aperol spritz da Mesa 3" }));
     expect(run).toHaveBeenLastCalledWith("i2", "/api/staff/items/i2/status", { to: "sent" });
-    await userEvent.click(screen.getByRole("button", { name: "Chope da Mesa 3 ainda não está pronto" }));
+    await userEvent.click(screen.getByRole("button", { name: "Não estava pronto: Chope da Mesa 3" }));
     expect(run).toHaveBeenLastCalledWith("i3", "/api/staff/items/i3/status", { to: "preparing" });
   });
 

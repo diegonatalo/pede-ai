@@ -53,7 +53,7 @@ export const TabBar = <T extends string>({ items, current, onSelect, layout = "b
                   responsive &&
                     "md:min-h-11 md:flex-row md:gap-2 md:rounded-full md:px-4 md:text-sm md:hover:bg-surface",
                   active ? "text-accent" : "text-muted hover:text-foreground",
-                  active && responsive && "md:bg-accent-soft md:hover:bg-accent-soft",
+                  active && responsive && "md:bg-accent-soft md:text-accent-strong md:hover:bg-accent-soft",
                 )}
               >
                 <span

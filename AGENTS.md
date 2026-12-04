@@ -49,6 +49,7 @@ Regras que valem sempre, e regras marcadas com "Se..." que valem só quando o pr
   - `e2e/navigation.spec.ts`: cada página abre sem erro no console, e a 404 leva de volta ao início.
 - Estrutura do E2E: `playwright.config.ts` na raiz, igual ao modelo do standard-kit (`standard-kit/templates/playwright.config.ts`; com contas, `templates/db/playwright.config.ts`); testes em `e2e/*.spec.ts` (o Vitest fica com `*.test.ts`) e passos repetidos em `e2e/fixtures.ts`; script `test:e2e`. Só Chromium, contra o build de produção; o CI roda o E2E sempre que o `playwright.config.ts` existe.
 - Nada de rede de verdade no E2E: APIs externas são simuladas com `page.route`, senão o CI quebra quando a API sai do ar. Seletores por papel e nome, como a pessoa enxerga a tela: de preferência `getByRole`, que ignora as telas escondidas pelo `cacheComponents`; `getByLabel`, `getByText` e `locator("#id")` também acham a cópia escondida.
+- Acessibilidade: o E2E confere as telas com o axe pelo `e2e/axe.ts` (igual ao modelo `standard-kit/templates/e2e/axe.ts`, com `@axe-core/playwright`). Toda tela nova entra no `e2e/a11y.spec.ts`, nos temas claro e escuro (se o projeto tiver os dois). A violação se corrige no código do app; `exclude` só para conteúdo decorativo, com um comentário do porquê, e nunca uma regra desligada inteira.
 
 ## Interface
 - **Responsivo:** mobile-first com os breakpoints do Tailwind, sem rolagem horizontal em telas pequenas.

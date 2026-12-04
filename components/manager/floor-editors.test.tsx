@@ -51,9 +51,9 @@ describe("TablesEditor", () => {
 
   it("tira do salão em dois passos, mas não a mesa aberta", async () => {
     const run = setup(["t2"]);
-    expect(screen.getByRole("button", { name: "Tirar Mesa 2 do salão" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Tirar do salão: Mesa 2" })).toBeDisabled();
     expect(screen.getByText("aberta")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Tirar Mesa 1 do salão" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tirar do salão: Mesa 1" }));
     expect(run).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirmar: tirar Mesa 1 do salão" }));
     expect(bodyOf(run)).toEqual({ type: "archive_table", id: "t1" });

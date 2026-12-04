@@ -97,7 +97,7 @@ export const TablesEditor = ({ tables, openTableIds, busy, run }: Props) => {
                           disabled={inUse}
                           title={inUse ? "Feche a mesa antes de tirá-la do salão." : undefined}
                           onClick={() => setOpen({ kind: "archive", id: table.id })}
-                          aria-label={`Tirar ${table.label} do salão`}
+                          aria-label={`Tirar do salão: ${table.label}`}
                         >
                           Tirar do salão
                         </button>

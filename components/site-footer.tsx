@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { footerLinks, type FooterOptions } from "@/lib/legal";
 
-const linkClass = "opacity-75 underline-offset-4 hover:underline hover:opacity-100";
+// sem opacidade: texto translúcido perde contraste conforme as cores de cada projeto
+const linkClass = "underline-offset-4 hover:underline";
 
 /** Rodapé comum: Privacidade, Termos, Código e autor, conforme o que o projeto tem. */
 export const SiteFooter = (props: FooterOptions) => {

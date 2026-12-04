@@ -6,7 +6,7 @@ import type { ItemStatus } from "@/types/domain";
 const TONE: Record<ItemStatus, string> = {
   awaiting_approval: "bg-warning-soft text-warning",
   sent: "bg-surface text-muted",
-  preparing: "bg-accent-soft text-accent",
+  preparing: "bg-accent-soft text-accent-strong",
   ready: "bg-success-soft text-success",
   picked_up: "bg-info-soft text-info",
   delivered: "bg-success text-card",
