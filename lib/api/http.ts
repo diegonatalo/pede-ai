@@ -2,8 +2,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { AccountUser } from "@/lib/api/account";
 import { readSessionSecret } from "@/lib/api/config";
 import {
-  parseCustomerIdentity,
-  parseStaffIdentity,
   type CustomerIdentity,
   type StaffIdentity,
   seatKey,
@@ -11,6 +9,7 @@ import {
   type StaffActor,
 } from "@/lib/api/identity";
 import { error, type ApiResult } from "@/lib/api/result";
+import { parseCustomerIdentity, parseStaffIdentity } from "@/lib/api/schema";
 import { resolveStaffActor } from "@/lib/api/staff";
 import { getAuth } from "@/lib/auth/server";
 import { signToken, verifyToken } from "@/lib/signed-token";

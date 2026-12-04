@@ -1,6 +1,6 @@
-import { isRecord, optionalString } from "@/lib/api/body";
 import { IDENTITY_TTL_MS, type CustomerIdentity } from "@/lib/api/identity";
 import { error, fromResult, success, type ApiResult } from "@/lib/api/result";
+import { callBody, joinBody, newTabBody, orderBody, parseWith, sharesBody, statusBody } from "@/lib/api/schema";
 import type { AddressGuard } from "@/lib/rate-limit";
 import { LIMITS } from "@/lib/store/input";
 import { customerView, tabOfItem } from "@/lib/views";
@@ -53,7 +53,8 @@ export const joinTable = async (
   now: number,
   guard?: JoinGuard,
 ): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.code !== "string") return error("invalid_input");
+  const input = parseWith(joinBody, body);
+  if (!input) return error("invalid_input");
   const level = guard ? await guard.claim() : "ok";
   if (level === "blocked") return error("locked");
   const session = await store.getOpenSessionByTable(tableId);
@@ -61,7 +62,7 @@ export const joinTable = async (
     await guard?.refund();
     return error("session_closed");
   }
-  const verified = await store.verifyJoinCode(session.id, body.code.trim());
+  const verified = await store.verifyJoinCode(session.id, input.code.trim());
   // Só código errado conta contra o endereço: o resto devolve a tentativa reservada.
   if (verified.ok || verified.error !== "wrong_code") await guard?.refund();
   if (!verified.ok) return level === "over" && verified.error === "wrong_code" ? error("locked") : error(verified.error);
@@ -93,8 +94,8 @@ export const createCustomerTab = async (
 ): Promise<ApiResult> => {
   const loaded = await loadMine(store, identity);
   if (isFailure(loaded)) return loaded;
-  if (!isRecord(body) || typeof body.customerName !== "string" || typeof body.peopleCount !== "number")
-    return error("invalid_input");
+  const input = parseWith(newTabBody, body);
+  if (!input) return error("invalid_input");
   // Cada celular abre poucas comandas; o resto da mesa (e a equipe) continua abrindo.
   const mine = new Set(loaded.identity.tabIds);
   const openOnDevice = loaded.snapshot.tabs.filter(
@@ -102,7 +103,7 @@ export const createCustomerTab = async (
   ).length;
   if (openOnDevice >= LIMITS.openTabsPerDevice) return error("too_many_device_tabs");
   const result = await store.createTab(
-    { sessionId: loaded.snapshot.session.id, customerName: body.customerName, peopleCount: body.peopleCount },
+    { sessionId: loaded.snapshot.session.id, customerName: input.customerName, peopleCount: input.peopleCount },
     "customer",
   );
   if (!result.ok) return error(result.error);
@@ -117,18 +118,10 @@ export const placeCustomerOrder = async (
 ): Promise<ApiResult> => {
   const loaded = await loadMine(store, identity);
   if (isFailure(loaded)) return loaded;
-  if (!isRecord(body) || typeof body.tabId !== "string" || !Array.isArray(body.lines))
-    return error("invalid_input");
-  if (!loaded.identity.tabIds.includes(body.tabId)) return error("forbidden");
-  const lines = [];
-  for (const line of body.lines) {
-    if (!isRecord(line) || typeof line.menuItemId !== "string" || typeof line.quantity !== "number")
-      return error("invalid_input");
-    const note = optionalString(line.note);
-    if (note === null) return error("invalid_input");
-    lines.push({ menuItemId: line.menuItemId, quantity: line.quantity, note });
-  }
-  return fromResult(await store.placeOrder({ tabId: body.tabId, lines }, "customer"));
+  const input = parseWith(orderBody, body);
+  if (!input) return error("invalid_input");
+  if (!loaded.identity.tabIds.includes(input.tabId)) return error("forbidden");
+  return fromResult(await store.placeOrder(input, "customer"));
 };
 
 export const setCustomerTabStatus = async (
@@ -140,8 +133,9 @@ export const setCustomerTabStatus = async (
   const loaded = await loadMine(store, identity);
   if (isFailure(loaded)) return loaded;
   if (!loaded.identity.tabIds.includes(tabId)) return error("forbidden");
-  if (!isRecord(body) || typeof body.to !== "string") return error("invalid_input");
-  return fromResult(await store.setTabStatus(tabId, body.to as TabStatus, "customer"));
+  const input = parseWith(statusBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setTabStatus(tabId, input.to as TabStatus, "customer"));
 };
 
 /** O cliente mexe só nos itens que a própria comanda pediu. */
@@ -162,8 +156,9 @@ export const setCustomerItemStatus = async (
   if (isFailure(loaded)) return loaded;
   const denied = ownItem(loaded, itemId);
   if (denied) return denied;
-  if (!isRecord(body) || typeof body.to !== "string") return error("invalid_input");
-  return fromResult(await store.setItemStatus(itemId, body.to as ItemStatus, "customer"));
+  const input = parseWith(statusBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setItemStatus(itemId, input.to as ItemStatus, "customer"));
 };
 
 export const setCustomerItemShares = async (
@@ -176,14 +171,9 @@ export const setCustomerItemShares = async (
   if (isFailure(loaded)) return loaded;
   const denied = ownItem(loaded, itemId);
   if (denied) return denied;
-  if (!isRecord(body) || !Array.isArray(body.shares)) return error("invalid_input");
-  const shares = [];
-  for (const share of body.shares) {
-    if (!isRecord(share) || typeof share.tabId !== "string" || typeof share.parts !== "number")
-      return error("invalid_input");
-    shares.push({ tabId: share.tabId, parts: share.parts });
-  }
-  return fromResult(await store.setItemShares(itemId, shares, "customer"));
+  const input = parseWith(sharesBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setItemShares(itemId, input.shares, "customer"));
 };
 
 export const createCustomerCall = async (
@@ -193,18 +183,16 @@ export const createCustomerCall = async (
 ): Promise<ApiResult> => {
   const loaded = await loadMine(store, identity);
   if (isFailure(loaded)) return loaded;
-  if (!isRecord(body) || typeof body.tabId !== "string" || typeof body.reason !== "string")
-    return error("invalid_input");
-  if (!loaded.identity.tabIds.includes(body.tabId)) return error("forbidden");
-  const message = optionalString(body.message);
-  if (message === null) return error("invalid_input");
+  const input = parseWith(callBody, body);
+  if (!input) return error("invalid_input");
+  if (!loaded.identity.tabIds.includes(input.tabId)) return error("forbidden");
   return fromResult(
     await store.createCall(
       {
         sessionId: loaded.snapshot.session.id,
-        tabId: body.tabId,
-        reason: body.reason as CallReason,
-        message,
+        tabId: input.tabId,
+        reason: input.reason as CallReason,
+        message: input.message,
       },
       "customer",
     ),
@@ -222,8 +210,9 @@ export const setCustomerCallStatus = async (
   const call = loaded.snapshot.calls.find((entry) => entry.id === callId);
   if (!call) return error("not_found");
   if (!call.tabId || !loaded.identity.tabIds.includes(call.tabId)) return error("forbidden");
-  if (!isRecord(body) || typeof body.to !== "string") return error("invalid_input");
-  return fromResult(await store.setCallStatus(callId, body.to as CallStatus, "customer"));
+  const input = parseWith(statusBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setCallStatus(callId, input.to as CallStatus, "customer"));
 };
 
 /**

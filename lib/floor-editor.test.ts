@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { parseFloorChange } from "@/lib/api/schema";
 import {
   activeTables,
   applyFloorChange,
   FLOOR_LIMITS,
-  parseFloorChange,
   shortTableLabel,
   type Floor,
   type FloorChange,

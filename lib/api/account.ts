@@ -1,4 +1,4 @@
-import { isRecord } from "@/lib/api/body";
+import { confirmBody, newRestaurantBody, parseWith, slugBody } from "@/lib/api/schema";
 import { IDENTITY_TTL_MS, seatKey, type StaffIdentity } from "@/lib/api/identity";
 import { error, success, type ApiResult } from "@/lib/api/result";
 import {
@@ -32,9 +32,10 @@ export const listOwnRestaurants = async (registry: RestaurantRegistry, user: Acc
  * gerente, com um PIN mostrado uma vez só (para entrar pelos aparelhos do restaurante).
  */
 export const createOwnRestaurant = async (deps: AccountDeps, user: AccountUser, body: unknown): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.name !== "string" || typeof body.slug !== "string") return error("invalid_input");
-  const name = body.name.trim();
-  const slug = body.slug.trim();
+  const input = parseWith(newRestaurantBody, body);
+  if (!input) return error("invalid_input");
+  const name = input.name.trim();
+  const slug = input.slug.trim();
   if (name.length < NAME_MIN || name.length > NAME_MAX) return error("invalid_input");
   if (isReservedSlug(slug)) return error("slug_taken");
   if (!isValidSlug(slug)) return error("invalid_slug");
@@ -68,10 +69,10 @@ export const deleteOwnRestaurant = async (
   user: AccountUser,
   body: unknown,
 ): Promise<ApiResult> => {
-  const slug = isRecord(body) && typeof body.slug === "string" ? body.slug : "";
+  const slug = parseWith(slugBody, body)?.slug ?? "";
   const record = slug ? await registry.findBySlug(slug) : null;
   if (!record || record.ownerUserId !== user.id) return error("restaurant_not_found");
-  if (!isRecord(body) || body.confirm !== record.slug) return error("invalid_input");
+  if (parseWith(confirmBody, body)?.confirm !== record.slug) return error("invalid_input");
   await registry.remove(record.id);
   return success({ deleted: record.slug });
 };
@@ -93,7 +94,7 @@ export const enterAsOwner = async (
   body: unknown,
   nowMs: number,
 ): Promise<ApiResult> => {
-  const slug = isRecord(body) && typeof body.slug === "string" ? body.slug : "";
+  const slug = parseWith(slugBody, body)?.slug ?? "";
   const record = slug ? await registry.findBySlug(slug) : null;
   // Restaurante de outra conta responde como inexistente: não confirma que o endereço existe.
   if (!record || record.ownerUserId !== user.id) return error("restaurant_not_found");

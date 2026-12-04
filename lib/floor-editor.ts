@@ -37,54 +37,6 @@ export const FLOOR_LIMITS = {
 
 export const SPOT_KINDS: readonly MapSpotKind[] = ["table", "restroom", "cashier", "kitchen", "bar", "entrance"];
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isInt = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value);
-
-const parseSpot = (value: unknown): SpotInput | null => {
-  if (!isRecord(value) || !SPOT_KINDS.includes(value.kind as MapSpotKind)) return null;
-  const { id, label, tableId, x, y, w, h } = value;
-  if (![x, y, w, h].every(isInt)) return null;
-  if (id !== undefined && typeof id !== "string") return null;
-  if (label !== undefined && typeof label !== "string") return null;
-  if (tableId !== undefined && typeof tableId !== "string") return null;
-  return {
-    kind: value.kind as MapSpotKind,
-    ...(id !== undefined && { id }),
-    ...(label !== undefined && { label }),
-    ...(tableId !== undefined && { tableId }),
-    x: x as number,
-    y: y as number,
-    w: w as number,
-    h: h as number,
-  };
-};
-
-/** Lê o corpo da requisição como uma mudança no salão; `null` se a forma não bate. */
-export const parseFloorChange = (body: unknown): FloorChange | null => {
-  if (!isRecord(body)) return null;
-  const id = body.id;
-  if (id !== undefined && typeof id !== "string") return null;
-  switch (body.type) {
-    case "save_table":
-      return typeof body.label === "string" ? { type: "save_table", ...(id && { id }), label: body.label } : null;
-    case "archive_table":
-      return id ? { type: "archive_table", id } : null;
-    case "move_table":
-      return id && (body.direction === "up" || body.direction === "down")
-        ? { type: "move_table", id, direction: body.direction }
-        : null;
-    case "save_map": {
-      if (!Array.isArray(body.spots)) return null;
-      const spots = body.spots.map(parseSpot);
-      return spots.every((spot): spot is SpotInput => spot !== null) ? { type: "save_map", spots } : null;
-    }
-    default:
-      return null;
-  }
-};
-
 /** Nome curto da mesa dentro do mapa: "Mesa 12" → "12"; outros nomes ficam como estão. */
 export const shortTableLabel = (label: string) => label.replace(/^mesa\s+/i, "").slice(0, FLOOR_LIMITS.spotLabel);
 

@@ -1,8 +1,8 @@
-import { isRecord } from "@/lib/api/body";
 import { roleOf } from "@/lib/actor";
 import type { StaffActor } from "@/lib/api/identity";
 import { error, success, type ApiResult } from "@/lib/api/result";
-import { parseSubscription, type PushStore } from "@/lib/push";
+import type { PushStore } from "@/lib/push";
+import { endpointBody, parseSubscription, parseWith, subscribeBody } from "@/lib/api/schema";
 
 /** Telas que recebem avisos: a do garçom (e o gerente quando usa a tela do garçom). */
 const canSubscribe = (actor: StaffActor) => roleOf(actor) === "waiter" || roleOf(actor) === "manager";
@@ -22,7 +22,7 @@ export const subscribePush = async (
 ): Promise<ApiResult> => {
   if (!canSubscribe(actor) || typeof actor === "string") return error("forbidden");
   if (!enabled) return error("invalid_input");
-  const subscription = isRecord(body) ? parseSubscription(body.subscription) : null;
+  const subscription = parseSubscription(parseWith(subscribeBody, body)?.subscription);
   if (!subscription) return error("invalid_input");
   await pushStore.save({ ...subscription, restaurantId, staffId: actor.staffId, createdAt: now });
   return success({ subscribed: true });
@@ -36,7 +36,7 @@ export const unsubscribePush = async (
   body: unknown,
 ): Promise<ApiResult> => {
   if (!canSubscribe(actor)) return error("forbidden");
-  const endpoint = isRecord(body) && typeof body.endpoint === "string" ? body.endpoint : "";
+  const endpoint = parseWith(endpointBody, body)?.endpoint ?? "";
   if (!endpoint) return error("invalid_input");
   await pushStore.remove(endpoint, restaurantId);
   return success({ subscribed: false });

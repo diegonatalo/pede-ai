@@ -24,8 +24,8 @@ export type PushStore = {
 /** O que aparece no aviso. `tag` agrupa: um aviso novo da mesma coisa troca o anterior. */
 export type PushMessage = { title: string; body: string; tag: string; url: string };
 
-const MAX_ENDPOINT = 2048;
-const MAX_KEY = 256;
+export const MAX_ENDPOINT = 2048;
+export const MAX_KEY = 256;
 
 /** Serviços de push dos navegadores: Chrome/Edge (FCM), Firefox, Safari e Windows. */
 const PUSH_HOSTS = ["fcm.googleapis.com", "updates.push.services.mozilla.com"];
@@ -49,17 +49,6 @@ export const isPushEndpoint = (endpoint: string) => {
 };
 
 /** Lê a inscrição que o navegador gera (`PushSubscription.toJSON()`); `null` se não serve. */
-export const parseSubscription = (value: unknown): { endpoint: string; p256dh: string; auth: string } | null => {
-  if (typeof value !== "object" || value === null) return null;
-  const { endpoint, keys } = value as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
-  if (typeof endpoint !== "string" || endpoint.length > MAX_ENDPOINT || !isPushEndpoint(endpoint)) return null;
-  const p256dh = keys?.p256dh;
-  const auth = keys?.auth;
-  if (typeof p256dh !== "string" || typeof auth !== "string" || !p256dh || !auth) return null;
-  if (p256dh.length > MAX_KEY || auth.length > MAX_KEY) return null;
-  return { endpoint, p256dh, auth };
-};
-
 const waiterUrl = (slug: string) => `/r/${slug}/garcom`;
 
 /** Primeiro pedido de uma comanda, esperando o garçom confirmar. */
