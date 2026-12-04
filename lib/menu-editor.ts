@@ -30,41 +30,6 @@ export const MENU_LIMITS = {
   items: 300,
 } as const;
 
-const STATIONS: readonly Station[] = ["kitchen", "bar"];
-const DIRECTIONS: readonly MoveDirection[] = ["up", "down"];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const optionalId = (value: unknown) => (value === undefined ? undefined : typeof value === "string" ? value : null);
-
-/** Lê o corpo da requisição como uma mudança no cardápio; `null` se a forma não bate. */
-export const parseMenuChange = (body: unknown): MenuChange | null => {
-  if (!isRecord(body)) return null;
-  const id = optionalId(body.id);
-  if (id === null) return null;
-  switch (body.type) {
-    case "save_category":
-      return typeof body.name === "string" ? { type: "save_category", id, name: body.name } : null;
-    case "delete_category":
-    case "delete_item":
-      return id ? { type: body.type, id } : null;
-    case "move_category":
-    case "move_item":
-      return id && DIRECTIONS.includes(body.direction as MoveDirection)
-        ? { type: body.type, id, direction: body.direction as MoveDirection }
-        : null;
-    case "save_item": {
-      const { categoryId, name, description = "", priceCents, station } = body;
-      if (typeof categoryId !== "string" || typeof name !== "string" || typeof description !== "string") return null;
-      if (typeof priceCents !== "number" || !STATIONS.includes(station as Station)) return null;
-      return { type: "save_item", id, categoryId, name, description, priceCents, station: station as Station };
-    }
-    default:
-      return null;
-  }
-};
-
 const fail = <T>(error: StoreError): Result<T> => ({ ok: false, error });
 
 /** Troca de lugar com o vizinho (dentro do grupo de `sameGroup`); no limite, nada muda. */

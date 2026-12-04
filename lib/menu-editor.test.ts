@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyMenuChange, MENU_LIMITS, parseMenuChange, type MenuChange } from "@/lib/menu-editor";
+import { parseMenuChange } from "@/lib/api/schema";
+import { applyMenuChange, MENU_LIMITS, type MenuChange } from "@/lib/menu-editor";
 import type { Menu } from "@/types/store";
 
 const menu = (): Menu => ({

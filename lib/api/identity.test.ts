@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isStaffRole, parseCustomerIdentity, parseStaffIdentity, rolesOf, seatKey, seatPinVersion } from "@/lib/api/identity";
+import { isStaffRole, rolesOf, seatKey, seatPinVersion } from "@/lib/api/identity";
+import { parseCustomerIdentity, parseStaffIdentity } from "@/lib/api/schema";
 
 const NOW = 1_000_000;
 

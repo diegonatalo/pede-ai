@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, parseSubscription, readyMessage } from "@/lib/push";
+import { parseSubscription } from "@/lib/api/schema";
+import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, readyMessage } from "@/lib/push";
 import { TABLES } from "@/lib/seed-data";
 import type { SessionSnapshot } from "@/types/store";
 

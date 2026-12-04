@@ -1,5 +1,4 @@
 import { roleOf, staffIdOf } from "@/lib/actor";
-import { isRecord, optionalString } from "@/lib/api/body";
 import {
   IDENTITY_TTL_MS,
   isStaffRole,
@@ -10,13 +9,26 @@ import {
   type StaffRole,
 } from "@/lib/api/identity";
 import { error, fromResult, success, type ApiResult } from "@/lib/api/result";
-import { parseFloorChange } from "@/lib/floor-editor";
+import {
+  activeBody,
+  availabilityBody,
+  logoutBody,
+  openTableBody,
+  orderBody,
+  parseFloorChange,
+  parseMenuChange,
+  parseWith,
+  settingsBody,
+  sharesBody,
+  staffLoginBody,
+  staffTabBody,
+  statusBody,
+  teamMemberBody,
+} from "@/lib/api/schema";
 import { generateJoinCode } from "@/lib/join-code";
-import { parseMenuChange } from "@/lib/menu-editor";
 import { computeDayReport } from "@/lib/metrics";
 import { MAX_PERIOD_DAYS } from "@/lib/periods";
 import {
-  MAX_STAFF_ID_LENGTH,
   staffPinPersonScope,
   type AddressGuard,
   type FailureGuard,
@@ -25,7 +37,7 @@ import {
 import { reportRows } from "@/lib/report-rows";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
 import type { CallStatus, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
-import type { RestaurantSettings, Store } from "@/types/store";
+import type { Store } from "@/types/store";
 
 /** Serviços das telas da equipe. A pessoa já foi conferida contra o cookie (ver `resolveStaffActor`). */
 
@@ -67,24 +79,17 @@ export const staffLogin = async (
   guard?: AddressGuard,
   personGuard?: (staffId: string) => FailureGuard,
 ): Promise<ApiResult> => {
-  if (
-    !isRecord(body) ||
-    !isStaffRole(body.role) ||
-    typeof body.pin !== "string" ||
-    typeof body.staffId !== "string" ||
-    body.staffId.length > MAX_STAFF_ID_LENGTH
-  ) {
-    return error("invalid_input");
-  }
+  const input = parseWith(staffLoginBody, body);
+  if (!input) return error("invalid_input");
   const level = guard ? await guard.claim() : "ok";
   if (level === "blocked") return staffLocked();
-  const person = personGuard?.(body.staffId);
+  const person = personGuard?.(input.staffId);
   if (person && !(await person.claim())) {
     // Nem chegou a conferir: a tentativa não conta contra o endereço.
     await guard?.refund();
     return staffLocked();
   }
-  const result = await store.verifyStaffPin(body.staffId, body.pin.trim());
+  const result = await store.verifyStaffPin(input.staffId, input.pin.trim());
   // Só PIN errado conta contra o endereço: o resto devolve as tentativas reservadas.
   if (result.ok || result.error !== "wrong_pin") {
     await guard?.refund();
@@ -95,9 +100,9 @@ export const staffLogin = async (
     return lockedOut ? staffLocked() : error(result.error);
   }
   const member = result.value;
-  if (!canUseScreen(member, body.role)) return error("wrong_screen");
+  if (!canUseScreen(member, input.role)) return error("wrong_screen");
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
-  const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, body.role)]: seat };
+  const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, input.role)]: seat };
   const staff = { seats, exp: now + IDENTITY_TTL_MS };
   return success({ roles: rolesOf(staff, restaurantId), name: member.name }, { staff });
 };
@@ -105,7 +110,7 @@ export const staffLogin = async (
 /** Sai de uma tela do restaurante (ou de todas as telas dele, sem `role`). Outros restaurantes ficam. */
 export const staffLogout = (identity: StaffIdentity | null, body: unknown, restaurantId: string): ApiResult => {
   if (!identity) return success({ roles: [] }, { staff: null });
-  const role = isRecord(body) && isStaffRole(body.role) ? body.role : null;
+  const role = parseWith(logoutBody, body)?.role ?? null;
   const seats = { ...identity.seats };
   for (const key of Object.keys(seats)) {
     if (role ? key === seatKey(restaurantId, role) : key.startsWith(`${restaurantId}:`)) delete seats[key];
@@ -152,9 +157,10 @@ export const getStaffOverview = async (store: Store, actor: StaffActor): Promise
 };
 
 export const openTable = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.tableId !== "string") return error("invalid_input");
+  const input = parseWith(openTableBody, body);
+  if (!input) return error("invalid_input");
   const joinCode = generateJoinCode();
-  return fromResult(await store.openSession(body.tableId, joinCode, actor), (session) => ({
+  return fromResult(await store.openSession(input.tableId, joinCode, actor), (session) => ({
     session,
     joinCode,
   }));
@@ -164,25 +170,15 @@ export const closeTable = async (store: Store, actor: StaffActor, sessionId: str
   fromResult(await store.closeSession(sessionId, actor));
 
 export const createStaffTab = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
-  if (
-    !isRecord(body) ||
-    typeof body.sessionId !== "string" ||
-    typeof body.customerName !== "string" ||
-    typeof body.peopleCount !== "number"
-  )
-    return error("invalid_input");
-  return fromResult(
-    await store.createTab(
-      { sessionId: body.sessionId, customerName: body.customerName, peopleCount: body.peopleCount },
-      actor,
-    ),
-  );
+  const input = parseWith(staffTabBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.createTab(input, actor));
 };
 
 export const approveTab = async (store: Store, actor: StaffActor, tabId: string) =>
   fromResult(await store.approveTab(tabId, actor));
 
-const readTo = (body: unknown) => (isRecord(body) && typeof body.to === "string" ? body.to : null);
+const readTo = (body: unknown) => parseWith(statusBody, body)?.to ?? null;
 
 export const setStaffTabStatus = async (store: Store, actor: StaffActor, tabId: string, body: unknown) => {
   const to = readTo(body);
@@ -200,17 +196,9 @@ export const setStaffCallStatus = async (store: Store, actor: StaffActor, callId
 };
 
 export const placeStaffOrder = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.tabId !== "string" || !Array.isArray(body.lines))
-    return error("invalid_input");
-  const lines = [];
-  for (const line of body.lines) {
-    if (!isRecord(line) || typeof line.menuItemId !== "string" || typeof line.quantity !== "number")
-      return error("invalid_input");
-    const note = optionalString(line.note);
-    if (note === null) return error("invalid_input");
-    lines.push({ menuItemId: line.menuItemId, quantity: line.quantity, note });
-  }
-  return fromResult(await store.placeOrder({ tabId: body.tabId, lines }, actor));
+  const input = parseWith(orderBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.placeOrder(input, actor));
 };
 
 export const setStaffItemShares = async (
@@ -219,14 +207,9 @@ export const setStaffItemShares = async (
   itemId: string,
   body: unknown,
 ): Promise<ApiResult> => {
-  if (!isRecord(body) || !Array.isArray(body.shares)) return error("invalid_input");
-  const shares = [];
-  for (const share of body.shares) {
-    if (!isRecord(share) || typeof share.tabId !== "string" || typeof share.parts !== "number")
-      return error("invalid_input");
-    shares.push({ tabId: share.tabId, parts: share.parts });
-  }
-  return fromResult(await store.setItemShares(itemId, shares, actor));
+  const input = parseWith(sharesBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setItemShares(itemId, input.shares, actor));
 };
 
 export const setAvailability = async (
@@ -235,18 +218,14 @@ export const setAvailability = async (
   menuItemId: string,
   body: unknown,
 ): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.available !== "boolean") return error("invalid_input");
-  return fromResult(await store.setItemAvailability(menuItemId, body.available, actor));
+  const input = parseWith(availabilityBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setItemAvailability(menuItemId, input.available, actor));
 };
 
 export const updateSettings = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
-  if (!isRecord(body)) return error("invalid_input");
-  const settings: RestaurantSettings = {};
-  if ("name" in body) settings.name = body.name as string;
-  if ("serviceFeePercent" in body) settings.serviceFeePercent = body.serviceFeePercent as number;
-  if ("couvertCents" in body) settings.couvertCents = body.couvertCents as number;
-  if ("requireFirstOrderApproval" in body)
-    settings.requireFirstOrderApproval = body.requireFirstOrderApproval as boolean;
+  const settings = parseWith(settingsBody, body);
+  if (!settings) return error("invalid_input");
   return fromResult(await store.updateRestaurant(settings, actor));
 };
 
@@ -306,8 +285,9 @@ export const getStaffFeed = async (store: Store, after: number): Promise<ApiResu
 export const getTeam = async (store: Store, actor: StaffActor) => fromResult(await store.listStaff(actor));
 
 export const createTeamMember = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.name !== "string" || !isStaffRole(body.role)) return error("invalid_input");
-  return fromResult(await store.createStaff({ name: body.name, role: body.role }, actor));
+  const input = parseWith(teamMemberBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.createStaff(input, actor));
 };
 
 /**
@@ -348,8 +328,9 @@ export const unlockTeamMember = async (
 };
 
 export const setTeamActive = async (store: Store, actor: StaffActor, staffId: string, body: unknown): Promise<ApiResult> => {
-  if (!isRecord(body) || typeof body.active !== "boolean") return error("invalid_input");
+  const input = parseWith(activeBody, body);
+  if (!input) return error("invalid_input");
   // Desativar o dono o deixaria fora do próprio restaurante.
-  if (!body.active && staffId === ownerStaffIdFor((await store.getRestaurant()).id)) return error("forbidden");
-  return fromResult(await store.setStaffActive(staffId, body.active, actor));
+  if (!input.active && staffId === ownerStaffIdFor((await store.getRestaurant()).id)) return error("forbidden");
+  return fromResult(await store.setStaffActive(staffId, input.active, actor));
 };

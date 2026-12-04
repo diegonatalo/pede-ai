@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { parseAfter } from "@/lib/api/body";
+import { parseAfter } from "@/lib/api/schema";
 import { getCustomerFeed } from "@/lib/api/customer";
 import { handleCustomer } from "@/lib/api/http";
 
