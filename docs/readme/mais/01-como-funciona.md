@@ -1,4 +1,4 @@
-### 🧠 Como funciona
+### Como funciona
 
 | Conceito | Regra |
 |---|---|
