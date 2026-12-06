@@ -20,7 +20,7 @@ pnpm dev        # http://localhost:3000
 | `pnpm db:generate` | Gera uma migração nova a partir de `lib/db/schema.ts` |
 | `pnpm db:migrate` | Aplica as migrações no banco do `.env.local` (a branch `dev` do Neon) |
 
-### 🔑 Variáveis de ambiente
+### Variáveis de ambiente
 
 Todas são opcionais no `pnpm dev`: sem banco, os dados ficam na memória do servidor. O `pnpm start` fora da Vercel pede a `PEDE_AI_STORE`. Copie o `.env.example` para `.env.local`; a `DATABASE_URL` dele é a de uma branch `dev` do Neon, nunca a de produção.
 

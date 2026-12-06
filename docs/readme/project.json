@@ -45,6 +45,28 @@
     "layout": "stack",
     "shots": []
   },
+  "highlights": [
+    {
+      "title": "Restaurantes isolados",
+      "desc": "A camada de dados é criada para um restaurante e toda consulta filtra por ele; um teste confere dois restaurantes no mesmo banco."
+    },
+    {
+      "title": "Conta em centavos inteiros",
+      "desc": "A conta sai por comanda, com itens divididos em partes sem perder nem criar centavos, taxa de serviço e couvert."
+    },
+    {
+      "title": "Gravações sem conflito",
+      "desc": "Cada mesa tem uma versão: se outra gravação chegou antes, o app relê e tenta de novo, sempre numa transação."
+    },
+    {
+      "title": "Acesso protegido",
+      "desc": "PIN pessoal guardado só como HMAC, bloqueio por pessoa com tempo que dobra e limite de tentativas por endereço de internet."
+    },
+    {
+      "title": "Testes de ponta a ponta",
+      "desc": "Vitest com o mesmo contrato na memória e no Postgres, Playwright contra o build de produção e axe (WCAG 2.1 A e AA) nos temas claro e escuro."
+    }
+  ],
   "features": [
     {
       "title": "QR code na mesa",
