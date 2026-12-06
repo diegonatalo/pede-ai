@@ -6,7 +6,7 @@ docs/             Textos e imagens do README (readme-kit)
 drizzle/          Migrações do banco, geradas por pnpm db:generate e aplicadas no deploy
 e2e/              Testes de ponta a ponta (Playwright)
 hooks/            Estado e efeitos de React (polling do feed, visão do cliente e da equipe, tela acesa, aviso sonoro)
-lib/              Lógica pura (dinheiro, estados, conta), login das contas (lib/auth, Better Auth), serviços da API (lib/api), camada de dados (lib/store: regras + memória ou Postgres), banco (lib/db: schema e conexão, só no servidor) e o restaurante de exemplo (modelo dos restaurantes novos e base dos testes)
+lib/              Lógica pura (dinheiro, estados, conta), login das contas (lib/auth, Better Auth), serviços da API (lib/api, com a forma da entrada conferida por zod em lib/api/schema.ts), camada de dados (lib/store: regras + memória ou Postgres), banco (lib/db: schema e conexão, só no servidor) e o restaurante de exemplo (modelo dos restaurantes novos e base dos testes)
 scripts/          Conferência dos segredos de produção, rodada no deploy antes das migrações
 types/            Tipos do domínio (mesa, comanda, pedido, item, chamado)
 proxy.ts          Checagem otimista do cookie da conta: sem ele, /conta vai para /entrar
