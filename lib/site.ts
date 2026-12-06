@@ -9,9 +9,9 @@ export const SITE_DESCRIPTION =
 
 /**
  * Contato para pedidos sobre dados pessoais (LGPD, art. 18), mostrado em `/privacidade`.
- * TODO: trocar pelo e-mail definitivo; o standard-kit avisa enquanto este for o provisório.
+ * Caixa única dos projetos; o `+pede-ai` separa os pedidos deste app.
  */
-export const PRIVACY_EMAIL = "contato@exemplo.com.br";
+export const PRIVACY_EMAIL = "contato.diegonatalo+pede-ai@gmail.com";
 
 /** Rotas públicas, usadas pelo sitemap. As telas da mesa e da equipe ficam fora. */
 export const ROUTES = ["/", "/privacidade", "/termos"];
