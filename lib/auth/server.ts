@@ -2,8 +2,16 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { memoryAdapter } from "better-auth/adapters/memory";
+import { ACCOUNT_EMAIL_RATE_LIMITS, accountEmails } from "@/lib/account-emails";
 import { deleteOwnedRestaurants } from "@/lib/api/account";
-import { authBaseURL, authRateLimitEnabled, authSecret, missingSecretOnVercel, USER_NAME_MAX } from "@/lib/auth/config";
+import {
+  authBaseURL,
+  authRateLimitEnabled,
+  authSecret,
+  missingSecretOnVercel,
+  PASSWORD_MIN,
+  USER_NAME_MAX,
+} from "@/lib/auth/config";
 import { guardAccountRoutes, limitUser } from "@/lib/auth-guard";
 import { createAuthRateLimit } from "@/lib/auth/rate-limit";
 import { db } from "@/lib/db";
@@ -34,12 +42,17 @@ const database = (env: Env) => {
   return memoryAdapter(holder.__pedeAiAuthMemory as Record<string, never[]>);
 };
 
-/** Login das contas dos donos de restaurante: e-mail e senha, sem serviço externo. */
+/**
+ * Login das contas dos donos de restaurante: e-mail e senha, com o e-mail confirmado antes de
+ * entrar e "esqueci minha senha" pelos e-mails do Resend (lib/account-emails.ts).
+ */
 export const createAuth = (env: Env = process.env) => {
   if (missingSecretOnVercel(env)) {
     console.warn("pede-ai: defina SESSION_SECRET (ou BETTER_AUTH_SECRET) na Vercel; sem ela, as sessões caem entre instâncias.");
   }
-  return betterAuth({
+  // referência adiada: o auth.$context só é lido quando alguém troca a senha
+  const emails = accountEmails(() => auth.$context);
+  const auth = betterAuth({
     appName: SITE_NAME,
     baseURL: authBaseURL(env, SITE_URL),
     secret: authSecret(env),
@@ -51,8 +64,9 @@ export const createAuth = (env: Env = process.env) => {
     // mais rápido que o limite de cadastro (3 a cada 10 s).
     rateLimit: {
       enabled: authRateLimitEnabled(env),
-      // a senha de quem já está logado não pode ser adivinhada pela exclusão da conta
-      customRules: { "/delete-user": { window: 60, max: 5 } },
+      // a senha de quem já está logado não pode ser adivinhada pela exclusão da conta, e os
+      // pedidos que mandam e-mail têm limite próprio (lib/account-emails.ts)
+      customRules: { "/delete-user": { window: 60, max: 5 }, ...ACCOUNT_EMAIL_RATE_LIMITS },
       ...(storeKind(env) === "postgres" && {
         customStorage: createAuthRateLimit(createPostgresAttemptCounter(db), authSecret(env)),
       }),
@@ -94,12 +108,13 @@ export const createAuth = (env: Env = process.env) => {
     },
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 8,
-      // Sem serviço de e-mail ainda: não há confirmação nem redefinição por link (ver o plano da fase 2).
-      requireEmailVerification: false,
-      autoSignIn: true,
+      minPasswordLength: PASSWORD_MIN,
+      ...emails.emailAndPassword,
     },
+    // confirmação de e-mail obrigatória e "esqueci minha senha" (lib/account-emails.ts)
+    emailVerification: emails.emailVerification,
   });
+  return auth;
 };
 
 export type Auth = ReturnType<typeof createAuth>;

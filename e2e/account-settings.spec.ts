@@ -46,7 +46,7 @@ test("o dono exclui a conta com a senha, e os restaurantes vão junto", async ({
 
   // A conta não existe mais.
   await page.getByRole("textbox", { name: "E-mail" }).fill(email);
-  await page.getByLabel("Senha").fill(password);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar na conta" }).click();
   await expect(page.getByText("E-mail ou senha errados.")).toBeVisible();
 });

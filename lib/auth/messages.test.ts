@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authErrorMessage } from "@/lib/auth/messages";
+import { authErrorMessage, emailError, newPasswordError } from "@/lib/auth/messages";
 
 describe("authErrorMessage", () => {
   it("traduz os erros conhecidos", () => {
@@ -10,6 +10,15 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage({ code: "INVALID_NAME", status: 400 })).toMatch(/60 caracteres/);
   });
 
+  it("traduz os erros dos e-mails da conta", () => {
+    expect(authErrorMessage({ code: "EMAIL_NOT_VERIFIED", status: 403 })).toBe(
+      "Confirme seu e-mail antes de entrar. Enviamos um link novo para a sua caixa de entrada.",
+    );
+    for (const code of ["INVALID_TOKEN", "TOKEN_EXPIRED"]) {
+      expect(authErrorMessage({ code, status: 400 })).toBe("Esse link venceu ou já foi usado. Peça um novo.");
+    }
+  });
+
   it("avisa sobre excesso de tentativas pelo status", () => {
     expect(authErrorMessage({ status: 429 })).toMatch(/Muitas tentativas/);
   });
@@ -17,5 +26,31 @@ describe("authErrorMessage", () => {
   it("usa uma mensagem genérica para o resto", () => {
     expect(authErrorMessage({ code: "ALGO_NOVO", status: 500 })).toBe("Algo deu errado. Tente de novo.");
     expect(authErrorMessage(null)).toBe("Algo deu errado. Tente de novo.");
+  });
+});
+
+describe("emailError", () => {
+  it("aceita e-mail com espaços em volta", () => {
+    expect(emailError(" dono@exemplo.com ")).toBeUndefined();
+  });
+
+  it("pede o e-mail vazio e recusa o que não parece e-mail", () => {
+    expect(emailError("   ")).toBe("Digite o seu e-mail.");
+    for (const value of ["dono", "dono@", "dono@exemplo", "do no@exemplo.com"]) {
+      expect(emailError(value)).toBe("Este e-mail não parece válido.");
+    }
+  });
+});
+
+describe("newPasswordError", () => {
+  it("aceita de 8 a 128 caracteres", () => {
+    expect(newPasswordError("12345678")).toBeUndefined();
+    expect(newPasswordError("a".repeat(128))).toBeUndefined();
+  });
+
+  it("recusa senha vazia, curta ou longa demais", () => {
+    expect(newPasswordError("")).toBe("Digite a senha nova.");
+    expect(newPasswordError("1234567")).toMatch(/8 caracteres/);
+    expect(newPasswordError("a".repeat(129))).toMatch(/longa demais/);
   });
 });

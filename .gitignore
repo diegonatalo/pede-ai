@@ -46,3 +46,6 @@ next-env.d.ts
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# e-mails do E2E (e2e/outbox.ts)
+/.e2e-outbox/

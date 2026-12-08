@@ -4,6 +4,21 @@ export const ACCOUNT_PATH = "/conta";
 /** Entrar ou criar a conta. */
 export const SIGN_IN_PATH = "/entrar";
 
+/**
+ * Rotas da conta. As três últimas são as telas dos e-mails da conta (lib/account-emails.ts),
+ * com os mesmos caminhos em todos os projetos.
+ */
+export const paths = {
+  account: ACCOUNT_PATH,
+  signIn: SIGN_IN_PATH,
+  /** "Esqueci minha senha": pede o link por e-mail. */
+  forgotPassword: "/recuperar-senha",
+  /** Aberta pelo link do e-mail, para escolher a senha nova. */
+  resetPassword: "/redefinir-senha",
+  /** Para onde o link de confirmação do e-mail leva, já com a sessão aberta. */
+  confirmEmail: "/confirmar-email",
+} as const;
+
 /** Parâmetro com a página para onde voltar depois de entrar. */
 export const RETURN_PARAM = "de";
 

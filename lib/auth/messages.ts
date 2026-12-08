@@ -1,3 +1,8 @@
+import { PASSWORD_MIN } from "@/lib/auth/config";
+
+/** Senha mais longa que isso o Better Auth recusa (padrão dele: 128). */
+const PASSWORD_MAX = 128;
+
 /** Mensagens em português para os códigos de erro do Better Auth que a tela pode receber. */
 const MESSAGES: Record<string, string> = {
   USER_ALREADY_EXISTS: "Já existe uma conta com este e-mail. Entre com a sua senha.",
@@ -12,10 +17,32 @@ const MESSAGES: Record<string, string> = {
   USER_NOT_FOUND: "Não achamos uma conta com este e-mail.",
   TERMS_NOT_ACCEPTED: "Para continuar, aceite os termos de uso.",
   FAILED_TO_CREATE_USER: "Não deu para criar a conta agora. Tente de novo.",
+  EMAIL_NOT_VERIFIED: "Confirme seu e-mail antes de entrar. Enviamos um link novo para a sua caixa de entrada.",
+  INVALID_TOKEN: "Esse link venceu ou já foi usado. Peça um novo.",
+  TOKEN_EXPIRED: "Esse link venceu ou já foi usado. Peça um novo.",
 };
 
 const TOO_MANY = "Muitas tentativas. Espere um pouco e tente de novo.";
 const FALLBACK = "Algo deu errado. Tente de novo.";
+
+/** Formato simples de e-mail (o servidor confere de novo). */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Erro do campo de e-mail ("esqueci minha senha"), ou `undefined` se estiver certo. */
+export const emailError = (email: string): string | undefined => {
+  const value = email.trim();
+  if (!value) return "Digite o seu e-mail.";
+  if (!EMAIL_PATTERN.test(value)) return MESSAGES.INVALID_EMAIL;
+  return undefined;
+};
+
+/** Erro do campo de senha nova, ou `undefined` se estiver certa. */
+export const newPasswordError = (password: string): string | undefined => {
+  if (!password) return "Digite a senha nova.";
+  if (password.length < PASSWORD_MIN) return MESSAGES.PASSWORD_TOO_SHORT;
+  if (password.length > PASSWORD_MAX) return MESSAGES.PASSWORD_TOO_LONG;
+  return undefined;
+};
 
 /** Traduz o erro do cliente do Better Auth (`{ code, status, message }`) para mostrar na tela. */
 export const authErrorMessage = (error: { code?: string; status?: number } | null | undefined) => {

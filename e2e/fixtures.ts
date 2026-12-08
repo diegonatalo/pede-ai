@@ -1,5 +1,7 @@
+import { paths } from "@/lib/auth/paths";
 import { TERMS_VERSION } from "@/lib/terms";
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { SUBJECTS, emailTo } from "./outbox";
 
 export { expect };
 
@@ -27,21 +29,73 @@ export const PASSWORD = "senha-forte-1";
 /** E-mail único por teste: cada um começa com uma conta nova e vazia. */
 export const uniqueEmail = () => `dono-${uniqueId()}@exemplo.com`;
 
+/** A tela inicial de quem entrou: a conta do dono (e2e/account-email.spec.ts). */
+export const HOME = paths.account;
+
 /**
- * Cria uma conta pela API do Better Auth, com o aceite dos termos. A resposta já traz o
- * cookie de sessão, que fica no contexto do teste.
+ * Cria uma conta de dono pela API do Better Auth, com o aceite dos termos, sem confirmar o
+ * e-mail (e sem sessão). O link de confirmação volta para /confirmar-email, como na tela.
+ */
+export const signUpUnconfirmed = async (
+  request: APIRequestContext,
+  baseURL: string,
+  email = uniqueEmail(),
+  name = "Pessoa de Teste",
+) => {
+  const response = await request.post("/api/auth/sign-up/email", {
+    data: { name, email, password: PASSWORD, termsVersion: TERMS_VERSION, callbackURL: paths.confirmEmail },
+    headers: { "content-type": "application/json", origin: baseURL },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return email;
+};
+
+/**
+ * Cria uma conta pela API e abre o link de confirmação do e-mail, que já entra
+ * na conta: o cookie de sessão fica no contexto do teste.
  */
 export const signUpByApi = async (
   request: APIRequestContext,
   baseURL: string,
   { name = "Pessoa de Teste", email = uniqueEmail() }: { name?: string; email?: string } = {},
 ) => {
-  const response = await request.post("/api/auth/sign-up/email", {
-    data: { name, email, password: PASSWORD, termsVersion: TERMS_VERSION },
-    headers: { "content-type": "application/json", origin: baseURL },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
+  await signUpUnconfirmed(request, baseURL, email, name);
+  const { link } = await emailTo(email, SUBJECTS.confirm);
+  const confirmed = await request.get(link);
+  expect(confirmed.url()).toContain(paths.confirmEmail);
+  expect(confirmed.url()).not.toContain("error=");
   return email;
+};
+
+/** Entra pela tela de entrar (no modo Entrar), sem esperar o resultado (e2e/account-email.spec.ts). */
+export const signInByForm = async (page: Page, email: string, password: string) => {
+  await page.goto(paths.signIn);
+  const signInMode = page.getByRole("button", { name: "Entrar", exact: true });
+  if ((await signInMode.getAttribute("aria-pressed")) !== "true") await signInMode.click();
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Entrar na conta" }).click();
+};
+
+/** Preenche e envia o cadastro na tela de entrar, com o aceite dos termos. */
+export const fillSignUp = async (page: Page, name: string, email: string, password = PASSWORD) => {
+  await page.getByRole("button", { name: "Criar conta" }).click();
+  await page.getByRole("textbox", { name: "Seu nome" }).fill(name);
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
+  await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
+  await page.getByRole("button", { name: "Criar minha conta" }).click();
+};
+
+/** Depois do cadastro pela tela: abre o link do e-mail e entra na conta pelo "Abrir o app". */
+export const confirmByEmail = async (page: Page, email: string) => {
+  await expect(page.getByRole("heading", { level: 1, name: "Confira seu e-mail" })).toBeVisible();
+  const { link } = await emailTo(email, SUBJECTS.confirm);
+  await page.goto(link);
+  await expect(page).toHaveURL(paths.confirmEmail);
+  await expect(page.getByRole("heading", { level: 1, name: "E-mail confirmado" })).toBeVisible();
+  await page.getByRole("link", { name: "Abrir o app", exact: true }).click();
+  await expect(page).toHaveURL(HOME);
 };
 
 type StaffRole = "manager" | "waiter" | "kitchen";
@@ -186,19 +240,15 @@ export const joinAndOpenTab = async (
 export const openOwnRestaurant = async (page: Page) => {
   const id = uniqueId();
   const slug = `teste-${id}`;
-  await page.goto("/entrar");
-  await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByRole("textbox", { name: "Seu nome" }).fill("Dona");
   const email = `dona-${id}@exemplo.com`;
-  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
-  await page.getByLabel("Senha").fill("senha-forte-1");
-  await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
-  await page.getByRole("button", { name: "Criar minha conta" }).click();
+  await page.goto("/entrar");
+  await fillSignUp(page, "Dona", email);
+  await confirmByEmail(page, email);
   await page.getByRole("textbox", { name: "Nome do restaurante" }).fill("Casa Teste");
   await page.getByRole("textbox", { name: "Endereço" }).fill(slug);
   await page.getByRole("button", { name: "Criar restaurante" }).click();
   await page.getByRole("button", { name: "Já anotei" }).click();
   await page.getByRole("button", { name: "Abrir a tela do gerente de Casa Teste" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Gerente · Dona" })).toBeVisible();
-  return { slug, email, password: "senha-forte-1" };
+  return { slug, email, password: PASSWORD };
 };

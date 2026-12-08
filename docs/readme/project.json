@@ -22,6 +22,7 @@
       "pkg": "drizzle-orm"
     },
     "Neon Postgres",
+    "Resend",
     {
       "pkg": "vitest"
     },

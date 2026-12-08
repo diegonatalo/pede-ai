@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-12-03";
+const UPDATED_AT = "2026-12-08";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -130,13 +130,21 @@ export const PrivacyPage = () => (
         id: "onde",
         title: "Onde os dados ficam",
         content: (
-          <p>
-            O site roda na <strong>Vercel</strong>, que registra dados técnicos de acesso (como IP e navegador) para
-            entregar o site, e os dados ficam num banco Postgres da <strong>Neon</strong>, em São Paulo. O servidor
-            que lê e grava também roda em São Paulo, mas as duas empresas são estrangeiras e podem tratar dados fora
-            do Brasil (transferência internacional, LGPD, art. 33). A conexão é
-            sempre criptografada (HTTPS).
-          </p>
+          <>
+            <p>
+              O site roda na <strong>Vercel</strong>, que registra dados técnicos de acesso (como IP e navegador) para
+              entregar o site, e os dados ficam num banco Postgres da <strong>Neon</strong>, em São Paulo. O servidor
+              que lê e grava também roda em São Paulo, mas as duas empresas são estrangeiras e podem tratar dados fora
+              do Brasil (transferência internacional, LGPD, art. 33). A conexão é
+              sempre criptografada (HTTPS).
+            </p>
+            <p>
+              O <strong>Resend</strong> entrega os e-mails da conta do dono: o link para confirmar o e-mail e o link
+              para trocar a senha. Ele recebe só o <strong>nome e o e-mail do dono</strong> e o conteúdo dessas
+              mensagens, e trata esses dados nos <strong>Estados Unidos</strong> (transferência internacional, LGPD,
+              art. 33). O Pede Aí não manda propaganda nem newsletter, e clientes e equipe não recebem e-mail.
+            </p>
+          </>
         ),
       },
       {

@@ -35,5 +35,6 @@ Todas são opcionais no `pnpm dev`: sem banco, os dados ficam na memória do ser
 | `VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY` | Chaves dos avisos no celular da equipe (Web Push). Gere uma vez com `pnpm exec web-push generate-vapid-keys` e ponha na Vercel. A privada fica só no servidor. | A tela do garçom não oferece avisos |
 | `VAPID_SUBJECT` | Contato do dono do app para os serviços de push (`mailto:...` ou um endereço https). | O endereço do site |
 | `BETTER_AUTH_SECRET` | Chave só do login das contas (Better Auth), se quiser separada da `SESSION_SECRET`. | Usa a `SESSION_SECRET` |
+| `RESEND_API_KEY` | Chave do [Resend](https://resend.com) (permissão "Sending access"), para os e-mails de confirmação e de troca de senha da conta do dono, enviados por `nao-responda@mail.diegonatalo.dev`. | Em desenvolvimento, o e-mail (com o link) aparece no terminal do `pnpm dev`; na Vercel, o cadastro e o "esqueci minha senha" dão erro |
 | `BETTER_AUTH_URL` | Endereço do site para o login, se for diferente do `NEXT_PUBLIC_SITE_URL`. | Na Vercel, o endereço do site; no computador, `localhost` em qualquer porta |
 | `NEXT_PUBLIC_SITE_URL` | URL pública do site, usada nas tags Open Graph, no `robots.txt` e no `sitemap.xml`. Sem barra no final. | Usa `https://dn-pede-ai.vercel.app` |
