@@ -1,4 +1,4 @@
-import { collectErrors, expect, fillStaffLogin, test, title } from "./fixtures";
+import { collectErrors, confirmByEmail, expect, fillSignUp, fillStaffLogin, test, title } from "./fixtures";
 
 // Conta e endereço novos a cada execução: os testes podem rodar de novo contra o mesmo servidor.
 const unique = () => `${Date.now() % 1e8}${Math.floor(Math.random() * 1e3)}`;
@@ -12,13 +12,10 @@ test("o dono cadastra o restaurante, entra como gerente pela conta e a equipe us
   const slug = `cantina-${id}`;
   const errors = collectErrors(page);
 
+  const email = `dono-${id}@exemplo.com`;
   await page.goto("/entrar");
-  await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByRole("textbox", { name: "Seu nome" }).fill("Diego");
-  await page.getByRole("textbox", { name: "E-mail" }).fill(`dono-${id}@exemplo.com`);
-  await page.getByLabel("Senha").fill("senha-forte-1");
-  await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
-  await page.getByRole("button", { name: "Criar minha conta" }).click();
+  await fillSignUp(page, "Diego", email);
+  await confirmByEmail(page, email);
   await expect(title(page, "Olá, Diego")).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Cadastre o seu restaurante" })).toBeVisible();

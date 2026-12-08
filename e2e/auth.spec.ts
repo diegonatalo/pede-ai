@@ -1,20 +1,23 @@
 import type { Page } from "@playwright/test";
-import { PASSWORD, collectErrors, expect, json, signUpByApi, test, title, uniqueEmail } from "./fixtures";
-
-/** Preenche o cadastro na tela de entrar, com o aceite dos termos. */
-const fillSignUp = async (page: Page, name: string, email: string) => {
-  await page.getByRole("button", { name: "Criar conta" }).click();
-  await page.getByRole("textbox", { name: "Seu nome" }).fill(name);
-  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
-  await page.getByLabel("Senha").fill(PASSWORD);
-  await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
-  await page.getByRole("button", { name: "Criar minha conta" }).click();
-};
+import { expectNoA11yViolations } from "./axe";
+import {
+  PASSWORD,
+  collectErrors,
+  confirmByEmail,
+  expect,
+  fillSignUp,
+  json,
+  signUpByApi,
+  test,
+  title,
+  uniqueEmail,
+} from "./fixtures";
+import { SUBJECTS, emailTo } from "./outbox";
 
 /** Entra pela tela de entrar. */
 const signIn = async (page: Page, email: string, password = PASSWORD) => {
   await page.getByRole("textbox", { name: "E-mail" }).fill(email);
-  await page.getByLabel("Senha").fill(password);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar na conta" }).click();
 };
 
@@ -40,12 +43,24 @@ test("o ?de= não leva para fora da conta", async ({ page, baseURL }) => {
   await expect(page).toHaveURL("/conta");
 });
 
-test("o dono cria a conta, sai e entra de novo", async ({ page }) => {
+test("o dono cria a conta, confirma pelo e-mail, sai e entra de novo", async ({ page }) => {
   const email = uniqueEmail();
   const errors = collectErrors(page);
 
   await page.goto("/entrar");
   await fillSignUp(page, "Diego", email);
+  // sem confirmar, não entra: a tela pede para abrir o e-mail
+  await expect(title(page, "Confira seu e-mail")).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(email);
+  await expectNoA11yViolations(page);
+  await page.goto("/conta");
+  await expect(page).toHaveURL("/entrar");
+
+  // o link do e-mail confirma e já entra
+  await page.goto((await emailTo(email, SUBJECTS.confirm)).link);
+  await expect(page).toHaveURL("/confirmar-email");
+  await expect(title(page, "E-mail confirmado")).toBeVisible();
+  await page.getByRole("link", { name: "Abrir o app", exact: true }).click();
   await expect(page).toHaveURL("/conta");
   await expect(title(page, "Olá, Diego")).toBeVisible();
   await expect(page.getByText(email)).toBeVisible();
@@ -70,13 +85,15 @@ test("só cria a conta depois de aceitar os termos", async ({ page }) => {
   await page.goto("/entrar");
   await page.getByRole("button", { name: "Criar conta" }).click();
   await page.getByRole("textbox", { name: "Seu nome" }).fill("Rita");
-  await page.getByRole("textbox", { name: "E-mail" }).fill(uniqueEmail());
-  await page.getByLabel("Senha").fill(PASSWORD);
+  const email = uniqueEmail();
+  await page.getByRole("textbox", { name: "E-mail" }).fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Criar minha conta" }).click();
   // O navegador barra o envio: a caixa é obrigatória.
   await expect(title(page, "Criar sua conta")).toBeVisible();
   await page.getByRole("checkbox", { name: /Li e aceito/ }).check();
   await page.getByRole("button", { name: "Criar minha conta" }).click();
+  await confirmByEmail(page, email);
   await expect(title(page, "Olá, Rita")).toBeVisible();
 });
 
@@ -98,13 +115,20 @@ test("senha errada mostra o motivo e não entra", async ({ page, baseURL }) => {
   await expect(page).toHaveURL("/entrar");
 });
 
-test("não cria duas contas com o mesmo e-mail", async ({ page, baseURL }) => {
+test("não cria duas contas com o mesmo e-mail e avisa a dona da conta por e-mail", async ({ page, baseURL }) => {
   const email = await signUpByApi(page.request, baseURL!);
   await page.context().clearCookies();
   await page.goto("/entrar");
-  await fillSignUp(page, "Outra pessoa", email);
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Já existe uma conta com este e-mail");
-  await expect(page).toHaveURL("/entrar");
+  await fillSignUp(page, "Outra pessoa", email, "outra-senha-123");
+  // a tela responde igual a um cadastro novo, para não revelar quem tem conta
+  await expect(title(page, "Confira seu e-mail")).toBeVisible();
+  const { link } = await emailTo(email, SUBJECTS.existing);
+  expect(new URL(link).pathname).toBe("/recuperar-senha");
+
+  // a senha da conta continua a de antes
+  await page.goto("/entrar");
+  await signIn(page, email, "outra-senha-123");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("E-mail ou senha errados.");
 });
 
 test("uma conta não vê nem mexe nos restaurantes de outra", async ({ browser, baseURL, restaurant }) => {

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_PATH, SIGN_IN_PATH, safeReturnPath, signInPath } from "@/lib/auth/paths";
+import { ACCOUNT_PATH, SIGN_IN_PATH, paths, safeReturnPath, signInPath } from "@/lib/auth/paths";
+
+describe("paths", () => {
+  it("as telas dos e-mails da conta ficam nos caminhos de todos os projetos", () => {
+    expect(paths).toMatchObject({
+      account: ACCOUNT_PATH,
+      signIn: SIGN_IN_PATH,
+      forgotPassword: "/recuperar-senha",
+      resetPassword: "/redefinir-senha",
+      confirmEmail: "/confirmar-email",
+    });
+  });
+});
 
 describe("signInPath", () => {
   it("sem origem ou vindo da conta, vai direto para entrar", () => {

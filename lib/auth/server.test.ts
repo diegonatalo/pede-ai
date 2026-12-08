@@ -1,10 +1,19 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "@/lib/auth/server";
+import { existingAccountMessage, resetPasswordMessage, verifyEmailMessage } from "@/lib/email-templates";
 import { TERMS_VERSION } from "@/lib/terms";
 
 // Fora do Next, o `server-only` sempre lança: aqui ele não faz nada, como no servidor.
 vi.mock("server-only", () => ({}));
+
+// Os e-mails da conta ficam numa lista, de onde os testes tiram os links.
+const sent = vi.hoisted(() => [] as { to: string; subject: string; text: string }[]);
+vi.mock("@/lib/email", () => ({
+  sendEmail: async (to: string, content: { subject: string; text: string }) => {
+    sent.push({ to, subject: content.subject, text: content.text });
+  },
+}));
 
 // Excluir a conta apaga os restaurantes pelo store global: aqui ele é o da memória, mesmo no CI.
 vi.stubEnv("PEDE_AI_STORE", "");
@@ -14,6 +23,18 @@ vi.stubEnv("PEDE_AI_STORE", "");
 const auth = createAuth({ SESSION_SECRET: "segredo-de-teste-com-tamanho-suficiente" });
 let counter = 0;
 const email = () => `dono${++counter}-${Date.now()}@exemplo.com`;
+const PASSWORD = "senha-forte-1";
+
+const subjectOf = (message: typeof verifyEmailMessage) => message({ name: "", url: "" }).subject;
+const SUBJECTS = {
+  confirm: subjectOf(verifyEmailMessage),
+  reset: subjectOf(resetPasswordMessage),
+  existing: subjectOf(existingAccountMessage),
+};
+
+beforeEach(() => {
+  sent.length = 0;
+});
 
 const codeOf = async (promise: Promise<unknown>) => {
   try {
@@ -24,60 +45,204 @@ const codeOf = async (promise: Promise<unknown>) => {
   }
 };
 
+const ORIGIN = "http://localhost:3000";
+const HEADERS = { host: "localhost:3000", origin: ORIGIN };
+const cookiesOf = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+
+const post = async (path: string, body: object, cookie?: string) => {
+  const response = await auth.handler(
+    new Request(`${ORIGIN}/api/auth/${path}`, {
+      method: "POST",
+      headers: { ...HEADERS, "content-type": "application/json", ...(cookie && { cookie }) },
+      body: JSON.stringify(body),
+    }),
+  );
+  const json = (await response.json().catch(() => null)) as { code?: string; token?: string | null } | null;
+  return { status: response.status, code: json?.code, token: json?.token, cookie: cookiesOf(response) };
+};
+
+const get = async (url: string, cookie?: string) => {
+  const response = await auth.handler(new Request(url, { headers: { ...HEADERS, ...(cookie && { cookie }) } }));
+  return { status: response.status, location: response.headers.get("location"), cookie: cookiesOf(response) };
+};
+
+/** O link do último e-mail mandado para `to`. */
+const linkSentTo = (to: string) => {
+  const found = sent.findLast((item) => item.to === to);
+  const url = found?.text.match(/https?:\/\/\S+/)?.[0];
+  if (!found || !url) throw new Error(`nenhum link enviado para ${to}`);
+  return { subject: found.subject, url };
+};
+
+const signUp = (name: string, address: string, password = PASSWORD) =>
+  post("sign-up/email", { name, email: address, password, termsVersion: TERMS_VERSION, callbackURL: "/confirmar-email" });
+
+/** Cria a conta e abre o link de confirmação, que já entra: devolve o cookie da sessão. */
+const signUpConfirmed = async (name = "Eva", address = email()) => {
+  const created = await signUp(name, address);
+  if (created.status !== 200) return { ...created, address };
+  const opened = await get(linkSentTo(address).url);
+  return { ...opened, code: undefined, address };
+};
+
 describe("login das contas", () => {
-  it("cria a conta e já devolve a sessão", async () => {
+  it("cria a conta sem abrir sessão e entra depois de confirmar", async () => {
     const address = email();
-    const result = await auth.api.signUpEmail({ body: { name: "Diego", email: address, password: "senha-forte-1", termsVersion: TERMS_VERSION } });
+    const result = await auth.api.signUpEmail({
+      body: { name: "Diego", email: address, password: PASSWORD, termsVersion: TERMS_VERSION },
+    });
     expect(result.user).toMatchObject({ name: "Diego", email: address, emailVerified: false });
-    expect(result.token).toBeTruthy();
+    expect(result.token).toBeNull();
+    await get(linkSentTo(address).url);
+    const signedIn = await auth.api.signInEmail({ body: { email: address, password: PASSWORD } });
+    expect(signedIn.user.email).toBe(address);
   });
 
-  it("entra com a senha certa", async () => {
-    const address = email();
-    await auth.api.signUpEmail({ body: { name: "Ana", email: address, password: "senha-forte-1", termsVersion: TERMS_VERSION } });
-    const result = await auth.api.signInEmail({ body: { email: address, password: "senha-forte-1" } });
-    expect(result.user.email).toBe(address);
-  });
-
-  it("recusa senha errada, senha curta e e-mail repetido", async () => {
-    const address = email();
-    await auth.api.signUpEmail({ body: { name: "Bia", email: address, password: "senha-forte-1", termsVersion: TERMS_VERSION } });
+  it("recusa senha errada e senha curta", async () => {
+    const { address } = await signUpConfirmed("Bia");
     expect(await codeOf(auth.api.signInEmail({ body: { email: address, password: "errada-123" } }))).toBe(
       "INVALID_EMAIL_OR_PASSWORD",
     );
-    expect(await codeOf(auth.api.signUpEmail({ body: { name: "Caio", email: email(), password: "curta", termsVersion: TERMS_VERSION } }))).toBe(
-      "PASSWORD_TOO_SHORT",
-    );
     expect(
-      await codeOf(auth.api.signUpEmail({ body: { name: "Outra", email: address, password: "senha-forte-2", termsVersion: TERMS_VERSION } })),
-    ).toMatch(/USER_ALREADY_EXISTS/);
+      await codeOf(
+        auth.api.signUpEmail({ body: { name: "Caio", email: email(), password: "curta", termsVersion: TERMS_VERSION } }),
+      ),
+    ).toBe("PASSWORD_TOO_SHORT");
+  });
+});
+
+describe("confirmação do e-mail", () => {
+  it("o cadastro não abre sessão e manda o link; o link confirma e já entra", async () => {
+    const address = email();
+    const created = await signUp("Ana", address);
+    expect(created.status).toBe(200);
+    expect(created.token).toBeNull();
+    expect(created.cookie).not.toContain("session_token");
+
+    const { subject, url } = linkSentTo(address);
+    expect(subject).toBe(SUBJECTS.confirm);
+    const opened = await get(url);
+    expect(opened.status).toBe(302);
+    expect(opened.location).toBe("/confirmar-email");
+    expect(opened.cookie).toContain("session_token");
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: opened.cookie }) });
+    expect(session?.user).toMatchObject({ email: address, emailVerified: true });
+  });
+
+  it("entrar sem confirmar recusa com EMAIL_NOT_VERIFIED e manda um link novo", async () => {
+    const address = email();
+    await signUp("Ana", address);
+    sent.length = 0;
+    const result = await post("sign-in/email", { email: address, password: PASSWORD, callbackURL: "/confirmar-email" });
+    expect(result.status).toBe(403);
+    expect(result.code).toBe("EMAIL_NOT_VERIFIED");
+    expect(result.cookie).not.toContain("session_token");
+    expect(linkSentTo(address).subject).toBe(SUBJECTS.confirm);
+  });
+
+  it("com a senha errada, não manda link nenhum", async () => {
+    const address = email();
+    await signUp("Ana", address);
+    sent.length = 0;
+    expect((await post("sign-in/email", { email: address, password: "outra-senha-123" })).code).toBe(
+      "INVALID_EMAIL_OR_PASSWORD",
+    );
+    expect(sent).toHaveLength(0);
+  });
+
+  it("cadastro com e-mail que já tem conta responde igual e avisa a dona da conta por e-mail", async () => {
+    const { address } = await signUpConfirmed("Ana");
+    sent.length = 0;
+    const again = await signUp("Outra", address, "outra-senha-123");
+    expect(again.status).toBe(200);
+    expect(again.cookie).not.toContain("session_token");
+    const { subject, url } = linkSentTo(address);
+    expect(subject).toBe(SUBJECTS.existing);
+    expect(new URL(url).pathname).toBe("/recuperar-senha");
+    // a senha continua a de antes
+    expect((await post("sign-in/email", { email: address, password: "outra-senha-123" })).code).toBe(
+      "INVALID_EMAIL_OR_PASSWORD",
+    );
+    expect((await post("sign-in/email", { email: address, password: PASSWORD })).status).toBe(200);
+  });
+});
+
+describe("esqueci minha senha", () => {
+  const request = (address: string) => post("request-password-reset", { email: address, redirectTo: "/redefinir-senha" });
+  const tokenFrom = async (address: string) => {
+    const opened = await get(linkSentTo(address).url);
+    const location = new URL(opened.location!, ORIGIN);
+    return { pathname: location.pathname, token: location.searchParams.get("token") };
+  };
+
+  it("o link troca a senha, confirma o e-mail e vale uma vez só", async () => {
+    const address = email();
+    await signUp("Ana", address);
+    sent.length = 0;
+    expect((await request(address)).status).toBe(200);
+    expect(linkSentTo(address).subject).toBe(SUBJECTS.reset);
+
+    // o link passa pelo Better Auth e volta para a tela com o token
+    const { pathname, token } = await tokenFrom(address);
+    expect(pathname).toBe("/redefinir-senha");
+    expect(token).toBeTruthy();
+
+    const NEW = "senha-nova-456789";
+    expect((await post("reset-password", { newPassword: NEW, token })).status).toBe(200);
+    // quem trocou a senha pelo link do e-mail provou que lê esse e-mail
+    expect((await post("sign-in/email", { email: address, password: PASSWORD })).code).toBe("INVALID_EMAIL_OR_PASSWORD");
+    expect((await post("sign-in/email", { email: address, password: NEW })).status).toBe(200);
+    expect((await post("reset-password", { newPassword: "mais-uma-senha-1", token })).code).toBe("INVALID_TOKEN");
+  });
+
+  it("trocar a senha encerra a sessão que já estava aberta", async () => {
+    const { address, cookie } = await signUpConfirmed();
+    expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).not.toBeNull();
+    await request(address);
+    const { token } = await tokenFrom(address);
+    await post("reset-password", { newPassword: "senha-nova-456789", token });
+    expect(
+      await auth.api.getSession({ headers: new Headers({ cookie }), query: { disableCookieCache: true } }),
+    ).toBeNull();
+  });
+
+  it("e-mail sem conta responde igual e não manda nada", async () => {
+    const result = await request("ninguem@exemplo.com");
+    expect(result.status).toBe(200);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("token inventado é recusado", async () => {
+    expect((await post("reset-password", { newPassword: "senha-nova-456789", token: "inventado" })).code).toBe(
+      "INVALID_TOKEN",
+    );
   });
 });
 
 describe("aceite dos termos", () => {
   it("cria a conta só com a versão atual e grava a data do servidor", async () => {
-    expect(
-      await codeOf(auth.api.signUpEmail({ body: { name: "Sem", email: email(), password: "senha-forte-1" } })),
-    ).toBe("TERMS_NOT_ACCEPTED");
+    expect(await codeOf(auth.api.signUpEmail({ body: { name: "Sem", email: email(), password: PASSWORD } }))).toBe(
+      "TERMS_NOT_ACCEPTED",
+    );
     expect(
       await codeOf(
-        auth.api.signUpEmail({ body: { name: "Velha", email: email(), password: "senha-forte-1", termsVersion: "2020-01-01" } }),
+        auth.api.signUpEmail({ body: { name: "Velha", email: email(), password: PASSWORD, termsVersion: "2020-01-01" } }),
       ),
     ).toBe("TERMS_NOT_ACCEPTED");
     const result = await auth.api.signUpEmail({
-      body: { name: "Com", email: email(), password: "senha-forte-1", termsVersion: TERMS_VERSION },
+      body: { name: "Com", email: email(), password: PASSWORD, termsVersion: TERMS_VERSION },
     });
     expect(result.user).toMatchObject({ termsVersion: TERMS_VERSION });
     expect((result.user as { termsAcceptedAt?: unknown }).termsAcceptedAt).toBeInstanceOf(Date);
   });
 
   it("não aceita versão errada ao atualizar a conta", async () => {
-    const signUp = await auth.api.signUpEmail({
-      body: { name: "Dani", email: email(), password: "senha-forte-1", termsVersion: TERMS_VERSION },
-      returnHeaders: true,
-    });
-    // O cookie da sessão, como o navegador mandaria.
-    const cookie = (signUp.headers.get("set-cookie") ?? "").split(";")[0];
+    // O cookie da sessão aberta pelo link de confirmação, como o navegador mandaria.
+    const { cookie } = await signUpConfirmed("Dani");
     const headers = new Headers({ cookie });
     expect(await codeOf(auth.api.updateUser({ headers, body: { termsVersion: "2020-01-01" } }))).toBe("TERMS_NOT_ACCEPTED");
     expect(await codeOf(auth.api.updateUser({ headers, body: { termsVersion: TERMS_VERSION } }))).toBe("ok");
@@ -85,35 +250,19 @@ describe("aceite dos termos", () => {
 });
 
 describe("regras da conta pela API (lib/auth-guard.ts)", () => {
-  const ORIGIN = "http://localhost:3000";
-  const post = async (path: string, body: object, cookie?: string) => {
-    const response = await auth.handler(
-      new Request(`${ORIGIN}/api/auth/${path}`, {
-        method: "POST",
-        headers: { host: "localhost:3000", origin: ORIGIN, "content-type": "application/json", ...(cookie && { cookie }) },
-        body: JSON.stringify(body),
-      }),
-    );
-    const json = (await response.json().catch(() => null)) as { code?: string } | null;
-    return { status: response.status, code: json?.code, cookie: response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") };
-  };
-  const signUp = (name = "Eva", address = email()) =>
-    post("sign-up/email", { name, email: address, password: "senha-forte-1", termsVersion: TERMS_VERSION });
-
   it("recusa nome grande demais no cadastro e na edição", async () => {
-    expect((await signUp("a".repeat(200_000))).code).toBe("INVALID_NAME");
-    const { cookie } = await signUp();
+    expect((await signUp("a".repeat(200_000), email())).code).toBe("INVALID_NAME");
+    const { cookie } = await signUpConfirmed();
     expect((await post("update-user", { name: "a".repeat(500_000) }, cookie)).code).toBe("INVALID_NAME");
   });
 
   it("excluir a conta pede a senha, mesmo com a sessão recém-criada", async () => {
-    const address = email();
-    const { cookie } = await signUp("Fábio", address);
+    const { address, cookie } = await signUpConfirmed("Fábio");
     expect((await post("delete-user", {}, cookie)).code).toBe("PASSWORD_REQUIRED");
     expect((await post("delete-user", { password: "errada-123" }, cookie)).code).toBe("INVALID_PASSWORD");
-    expect(await codeOf(auth.api.signInEmail({ body: { email: address, password: "senha-forte-1" } }))).toBe("ok");
-    expect((await post("delete-user", { password: "senha-forte-1" }, cookie)).status).toBe(200);
-    expect(await codeOf(auth.api.signInEmail({ body: { email: address, password: "senha-forte-1" } }))).toBe(
+    expect(await codeOf(auth.api.signInEmail({ body: { email: address, password: PASSWORD } }))).toBe("ok");
+    expect((await post("delete-user", { password: PASSWORD }, cookie)).status).toBe(200);
+    expect(await codeOf(auth.api.signInEmail({ body: { email: address, password: PASSWORD } }))).toBe(
       "INVALID_EMAIL_OR_PASSWORD",
     );
   });
