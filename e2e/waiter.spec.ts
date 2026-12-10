@@ -5,9 +5,10 @@ import { collectErrors, expect, fillStaffLogin, joinAndOpenTab, json, staffLogin
 const openTableOnScreen = async (waiter: Page, label: string) => {
   await waiter.getByRole("button", { name: "Mesas" }).click();
   await waiter.getByRole("button", { name: `Abrir a ${label}` }).click();
-  const code = waiter.getByLabel(new RegExp(`^Código da ${label}:`));
-  await expect(code).toBeVisible();
-  return (await code.textContent())?.trim() ?? "";
+  // o código vem escrito dígito por dígito para o leitor de tela ("Código da Mesa 1: 0 0 6 6")
+  const code = waiter.getByText(new RegExp(`^Código da ${label}:`));
+  await expect(code).toBeAttached();
+  return ((await code.textContent()) ?? "").split(":")[1].replace(/\s/g, "");
 };
 
 test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browser, playwright, baseURL, restaurant }) => {

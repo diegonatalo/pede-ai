@@ -23,6 +23,14 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage({ status: 429 })).toMatch(/Muitas tentativas/);
   });
 
+  it("diz o tempo exato de espera do 429 e a hora em que libera", () => {
+    const now = new Date(2026, 11, 9, 14, 30, 10).getTime();
+    expect(authErrorMessage({ status: 429, retryAfter: 45 }, now)).toBe("Muitas tentativas. Espere 45 segundos e tente de novo.");
+    expect(authErrorMessage({ status: 429, retryAfter: 120 }, now)).toBe(
+      "Muitas tentativas. Espere 2 minutos e tente de novo. Libera às 14:33.",
+    );
+  });
+
   it("usa uma mensagem genérica para o resto", () => {
     expect(authErrorMessage({ code: "ALGO_NOVO", status: 500 })).toBe("Algo deu errado. Tente de novo.");
     expect(authErrorMessage(null)).toBe("Algo deu errado. Tente de novo.");

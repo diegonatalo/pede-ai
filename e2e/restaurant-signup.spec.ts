@@ -25,7 +25,7 @@ test("o dono cadastra o restaurante, entra como gerente pela conta e a equipe us
 
   const pinBox = page.getByRole("status", { name: "PIN de gerente de Cantina Teste" });
   await expect(pinBox).toBeVisible();
-  const pin = (await pinBox.locator("p.font-mono").textContent())?.trim() ?? "";
+  const pin = (await pinBox.locator("p.font-mono [aria-hidden=true]").textContent())?.trim() ?? "";
   expect(pin).toMatch(/^\d{6}$/);
   await page.getByRole("button", { name: "Já anotei" }).click();
   await expect(page.getByRole("list", { name: "Seus restaurantes" })).toContainText(`/r/${slug}`);

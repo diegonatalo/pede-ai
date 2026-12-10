@@ -80,7 +80,7 @@ describe("NowPanel", () => {
 
   it("desabilita o botão que está em andamento", () => {
     render(<NowPanel sessions={[session]} busy="ana" run={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Confirmar comanda de Ana" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirmar comanda de Ana" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("diz quando não há nada a fazer", () => {

@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { SplitItemForm } from "@/components/customer/split-item-form";
 import { BUTTON, CARD } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
 import { computeTabBill } from "@/lib/billing";
 import { cn } from "@/lib/cn";
@@ -19,37 +20,72 @@ export const BillView = ({ view, refresh }: Props) => {
   const [splitting, setSplitting] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  // aviso para o leitor de tela ("Divisão salva", "Conta pedida"), numa região que já existe
+  const [status, setStatus] = useState("");
+  const section = useRef<HTMLElement>(null);
+  const focusAfter = useFocusAfter();
+  /** Um botão desta tela pelo `data-*` (o botão de antes some ou troca depois da ação). */
+  const control = (attribute: string, id: string) =>
+    section.current?.querySelector<HTMLElement>(`[data-${attribute}="${CSS.escape(id)}"]`);
 
+  const nameOf = (tabId: string) => view.tabs.find((tab) => tab.id === tabId)?.customerName ?? "";
   const ownerOf = (orderId: string) => view.orders.find((order) => order.id === orderId)?.tabId;
   const myTabs = view.tabs.filter((tab) => tab.mine);
 
   const requestBill = async (tabId: string) => {
+    if (busy) return;
     setBusy(tabId);
     setMessage("");
+    setStatus("");
     const response = await apiRequest(`/api/customer/tabs/${tabId}/status`, { method: "POST", body: { to: "bill_requested" } });
     if (response.ok) {
       // Avisa o garçom também pelos chamados, onde ele recebe o bipe.
       await apiRequest("/api/customer/calls", { method: "POST", body: { tabId, reason: "bill" } });
+      setStatus(`Pedido de conta de ${nameOf(tabId)} enviado ao garçom.`);
     } else {
       setMessage(response.message);
     }
     setBusy(null);
     await refresh();
+    // "Pedir a conta" vira "Quero pedir mais": o foco vai para o botão novo da mesma comanda
+    focusAfter(() => control("reopen", tabId) ?? control("request", tabId));
   };
 
   const reopen = async (tabId: string) => {
+    if (busy) return;
     setBusy(tabId);
+    setStatus("");
     const response = await apiRequest(`/api/customer/tabs/${tabId}/status`, { method: "POST", body: { to: "open" } });
     if (!response.ok) setMessage(response.message);
+    else setStatus(`Comanda de ${nameOf(tabId)} aberta de novo. Dá para pedir mais.`);
     setBusy(null);
     await refresh();
+    focusAfter(() => control("request", tabId) ?? control("reopen", tabId));
+  };
+
+  const openSplit = (itemId: string) => {
+    setStatus("");
+    setSplitting(itemId);
+  };
+
+  const closeSplit = (itemId: string, saved: boolean) => {
+    setSplitting(null);
+    if (saved) {
+      setStatus("Divisão salva.");
+      void refresh();
+    }
+    // o formulário some: o foco volta ao "Dividir" do mesmo item
+    focusAfter(() => control("split", itemId));
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby={titleId}>
-      <h2 id={titleId} className="text-xl font-bold">
+    <section ref={section} className="flex flex-col gap-4" aria-labelledby={titleId}>
+      <h2 id={titleId} tabIndex={-1} className="text-xl font-bold">
         Conta
       </h2>
+      <p role="status" className="sr-only">
+        {status}
+      </p>
       {message && (
         <p className="text-sm font-medium text-danger" role="alert">
           {message}
@@ -92,7 +128,8 @@ export const BillView = ({ view, refresh }: Props) => {
                             <button
                               type="button"
                               className="text-sm font-semibold text-accent underline-offset-2 hover:underline"
-                              onClick={() => setSplitting(item.id)}
+                              data-split={item.id}
+                              onClick={() => openSplit(item.id)}
                               aria-label={`Dividir ${line.name}`}
                             >
                               Dividir
@@ -104,10 +141,7 @@ export const BillView = ({ view, refresh }: Props) => {
                         <SplitItemForm
                           item={item}
                           tabs={view.tabs}
-                          onDone={(saved) => {
-                            setSplitting(null);
-                            if (saved) void refresh();
-                          }}
+                          onDone={(saved) => closeSplit(item.id, saved)}
                         />
                       )}
                     </li>
@@ -139,16 +173,26 @@ export const BillView = ({ view, refresh }: Props) => {
             )}
 
             {tab.status === "open" && (
-              <button type="button" className={BUTTON.primary} disabled={busy === tab.id} onClick={() => void requestBill(tab.id)}>
+              <button
+                type="button"
+                className={BUTTON.primary}
+                data-request={tab.id}
+                aria-disabled={busy === tab.id}
+                onClick={() => void requestBill(tab.id)}
+              >
                 Pedir a conta de {tab.customerName}
               </button>
             )}
             {tab.status === "bill_requested" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-info-soft p-3 text-info">
-                <p className="font-semibold" role="status">
-                  Conta pedida. O garçom já vem.
-                </p>
-                <button type="button" className={BUTTON.smallGhost} disabled={busy === tab.id} onClick={() => void reopen(tab.id)}>
+                <p className="font-semibold">Conta pedida. O garçom já vem.</p>
+                <button
+                  type="button"
+                  className={BUTTON.smallGhost}
+                  data-reopen={tab.id}
+                  aria-disabled={busy === tab.id}
+                  onClick={() => void reopen(tab.id)}
+                >
                   Quero pedir mais
                 </button>
               </div>

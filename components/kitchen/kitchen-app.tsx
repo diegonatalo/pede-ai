@@ -7,6 +7,7 @@ import { StaffHeader } from "@/components/staff/staff-header";
 import { StaffLogin } from "@/components/staff/staff-login";
 import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD } from "@/components/ui/styles";
+import { useArrivalAnnouncer } from "@/hooks/use-arrival-announcer";
 import { useAttentionAlert } from "@/hooks/use-attention-alert";
 import { useStaffCommand } from "@/hooks/use-staff-command";
 import { useStaffOverview } from "@/hooks/use-staff-overview";
@@ -33,6 +34,14 @@ export const KitchenApp = () => {
   const queue = kitchenQueue(state.status === "ready" ? state.data.sessions : [], station);
   // Bipe quando chega pedido novo na estação escolhida.
   const { soundOn, toggleSound } = useAttentionAlert(queue.sent.length);
+  // e o aviso para o leitor de tela, que não depende do som
+  const arrival = useArrivalAnnouncer(
+    queue.sent.map(({ table, item }) => ({
+      id: item.id,
+      text: `Novo pedido: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
+    })),
+    state.status === "ready",
+  );
   useWakeLock(state.status === "ready");
 
   if (state.status === "loading") {
@@ -107,6 +116,9 @@ export const KitchenApp = () => {
       </div>
 
       <main id="conteudo" className="mx-auto w-full max-w-6xl flex-1 px-4 py-5">
+        <p role="status" className="sr-only">
+          {arrival}
+        </p>
         {message && (
           <p className="mb-4 rounded-2xl bg-danger-soft p-3 text-sm font-medium text-danger" role="alert">
             {message}

@@ -25,7 +25,9 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
   if (orders.length === 0) {
     return (
       <section className={`${CARD} p-6 text-center`}>
-        <h2 className="text-xl font-bold">Nenhum pedido ainda</h2>
+        <h2 tabIndex={-1} className="text-xl font-bold">
+          Nenhum pedido ainda
+        </h2>
         <p className="mt-2 text-muted">Os pedidos aparecem aqui, com o andamento de cada item.</p>
         <button type="button" className={`${BUTTON.primary} mt-6`} onClick={onBrowse}>
           Ver o cardápio
@@ -36,7 +38,7 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>
-      <h2 id={titleId} className="text-xl font-bold">
+      <h2 id={titleId} tabIndex={-1} className="text-xl font-bold">
         Seus pedidos
       </h2>
       {waiting && (
@@ -67,9 +69,9 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
                     {checkItemTransition(item.status, "canceled", "customer").ok && (
                       <button
                         type="button"
-                        className="text-sm font-semibold text-danger underline-offset-2 hover:underline disabled:opacity-50"
-                        disabled={busyItemId === item.id}
-                        onClick={() => onCancel(item.id)}
+                        className="text-sm font-semibold text-danger underline-offset-2 hover:underline aria-disabled:opacity-50"
+                        aria-disabled={busyItemId === item.id}
+                        onClick={() => busyItemId !== item.id && onCancel(item.id)}
                         aria-label={`Cancelar ${item.nameSnapshot}`}
                       >
                         Cancelar

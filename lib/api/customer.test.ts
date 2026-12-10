@@ -69,6 +69,23 @@ describe("entrada na mesa", () => {
     expect(result.customer?.exp).toBeGreaterThan(NOW);
   });
 
+  it("o 5º código errado já bloqueia e diz o tempo exato de espera", async () => {
+    const { store } = await setup({ now: () => new Date(NOW) });
+    for (const code of ["0000", "0001", "0002", "0003"]) {
+      expect(errorOf(await joinTable(store, null, "mesa-3", { code }, NOW))).toBe("wrong_code");
+    }
+    const locked = await joinTable(store, null, "mesa-3", { code: "0004" }, NOW);
+    expect(locked.status).toBe(429);
+    expect(locked.body).toEqual({
+      error: "locked",
+      message: "Muitas tentativas. Espere 5 minutos e peça ajuda ao garçom.",
+      retryAfter: 300,
+    });
+    // Dois minutos depois, o código certo ainda espera o resto: 3 minutos.
+    const later = await joinTable(store, null, "mesa-3", { code: "1234" }, NOW + 2 * 60_000);
+    expect(later.body).toMatchObject({ message: "Muitas tentativas. Espere 3 minutos e peça ajuda ao garçom.", retryAfter: 180 });
+  });
+
   it("conta os códigos errados de quem tenta; passou do limite, só o certo entra; no teto, nem confere", async () => {
     const { store } = await setup();
     const soft = createMemoryRateLimiter({ failures: 2, windowMs: 60_000 });
@@ -80,8 +97,9 @@ describe("entrada na mesa", () => {
     expect(errorOf(await join("1234"))).toBe("ok");
     expect(errorOf(await join("0000"))).toBe("wrong_code");
     expect(errorOf(await join("0001"))).toBe("wrong_code");
-    // Passou do limite: o erro responde `locked`, mas quem sabe o código (outra pessoa na mesma rede) entra.
-    expect(errorOf(await join("0002"))).toBe("locked");
+    // Passou do limite: o erro responde `locked` (com o fim da janela do endereço), mas quem sabe o
+    // código (outra pessoa na mesma rede) entra.
+    expect((await join("0002")).body).toMatchObject({ error: "locked", retryAfter: 60 });
     expect(errorOf(await join("1234"))).toBe("ok");
     expect(errorOf(await join("0003"))).toBe("locked");
     // No teto, nem o código certo é conferido.

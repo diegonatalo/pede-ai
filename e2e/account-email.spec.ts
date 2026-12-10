@@ -56,6 +56,9 @@ test("entrar sem confirmar manda um link novo, e o reenviar também", async ({ p
   const email = await signUpUnconfirmed(page.request, baseURL!);
   await signInByForm(page, email, PASSWORD);
   await expect(heading(page, "Confira seu e-mail")).toBeVisible();
+  // a tela troca sem navegação: o foco vai ao título (o leitor de tela lê) e o <title> acompanha
+  await expect(heading(page, "Confira seu e-mail")).toBeFocused();
+  await expect(page).toHaveTitle(/Confira seu e-mail/);
   await expect(main(page)).toContainText("ainda não foi confirmada");
   await expect(main(page)).toContainText(email);
   // um do cadastro e um do login
@@ -63,6 +66,8 @@ test("entrar sem confirmar manda um link novo, e o reenviar também", async ({ p
 
   await page.getByRole("button", { name: "Reenviar e-mail" }).click();
   await expect(main(page).getByRole("status")).toHaveText(/Enviamos outro link/);
+  // o botão não fica `disabled` durante o envio, então o foco continua nele
+  await expect(page.getByRole("button", { name: "Reenviar e-mail" })).toBeFocused();
   await expect.poll(() => countEmailsTo(email)).toBe(3);
 
   // o link mais novo confirma e entra

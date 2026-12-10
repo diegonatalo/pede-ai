@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { SearchIcon } from "@/components/ui/icons";
 import { MenuPhoto } from "@/components/ui/menu-photo";
 import { BADGE, BUTTON, CARD, INPUT } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { cn } from "@/lib/cn";
 import { cartQuantity, type Cart, type CartAction } from "@/lib/cart";
 import { formatCents } from "@/lib/money";
@@ -15,8 +16,16 @@ type Props = { menu: Menu; cart: Cart; dispatch: (action: CartAction) => void };
 const normalize = (text: string) =>
   text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
+/**
+ * Cardápio do cliente, com busca. O botão de um item troca ("Adicionar" vira "−/quantidade/+"
+ * e volta ao zerar): o foco vai para o botão novo do mesmo item, e não cai no `<body>`.
+ */
 export const MenuList = ({ menu, cart, dispatch }: Props) => {
   const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const focusAfter = useFocusAfter();
+  const button = (kind: "add" | "more", itemId: string) =>
+    list.current?.querySelector<HTMLButtonElement>(`[data-${kind}="${CSS.escape(itemId)}"]`);
 
   const sections = useMemo(() => {
     const term = normalize(query.trim());
@@ -34,7 +43,11 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
   }, [menu, query]);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={list} className="flex flex-col gap-6">
+      {/* título da seção (para o leitor de tela e para o foco ao voltar ao cardápio) */}
+      <h2 tabIndex={-1} className="sr-only">
+        Cardápio
+      </h2>
       <label className="relative flex flex-col gap-1">
         <span className="sr-only">Buscar no cardápio</span>
         <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" />
@@ -61,10 +74,13 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
         </nav>
       )}
 
-      {sections.length === 0 && <p className="py-6 text-center text-muted">Nada encontrado para “{query}”.</p>}
+      {/* a região existe antes do resultado, para o leitor de tela anunciar a busca sem resultado */}
+      <p role="status" className={cn(sections.length === 0 && "py-6 text-center text-muted")}>
+        {sections.length === 0 ? `Nada encontrado para “${query}”.` : ""}
+      </p>
 
       {sections.map(({ category, items }) => (
-        <section key={category.id} id={`categoria-${category.id}`} className="scroll-mt-24" aria-labelledby={`titulo-${category.id}`}>
+        <section key={category.id} id={`categoria-${category.id}`} aria-labelledby={`titulo-${category.id}`}>
           <h2 id={`titulo-${category.id}`} className="mb-3 text-xl font-bold">
             {category.name}
           </h2>
@@ -80,14 +96,15 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
                     src={item.photoUrl}
                     alt={item.name}
                     sizes="104px"
-                    className={cn("size-26 rounded-2xl", !item.available && "opacity-50 grayscale")}
+                    className={cn("size-20 shrink-0 rounded-2xl sm:size-26", !item.available && "opacity-50 grayscale")}
                   />
                   <div className="flex min-w-0 flex-1 flex-col">
                     <h3 className="leading-snug font-semibold">{item.name}</h3>
                     {item.description && (
                       <p className="mt-0.5 line-clamp-2 text-sm text-muted">{item.description}</p>
                     )}
-                    <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                    {/* quebra a linha em telas estreitas (320 px), em vez de rolar para o lado */}
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
                       <p className="font-bold">{formatCents(item.priceCents)}</p>
                       {!item.available ? (
                         <span className={BADGE.neutral}>Esgotado</span>
@@ -95,7 +112,11 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
                         <button
                           type="button"
                           className={BUTTON.smallPrimary}
-                          onClick={() => dispatch({ type: "add", menuItemId: item.id })}
+                          data-add={item.id}
+                          onClick={() => {
+                            dispatch({ type: "add", menuItemId: item.id });
+                            focusAfter(() => button("more", item.id));
+                          }}
                           aria-label={`Adicionar ${item.name}`}
                         >
                           Adicionar
@@ -105,17 +126,23 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
                           <button
                             type="button"
                             className={BUTTON.iconSmall}
-                            onClick={() => dispatch({ type: "decrement", menuItemId: item.id })}
+                            onClick={() => {
+                              dispatch({ type: "decrement", menuItemId: item.id });
+                              // tirou o último: o "−" some e o foco volta ao "Adicionar"
+                              if (quantity === 1) focusAfter(() => button("add", item.id));
+                            }}
                             aria-label={`Tirar um ${item.name}`}
                           >
                             −
                           </button>
-                          <span className="min-w-6 text-center font-bold" aria-label={`${quantity} no carrinho`}>
+                          <span className="min-w-6 text-center font-bold">
                             {quantity}
+                            <span className="sr-only"> no carrinho</span>
                           </span>
                           <button
                             type="button"
                             className={BUTTON.iconAccent}
+                            data-more={item.id}
                             onClick={() => dispatch({ type: "add", menuItemId: item.id })}
                             aria-label={`Mais um ${item.name}`}
                           >

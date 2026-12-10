@@ -69,7 +69,14 @@ export type StoreError =
   | "table_calls_limit"
   | SharesError;
 
-export type Result<T> = { ok: true; value: T } | { ok: false; error: StoreError };
+/**
+ * Falha de uma operação. Nos bloqueios (PIN da equipe, código da mesa), `retryAt` diz quando
+ * dá para tentar de novo (ms) e `wrong` diz que este erro foi conferido e estava errado (o que
+ * acabou de bloquear conta como erro); no PIN errado, `lockAfterNext` avisa que o próximo erro bloqueia.
+ */
+export type Failure = { ok: false; error: StoreError; retryAt?: number; wrong?: boolean; lockAfterNext?: boolean };
+
+export type Result<T> = { ok: true; value: T } | Failure;
 
 export type EventType =
   | "session_opened"

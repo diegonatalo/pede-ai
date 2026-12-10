@@ -10,7 +10,7 @@ vi.mock("@/lib/store/postgres", async (original) => ({
   createPostgresAttemptCounter: () => countAttempt,
 }));
 
-import { createAuthRateLimit } from "@/lib/auth/rate-limit";
+import { createAuthRateLimit, withRetryAfterInBody } from "@/lib/auth/rate-limit";
 import { createAuth } from "@/lib/auth/server";
 
 const SECRET = "segredo-de-teste-com-tamanho-suficiente";
@@ -68,5 +68,23 @@ describe("login na Vercel com Postgres", () => {
     expect(response.status).toBe(429);
     expect(countAttempt).toHaveBeenCalledOnce();
     expect(countAttempt.mock.calls[0][0]).toMatchObject({ windowMs: 10_000, max: 3 });
+  });
+});
+
+describe("withRetryAfterInBody", () => {
+  it("copia o tempo de espera do cabeçalho do 429 para o corpo", async () => {
+    const limited = new Response(JSON.stringify({ message: "Too many requests. Please try again later." }), {
+      status: 429,
+      headers: { "Content-Type": "application/json", "X-Retry-After": "75" },
+    });
+    const response = await withRetryAfterInBody(limited);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("X-Retry-After")).toBe("75");
+    expect(await response.json()).toEqual({ message: "Too many requests. Please try again later.", retryAfter: 75 });
+  });
+
+  it("deixa as outras respostas como estão", async () => {
+    const ok = Response.json({ ok: true });
+    expect(await withRetryAfterInBody(ok)).toBe(ok);
   });
 });

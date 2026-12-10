@@ -15,6 +15,7 @@ export const SiteFooter = (props: FooterOptions) => {
           link.external ? (
             <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className={linkClass}>
               {link.label}
+              <span className="sr-only"> (abre em nova aba)</span>
             </a>
           ) : (
             <Link key={link.href} href={link.href} className={linkClass}>

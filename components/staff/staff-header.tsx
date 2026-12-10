@@ -5,6 +5,7 @@ import { ROLE_LABEL } from "@/components/staff/staff-login";
 import { UtensilsIcon } from "@/components/ui/icons";
 import { BUTTON, EYEBROW } from "@/components/ui/styles";
 import type { StaffRole } from "@/lib/api/identity";
+import { useFixedBar } from "@/hooks/use-fixed-bar";
 import { useApi } from "@/hooks/use-restaurant";
 
 type Props = {
@@ -22,13 +23,14 @@ type Props = {
 
 export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggleSound, push, onLoggedOut }: Props) => {
   const apiRequest = useApi();
+  const header = useFixedBar("top");
   const logout = async () => {
     await apiRequest("/api/staff/logout", { method: "POST", body: { role } });
     onLoggedOut();
   };
 
   return (
-    <header className="sticky top-0 z-10 border-b border-border bg-background/85 backdrop-blur-lg print:hidden">
+    <header ref={header} className="sticky top-0 z-10 border-b border-border bg-background/85 backdrop-blur-lg print:hidden">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-3">
           <span className="grid size-10 place-items-center rounded-2xl bg-accent text-on-accent shadow-soft" aria-hidden="true">
@@ -48,10 +50,10 @@ export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggl
             <button
               type="button"
               className={soundOn ? BUTTON.smallPrimary : BUTTON.small}
-              aria-pressed={soundOn}
               onClick={onToggleSound}
             >
-              {soundOn ? "Som ligado" : "Ligar som"}
+              {/* o nome diz o que o botão faz; o estado não vai também no aria-pressed */}
+              {soundOn ? "Desligar som" : "Ligar som"}
             </button>
           )}
           <button type="button" className={BUTTON.smallGhost} onClick={() => void logout()}>

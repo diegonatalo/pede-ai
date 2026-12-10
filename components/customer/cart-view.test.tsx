@@ -37,7 +37,7 @@ describe("CartView", () => {
     const soldOut = { ...menu, items: menu.items.map((item) => ({ ...item, available: item.id !== "chope" })) };
     render(<CartView {...props} menu={soldOut} cart={[{ menuItemId: "chope", quantity: 1, note: "" }]} />);
     expect(screen.getByText("Esgotou. Tire do pedido.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enviar pedido" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Enviar pedido" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("explica a confirmação do primeiro pedido", () => {

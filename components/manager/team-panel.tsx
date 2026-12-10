@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ROLE_LABEL } from "@/components/staff/staff-login";
+import { Digits } from "@/components/ui/digits";
 import { BUTTON, CARD, INPUT, LABEL, SELECT } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
 import { cn } from "@/lib/cn";
+import { keepFocusInList } from "@/lib/focus";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
 import type { StaffRole, TeamMember } from "@/types/domain";
 
@@ -13,7 +16,7 @@ type Props = {
   meId?: string;
 };
 
-type NewPin = { name: string; pin: string };
+type NewPin = { id: string; name: string; pin: string };
 
 const ROLES: StaffRole[] = ["waiter", "kitchen", "manager"];
 
@@ -39,6 +42,17 @@ export const TeamPanel = ({ meId }: Props) => {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const pinBox = useRef<HTMLElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const focusAfter = useFocusAfter();
+  /** O botão "Novo PIN" de uma pessoa da lista. */
+  const pinButton = (id: string) => list.current?.querySelector<HTMLElement>(`[data-new-pin="${CSS.escape(id)}"]`);
+  /** O PIN novo aparece em cima e só uma vez: o foco vai para ele. */
+  const showPin = (pin: NewPin) => {
+    setNewPin(pin);
+    focusAfter(() => pinBox.current);
+  };
 
   const load = useCallback(async () => {
     const response = await apiRequest<TeamMember[]>("/api/staff/team?role=manager");
@@ -60,6 +74,7 @@ export const TeamPanel = ({ meId }: Props) => {
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy === "novo" || !name.trim()) return;
     setBusy("novo");
     setMessage("");
     setNotice("");
@@ -72,12 +87,13 @@ export const TeamPanel = ({ meId }: Props) => {
       setMessage(response.message);
       return;
     }
-    setNewPin({ name: response.data.member.name, pin: response.data.pin });
+    showPin({ id: response.data.member.id, name: response.data.member.name, pin: response.data.pin });
     setName("");
     await load();
   };
 
   const resetPin = async (member: TeamMember) => {
+    if (busy) return;
     setBusy(member.id);
     setMessage("");
     setNotice("");
@@ -89,12 +105,15 @@ export const TeamPanel = ({ meId }: Props) => {
       setMessage(response.message);
       return;
     }
-    setNewPin({ name: member.name, pin: response.data.pin });
+    showPin({ id: member.id, name: member.name, pin: response.data.pin });
     // O PIN novo também destrava: a lista mostra a situação nova.
     await load();
   };
 
   const unlock = async (member: TeamMember) => {
+    if (busy) return;
+    // o "Destravar PIN" some: o foco fica no cartão da mesma pessoa
+    const restoreFocus = keepFocusInList(document.activeElement);
     setBusy(member.id);
     setMessage("");
     setNotice("");
@@ -106,9 +125,12 @@ export const TeamPanel = ({ meId }: Props) => {
     }
     setNotice(`${member.name} pode entrar de novo com o PIN de sempre.`);
     await load();
+    restoreFocus();
   };
 
   const setActive = async (member: TeamMember, active: boolean) => {
+    if (busy) return;
+    const restoreFocus = keepFocusInList(document.activeElement);
     setBusy(member.id);
     setMessage("");
     setNotice("");
@@ -119,22 +141,36 @@ export const TeamPanel = ({ meId }: Props) => {
     setBusy(null);
     if (!response.ok) setMessage(response.message);
     await load();
+    restoreFocus();
   };
 
   return (
     <div className="flex flex-col gap-6">
       {newPin && (
         <section
-          className="flex flex-col gap-2 rounded-2xl border-2 border-accent bg-card p-5"
+          ref={pinBox}
+          tabIndex={-1}
+          className="flex flex-col gap-2 rounded-2xl border-2 border-accent bg-card p-5 focus:outline-none"
           role="status"
           aria-label={`PIN de ${newPin.name}`}
         >
           <p className="font-semibold">PIN de {newPin.name}</p>
-          <p className="font-mono text-4xl font-bold tracking-[0.3em]">{newPin.pin}</p>
+          <p className="font-mono text-4xl font-bold tracking-[0.3em]">
+            <Digits value={newPin.pin} />
+          </p>
           <p className="text-sm text-muted">
             Anote e entregue à pessoa: o PIN não aparece de novo. Se perder, gere outro.
           </p>
-          <button type="button" className={`${BUTTON.secondary} self-start`} onClick={() => setNewPin(null)}>
+          <button
+            type="button"
+            className={`${BUTTON.secondary} self-start`}
+            onClick={() => {
+              // o aviso some: o foco volta à pessoa (ou ao campo do nome, para cadastrar outra)
+              const id = newPin.id;
+              setNewPin(null);
+              focusAfter(() => pinButton(id) ?? nameInput.current);
+            }}
+          >
             Já anotei
           </button>
         </section>
@@ -143,7 +179,7 @@ export const TeamPanel = ({ meId }: Props) => {
       <form onSubmit={create} className={`${CARD} flex flex-col gap-4 p-5 sm:flex-row sm:items-end`}>
         <label className="flex flex-1 flex-col gap-2">
           <span className={LABEL}>Nome</span>
-          <input className={INPUT} required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+          <input ref={nameInput} className={INPUT} required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="flex flex-col gap-2">
           <span className={LABEL}>Papel</span>
@@ -159,16 +195,13 @@ export const TeamPanel = ({ meId }: Props) => {
             ))}
           </select>
         </label>
-        <button type="submit" className={BUTTON.primary} disabled={busy === "novo" || !name.trim()}>
+        <button type="submit" className={BUTTON.primary} aria-disabled={busy === "novo" || !name.trim()}>
           Cadastrar
         </button>
       </form>
 
-      {notice && (
-        <p className="rounded-2xl bg-card p-3 text-sm font-medium" role="status">
-          {notice}
-        </p>
-      )}
+      {/* a região existe antes do aviso, para o leitor de tela anunciá-lo */}
+      <div role="status">{notice && <p className="rounded-2xl bg-card p-3 text-sm font-medium">{notice}</p>}</div>
 
       {message && (
         <p className="rounded-2xl bg-danger-soft p-3 text-sm font-medium text-danger" role="alert">
@@ -181,7 +214,7 @@ export const TeamPanel = ({ meId }: Props) => {
           Carregando a equipe…
         </p>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Equipe">
+        <ul ref={list} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Equipe">
           {team.map((member) => (
             <li key={member.id} className={cn(CARD, "flex flex-col gap-3 p-4", !member.active && "opacity-70")}>
               <div>
@@ -198,7 +231,7 @@ export const TeamPanel = ({ meId }: Props) => {
                 <button
                   type="button"
                   className={`${BUTTON.small} self-start`}
-                  disabled={busy === member.id}
+                  aria-disabled={busy === member.id}
                   onClick={() => void unlock(member)}
                   aria-label={`Destravar PIN de ${member.name}`}
                 >
@@ -213,7 +246,8 @@ export const TeamPanel = ({ meId }: Props) => {
                     <button
                       type="button"
                       className={BUTTON.small}
-                      disabled={busy === member.id}
+                      data-new-pin={member.id}
+                      aria-disabled={busy === member.id}
                       onClick={() => void resetPin(member)}
                       aria-label={`Novo PIN para ${member.name}`}
                     >
@@ -224,7 +258,7 @@ export const TeamPanel = ({ meId }: Props) => {
                     <button
                       type="button"
                       className={BUTTON.smallGhost}
-                      disabled={busy === member.id}
+                      aria-disabled={busy === member.id}
                       onClick={() => void setActive(member, !member.active)}
                       aria-label={`${member.active ? "Desativar" : "Reativar"} ${member.name}`}
                     >

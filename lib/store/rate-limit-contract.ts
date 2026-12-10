@@ -47,6 +47,19 @@ export const describeRateLimiterContract = (makeLimiter: (config: { failures: nu
       expect(await limiter.clear("staff-pin-person:a_a:")).toBe(1);
     });
 
+    it("diz quantas tentativas ainda cabem e quando a janela acaba, sem contar", async () => {
+      const limiter = makeLimiter({ failures: 2, windowMs: MINUTE });
+      expect(await limiter.peek("join:e", T0)).toBeNull();
+      await limiter.claim("join:e", T0);
+      expect(await limiter.peek("join:e", T0 + 1000)).toEqual({ remaining: 1, until: T0 + MINUTE });
+      await limiter.claim("join:e", T0 + 1000);
+      await limiter.claim("join:e", T0 + 2000);
+      expect(await limiter.peek("join:e", T0 + 2000)).toEqual({ remaining: -1, until: T0 + MINUTE });
+      // olhar não conta: a contagem continua a mesma
+      expect(await limiter.peek("join:e", T0 + 2000)).toEqual({ remaining: -1, until: T0 + MINUTE });
+      expect(await limiter.peek("join:e", T0 + MINUTE)).toBeNull();
+    });
+
     it("apaga contagens antigas", async () => {
       const limiter = makeLimiter({ failures: 3, windowMs: MINUTE });
       await limiter.claim("join:velha", T0);

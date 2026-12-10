@@ -5,18 +5,18 @@
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-const BASE_BUTTON = `inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 font-semibold transition duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${FOCUS}`;
+const BASE_BUTTON = `inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 font-semibold transition duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100 ${FOCUS}`;
 
-const SMALL = `inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+const SMALL = `inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS}`;
 
-const ROUND = `inline-flex shrink-0 items-center justify-center rounded-full text-lg font-bold transition active:scale-95 disabled:opacity-40 ${FOCUS}`;
+const ROUND = `inline-flex shrink-0 items-center justify-center rounded-full text-lg font-bold transition active:scale-95 disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100 ${FOCUS}`;
 
 export const BUTTON = {
   primary: `${BASE_BUTTON} bg-accent text-on-accent shadow-soft hover:bg-accent-strong`,
   secondary: `${BASE_BUTTON} border border-border bg-card text-foreground shadow-soft hover:border-accent/40 hover:bg-surface`,
   ghost: `${BASE_BUTTON} text-foreground hover:bg-surface`,
   /** Chamada principal de uma página (landing, cadastro). */
-  primaryLarge: `inline-flex min-h-13 items-center justify-center gap-2 rounded-full bg-accent px-7 text-base font-semibold text-on-accent shadow-lift transition duration-150 hover:bg-accent-strong active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${FOCUS}`,
+  primaryLarge: `inline-flex min-h-13 items-center justify-center gap-2 rounded-full bg-accent px-7 text-base font-semibold text-on-accent shadow-lift transition duration-150 hover:bg-accent-strong active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS}`,
   /** Ação destrutiva confirmada (ex.: "Confirmar exclusão"). */
   danger: `${BASE_BUTTON} bg-danger text-card hover:opacity-90`,
   /** Botão redondo só com ícone ou sinal (+/−). Precisa de `aria-label`. */
@@ -32,9 +32,13 @@ export const BUTTON = {
   smallDanger: `${SMALL} bg-danger text-card hover:opacity-90`,
 };
 
-export const INPUT = `min-h-12 w-full rounded-2xl border border-border bg-card px-4 text-base shadow-[inset_0_1px_2px_rgb(var(--shadow)/0.05)] transition placeholder:text-muted/70 hover:border-muted/40 focus-visible:border-accent focus-visible:outline-3 focus-visible:outline-offset-0 focus-visible:outline-accent/25`;
+/**
+ * Campo de texto. A borda usa `--control-border` (3:1 contra o fundo); no foco, a borda vira
+ * `accent` e ganha mais 1 px (o `ring`), além do halo claro, para o foco não depender só dele.
+ */
+export const INPUT = `min-h-12 w-full rounded-2xl border border-control-border bg-card px-4 text-base shadow-[inset_0_1px_2px_rgb(var(--shadow)/0.05)] transition placeholder:text-muted/70 hover:border-foreground/60 focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-3 focus-visible:outline-offset-0 focus-visible:outline-accent/25`;
 
-export const SELECT = `min-h-11 rounded-2xl border border-border bg-card px-3 font-medium transition hover:border-muted/40 ${FOCUS}`;
+export const SELECT = `min-h-11 rounded-2xl border border-control-border bg-card px-3 font-medium transition hover:border-foreground/60 ${FOCUS}`;
 
 export const LABEL = "text-sm font-semibold";
 

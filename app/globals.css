@@ -11,6 +11,9 @@
   --card: #ffffff;
   --surface: #f1ebe3;
   --border: #e6ddd2;
+  /* Borda de campo, select e outros controles: 3:1 contra o cartão, o fundo e a superfície (WCAG 1.4.11).
+     O --border, mais claro, fica para divisórias e cartões. */
+  --control-border: #938577;
   --muted: #6a5f55;
   --accent: #c43d16;
   --accent-strong: #a3310f;
@@ -34,6 +37,7 @@
     --card: #1a1512;
     --surface: #231d19;
     --border: #342c26;
+    --control-border: #73665b;
     --muted: #ab9f94;
     --accent: #ff7a4a;
     --accent-strong: #ff9670;
@@ -57,6 +61,7 @@
   --color-card: var(--card);
   --color-surface: var(--surface);
   --color-border: var(--border);
+  --color-control-border: var(--control-border);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
@@ -90,6 +95,12 @@
   h3 {
     font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
     letter-spacing: -0.015em;
+  }
+
+  /* Título que recebe o foco por código (tabIndex={-1}) ao trocar de tela ou seção: o leitor de
+     tela lê o título, e o contorno não aparece em volta do texto. */
+  [tabindex="-1"]:focus:not(:focus-visible) {
+    outline: none;
   }
 
   ::selection {

@@ -41,6 +41,12 @@ export type RateLimiter = {
   claim(key: string, nowMs: number): Promise<boolean>;
   /** Devolve uma tentativa reservada que não era erro (código ou PIN certo). */
   refund(key: string, nowMs: number): Promise<void>;
+  /**
+   * Como está a janela da chave, sem contar nada: quantas tentativas ainda cabem (negativo
+   * quando passou do limite) e quando a janela acaba. `null` sem janela em andamento.
+   * Serve para a mensagem do bloqueio dizer quanto falta.
+   */
+  peek(key: string, nowMs: number): Promise<WindowStatus | null>;
   /** Apaga contagens de janelas que começaram antes de `beforeMs`. Devolve quantas. */
   prune(beforeMs: number): Promise<number>;
   /** Apaga as contagens cujas chaves começam com `prefix` (o gerente destravando alguém). Devolve quantas. */
@@ -49,8 +55,26 @@ export type RateLimiter = {
 
 export type RateLimitConfig = { failures: number; windowMs: number };
 
+/** Janela de uma chave: tentativas que ainda cabem (negativo: passou do limite) e o fim dela. */
+export type WindowStatus = { remaining: number; until: number };
+
+/** A janela, a partir da contagem guardada (`null` se não há janela em andamento). */
+export const windowStatus = (
+  entry: { count: number; windowStart: number } | null | undefined,
+  nowMs: number,
+  { failures, windowMs }: RateLimitConfig,
+): WindowStatus | null =>
+  entry && windowActive(entry.windowStart, nowMs, windowMs)
+    ? { remaining: failures - entry.count, until: entry.windowStart + windowMs }
+    : null;
+
 /** Limite de erros de quem está tentando (o endereço de internet), já com a chave dele. */
-export type FailureGuard = { claim: () => Promise<boolean>; refund: () => Promise<void> };
+export type FailureGuard = {
+  claim: () => Promise<boolean>;
+  refund: () => Promise<void>;
+  /** A janela desta chave (ver `RateLimiter.peek`). */
+  peek?: () => Promise<WindowStatus | null>;
+};
 
 /**
  * Onde o endereço está no limite: `ok` (dentro), `over` (passou do limite: confere, mas o erro
@@ -59,7 +83,18 @@ export type FailureGuard = { claim: () => Promise<boolean>; refund: () => Promis
 export type AddressLevel = "ok" | "over" | "blocked";
 
 /** Limite de erros de um endereço em dois níveis (`JOIN_LIMIT` e `JOIN_HARD_LIMIT`). */
-export type AddressGuard = { claim: () => Promise<AddressLevel>; refund: () => Promise<void> };
+export type AddressGuard = {
+  claim: () => Promise<AddressLevel>;
+  refund: () => Promise<void>;
+  /** Até quando o endereço fica acima do limite (ou do teto), em ms; `null` se não está. */
+  overUntil?: () => Promise<number | null>;
+};
+
+/** Até quando a chave fica acima do limite (`remaining` negativo), ou `null`. */
+const overUntilOf = async (guard: FailureGuard) => {
+  const status = await guard.peek?.();
+  return status && status.remaining < 0 ? status.until : null;
+};
 
 /** Junta o limite (`soft`) e o teto (`hard`) do mesmo endereço. Os dois contam só os erros. */
 export const addressGuardFor = (soft: FailureGuard, hard: FailureGuard): AddressGuard => ({
@@ -71,12 +106,15 @@ export const addressGuardFor = (soft: FailureGuard, hard: FailureGuard): Address
   refund: async () => {
     await Promise.all([soft.refund(), hard.refund()]);
   },
+  // o teto acaba depois do limite (mesma janela, começada antes ou junto): ele manda
+  overUntil: async () => (await overUntilOf(hard)) ?? (await overUntilOf(soft)),
 });
 
 /** O limitador preso a uma chave, no relógio da requisição. */
 export const guardFor = (limiter: RateLimiter, key: string, now: () => number = Date.now): FailureGuard => ({
   claim: () => limiter.claim(key, now()),
   refund: () => limiter.refund(key, now()),
+  peek: () => limiter.peek(key, now()),
 });
 
 /**

@@ -52,16 +52,16 @@ const Ticket = ({ ticket, column, showStation, busy, run }: { ticket: KitchenTic
         </p>
       )}
       {column === "sent" && (
-        <button type="button" className={BUTTON.primary} disabled={disabled} onClick={status("preparing")} aria-label={`Começar ${item.nameSnapshot} da ${table.label}`}>
+        <button type="button" className={BUTTON.primary} aria-disabled={disabled} onClick={status("preparing")} aria-label={`Começar ${item.nameSnapshot} da ${table.label}`}>
           Começar
         </button>
       )}
       {column === "preparing" && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={cn(BUTTON.primary, "flex-1")} disabled={disabled} onClick={status("ready")} aria-label={`${item.nameSnapshot} da ${table.label} está pronto`}>
+          <button type="button" className={cn(BUTTON.primary, "flex-1")} aria-disabled={disabled} onClick={status("ready")} aria-label={`${item.nameSnapshot} da ${table.label} está pronto`}>
             Pronto
           </button>
-          <button type="button" className={cn(BUTTON.ghost, "text-sm")} disabled={disabled} onClick={status("sent")} aria-label={`Voltar para a fila: ${item.nameSnapshot} da ${table.label}`}>
+          <button type="button" className={cn(BUTTON.ghost, "text-sm")} aria-disabled={disabled} onClick={status("sent")} aria-label={`Voltar para a fila: ${item.nameSnapshot} da ${table.label}`}>
             Voltar para a fila
           </button>
         </div>
@@ -69,7 +69,7 @@ const Ticket = ({ ticket, column, showStation, busy, run }: { ticket: KitchenTic
       {column === "ready" && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted">Esperando o garçom</p>
-          <button type="button" className={cn(BUTTON.ghost, "text-sm")} disabled={disabled} onClick={status("preparing")} aria-label={`Não estava pronto: ${item.nameSnapshot} da ${table.label}`}>
+          <button type="button" className={cn(BUTTON.ghost, "text-sm")} aria-disabled={disabled} onClick={status("preparing")} aria-label={`Não estava pronto: ${item.nameSnapshot} da ${table.label}`}>
             Não estava pronto
           </button>
         </div>

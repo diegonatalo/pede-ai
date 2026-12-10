@@ -68,6 +68,20 @@ describe("SignInForm", () => {
     expect(onSignedIn).not.toHaveBeenCalled();
     expect(await screen.findByRole("heading", { name: "Confira seu e-mail" })).toBeInTheDocument();
     expect(screen.getByText("dono@exemplo.com")).toBeInTheDocument();
+    // a tela troca sem navegação: o foco vai ao título e o <title> acompanha
+    expect(screen.getByRole("heading", { name: "Confira seu e-mail" })).toHaveFocus();
+    expect(document.title).toBe("Confira seu e-mail");
+  });
+
+  it("mostra a senha digitada com o botão do campo", async () => {
+    render(<SignInForm onSignedIn={vi.fn()} />);
+    const field = screen.getByLabelText("Senha");
+    expect(field).toHaveAttribute("type", "password");
+    const toggle = screen.getByRole("button", { name: "Mostrar senha" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(toggle);
+    expect(field).toHaveAttribute("type", "text");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
   });
 
   it("reenvia o link de confirmação", async () => {
@@ -78,6 +92,8 @@ describe("SignInForm", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Reenviar e-mail" }));
     expect(auth.sendVerificationEmail).toHaveBeenCalledWith({ email: "dono@exemplo.com", callbackURL: "/confirmar-email" });
     expect(await screen.findByRole("status")).toHaveTextContent(/Enviamos outro link/);
+    // o botão não fica `disabled` durante o envio: o foco continua nele
+    expect(screen.getByRole("button", { name: "Reenviar e-mail" })).toHaveFocus();
   });
 
   it("ao entrar sem confirmar, mostra o aviso de conta não confirmada", async () => {

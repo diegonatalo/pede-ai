@@ -21,8 +21,11 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
 
+  const blocked = sending || !name.trim();
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (blocked) return;
     setSending(true);
     setMessage("");
     const response = await apiRequest<Tab>("/api/customer/tabs", {
@@ -37,7 +40,7 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
   return (
     <form onSubmit={submit} className={`${CARD} flex flex-col gap-4 p-6`}>
       <div>
-        <h1 className="text-2xl font-bold">{mode === "self" ? "Abra a sua comanda" : "Comanda para outra pessoa"}</h1>
+        <h1 tabIndex={-1} className="text-2xl font-bold">{mode === "self" ? "Abra a sua comanda" : "Comanda para outra pessoa"}</h1>
         <p className="mt-2 text-muted">
           {mode === "self"
             ? "Cada pessoa (ou casal) da mesa tem a própria comanda, e a conta sai separada."
@@ -63,7 +66,7 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
             type="button"
             className={BUTTON.icon}
             aria-label="Uma pessoa a menos"
-            disabled={people <= 1}
+            aria-disabled={people <= 1}
             onClick={() => setPeople((value) => Math.max(1, value - 1))}
           >
             −
@@ -75,7 +78,7 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
             type="button"
             className={BUTTON.icon}
             aria-label="Uma pessoa a mais"
-            disabled={people >= LIMITS.peopleCount}
+            aria-disabled={people >= LIMITS.peopleCount}
             onClick={() => setPeople((value) => Math.min(LIMITS.peopleCount, value + 1))}
           >
             +
@@ -89,7 +92,7 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" className={BUTTON.primary} disabled={sending || !name.trim()}>
+        <button type="submit" className={BUTTON.primary} aria-disabled={blocked}>
           {sending ? "Abrindo…" : "Abrir comanda"}
         </button>
         {onCancel && (

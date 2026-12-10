@@ -56,11 +56,17 @@ Regras que valem sempre, e regras marcadas com "Se..." que valem só quando o pr
 ## Interface
 - **Responsivo:** mobile-first com os breakpoints do Tailwind, sem rolagem horizontal em telas pequenas.
 - **Teclado:** tudo navegável e operável só com o teclado. Elementos nativos (`button`, `a`, `input`) em vez de `div` clicável; foco sempre visível; botão só com ícone leva `aria-label`.
+- **Foco depois de uma ação:** o foco nunca cai no `<body>`. Quando o elemento focado some ou muda (abrir/fechar formulário ou painel, excluir item, salvar, trocar de etapa), o foco vai para um destino definido: o gatilho, o item vizinho, o campo novo ou o título da tela nova (`<h1 tabIndex={-1}>`). Botão que pode estar com o foco quando a ação termina não ganha `disabled` (fim de lista, envio em andamento): use `aria-disabled` e ignore o clique. Formulário com erro leva o foco ao primeiro campo inválido, com `aria-invalid` e a mensagem ligada por `aria-describedby`.
+- **Anúncios:** mensagem que aparece sem troca de tela ("Salvo", resultado, erro de rede, item adicionado, busca sem resultado) vai numa região `role="status"` (ou `role="alert"` para erro) que já existe no DOM antes da mensagem. Cada rota tem um `<title>` próprio.
+- **Contraste do que não é texto:** borda de campo, interruptor desligado, anel de foco, ícone de estado e partes de gráfico com 3:1 contra o fundo, nos dois temas (o axe não mede). Estado nunca só pela cor (selecionado, hoje, respondida): junte texto, ícone ou `aria-pressed`/`aria-current`.
+- **Barras fixas:** com cabeçalho ou barra inferior fixos, `scroll-padding-top`/`scroll-padding-bottom` no `html` com a altura real das barras em cada breakpoint, para o foco nunca ficar escondido atrás delas.
+- **Reflow:** nada rola para o lado em 320 px nem com zoom de 200% (`min-w-0` em filhos de grid/flex, `wrap-break-word` em texto longo, tabela larga dentro de um contêiner com `overflow-x-auto`). Com E2E, o `e2e/a11y.spec.ts` confere as telas em 320 px com `expectNoHorizontalScroll` do `e2e/axe.ts`.
+- **Movimento:** animação respeita `prefers-reduced-motion`; animação em loop ou com mais de 5 s tem como pausar ou pular, e nunca deixa o conteúdo `inert` esperando por ela. Gráfico, mapa e canvas têm alternativa em texto (tabela, lista ou descrição com os dados). Reordenar arrastando também tem botões Subir/Descer.
 - **404:** `app/not-found.tsx` customizada, no visual do app, com link para a página inicial.
 - **Erros:** `app/error.tsx` (`"use client"`) renderiza `components/error-screen.tsx`, no visual do app, com botão "Tentar de novo" (chama `retry`) e link para a página inicial, e registra o erro com `console.error`. A tela de erro é simples: nada de dados do `localStorage` nem componentes pesados, que podem ser a causa do erro. `app/global-error.tsx` é igual ao do modelo.
 - Se tiver tema claro e escuro: classe `dark` no `<html>` e `@custom-variant dark (&:where(.dark, .dark *));` no CSS global. Escolha salva em `<projeto>:theme:v1`, aplicada antes da primeira pintura (sem flash); sem escolha, segue o sistema.
 - Se tiver 2 a 5 seções principais de navegação: Bottom Tab Bar abaixo do breakpoint `md`.
-- Se tiver modais: prendem o foco e fecham com Esc.
+- Se tiver modais: prendem o foco, fecham com Esc e devolvem o foco ao botão que os abriu.
 - Se tiver várias páginas de conteúdo: link "Pular para o conteúdo" no início, com o `SkipLink` de `components/skip-link.tsx` (igual ao modelo) no layout raiz, antes de `{children}`, e `<main id="conteudo">` em cada tela. Link para âncora da própria página (`#secao`) com `InPageLink`, do mesmo arquivo.
 
 ## SEO

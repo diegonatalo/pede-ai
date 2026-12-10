@@ -26,11 +26,18 @@ test("o gerente monta o cardápio e o cliente vê na hora", async ({ page }) => 
   await expect(petiscos.getByText(/R\$\s28,00 · Cozinha/)).toBeVisible();
   await expect(petiscos.getByText("Porção com alecrim")).toBeVisible();
 
-  // Sobe a categoria nova para o topo.
-  for (let step = 0; step < 5; step++) {
-    await page.getByRole("button", { name: "Subir a categoria Petiscos" }).click();
-  }
-  await expect(page.getByRole("button", { name: "Subir a categoria Petiscos" })).toBeDisabled();
+  // Sobe a categoria nova para o topo. Enquanto uma mudança é salva, o botão fica com
+  // `aria-disabled` e ignora o clique (sem `disabled`, para o foco não sumir): clica de novo
+  // até ela chegar ao topo.
+  const up = page.getByRole("button", { name: "Subir a categoria Petiscos" });
+  const firstUp = page.locator('[data-move-category^="up:"]').first();
+  await expect(async () => {
+    if ((await firstUp.getAttribute("aria-label")) !== "Subir a categoria Petiscos") await up.click();
+    await expect(firstUp).toHaveAttribute("aria-label", "Subir a categoria Petiscos", { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(up).toHaveAttribute("aria-disabled", "true");
+  // no topo, o foco passa para a outra seta da mesma categoria (e não para o <body>)
+  await expect(page.getByRole("button", { name: "Descer a categoria Petiscos" })).toBeFocused();
 
   await petiscos.getByRole("button", { name: "Editar Batata frita" }).click();
   await petiscos.getByRole("textbox", { name: "Preço (R$)" }).fill("31,50");

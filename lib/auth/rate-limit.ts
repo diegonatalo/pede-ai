@@ -22,3 +22,26 @@ export const createAuthRateLimit = (countAttempt: CountAttempt, secret: string, 
     return { allowed: false, retryAfter: Math.max(1, Math.ceil((windowStart + windowMs - nowMs) / 1000)) };
   },
 });
+
+/**
+ * O 429 do Better Auth diz o tempo de espera só no cabeçalho `X-Retry-After`, que o cliente dele
+ * não repassa. Esta função copia o tempo para o corpo (`retryAfter`, em segundos), e a tela
+ * mostra quanto esperar (`authErrorMessage`). As outras respostas passam como estão.
+ */
+export const withRetryAfterInBody = async (response: Response): Promise<Response> => {
+  if (response.status !== 429) return response;
+  const retryAfter = Number(response.headers.get("X-Retry-After"));
+  if (!Number.isFinite(retryAfter) || retryAfter <= 0) return response;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => ({}))) as Record<string, unknown>;
+  const headers = new Headers(response.headers);
+  headers.set("Content-Type", "application/json");
+  headers.delete("Content-Length");
+  return new Response(JSON.stringify({ ...body, retryAfter }), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};

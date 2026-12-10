@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useReducer, useState } from "react";
+import { useId, useReducer, useRef, useState } from "react";
 import { BillView } from "@/components/customer/bill-view";
 import { CallWaiter } from "@/components/customer/call-waiter";
 import { CartView } from "@/components/customer/cart-view";
@@ -10,8 +10,10 @@ import { OrdersList } from "@/components/customer/orders-list";
 import { BUTTON, EYEBROW, SELECT } from "@/components/ui/styles";
 import { VenueMap } from "@/components/venue-map";
 import type { CustomerData } from "@/hooks/use-customer-view";
+import { useFixedBar } from "@/hooks/use-fixed-bar";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
-import { cartCount, cartReducer, cartToLines, cartTotal } from "@/lib/cart";
+import { cartCount, cartQuantity, cartReducer, cartToLines, cartTotal, type CartAction } from "@/lib/cart";
 import { cn } from "@/lib/cn";
 import { formatCents } from "@/lib/money";
 import { canOrder } from "@/lib/transitions";
@@ -34,6 +36,31 @@ export const CustomerHome = ({ data, refresh }: Props) => {
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
+  // o que mudou no carrinho, só para o leitor de tela ("Chope: 2 no pedido. Total R$ 26,00.")
+  const [cartStatus, setCartStatus] = useState("");
+  const main = useRef<HTMLElement>(null);
+  const focusAfter = useFocusAfter();
+  // cabeçalho grudado e botão "Ver pedido" fixo: o foco do teclado não fica escondido atrás deles
+  const header = useFixedBar("top");
+  const cartBar = useFixedBar("bottom");
+
+  /** O título da seção aberta (`<h2>` ou o `<h1>` do formulário), que recebe o foco ao trocar de seção. */
+  const sectionHeading = () => {
+    const heading = main.current?.querySelector<HTMLElement>("h1, h2");
+    if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+    return heading;
+  };
+
+  const changeCart = (action: CartAction) => {
+    dispatch(action);
+    if (action.type !== "add" && action.type !== "decrement") return;
+    const next = cartReducer(cart, action);
+    const item = menu.items.find((entry) => entry.id === action.menuItemId);
+    if (!item || next === cart) return;
+    setCartStatus(
+      `${item.name}: ${cartQuantity(next, item.id)} no pedido. Total ${formatCents(cartTotal(next, menu.items))}.`,
+    );
+  };
 
   // A comanda escolhida pode ter sido fechada (conta pedida, paga): cai na primeira que aceita pedido.
   const activeTab =
@@ -56,7 +83,7 @@ export const CustomerHome = ({ data, refresh }: Props) => {
     }
     dispatch({ type: "clear" });
     // A confirmação pendente já aparece na lista de pedidos; aqui basta dizer que foi.
-    go("orders");
+    go("orders", true);
     setNotice("Pedido enviado!");
     await refresh();
   };
@@ -70,19 +97,28 @@ export const CustomerHome = ({ data, refresh }: Props) => {
     setBusyItemId(null);
     setNotice(response.ok ? "Item cancelado." : response.message);
     await refresh();
+    // o "Cancelar" do item some: o foco vai para o título dos pedidos
+    focusAfter(sectionHeading);
   };
 
-  const go = (next: Section) => {
+  /**
+   * Troca de seção. Com `moveFocus`, o foco vai para o título da seção nova: é o caso de quando
+   * o botão que abriu some junto com a seção antiga ("Ver pedido", "Enviar pedido", "Voltar").
+   * Pela barra de abas o foco fica na própria aba, que continua na tela.
+   */
+  const go = (next: Section, moveFocus = false) => {
     setNotice("");
     setMessage("");
+    setCartStatus("");
     setSection(next);
     // Cada seção começa do topo, senão o carrinho abre no meio da rolagem do cardápio.
     window.scrollTo({ top: 0 });
+    if (moveFocus) focusAfter(sectionHeading);
   };
 
   return (
     <div className="flex flex-1 flex-col pb-40 md:pb-24">
-      <header className="sticky top-0 z-10 border-b border-border bg-background/85 backdrop-blur-lg">
+      <header ref={header} className="sticky top-0 z-10 border-b border-border bg-background/85 backdrop-blur-lg">
         <div className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div>
             <p className={EYEBROW}>{view.restaurant.name}</p>
@@ -93,7 +129,7 @@ export const CustomerHome = ({ data, refresh }: Props) => {
                   type="button"
                   className="min-h-11 text-sm font-semibold text-accent underline-offset-2 hover:underline"
                   aria-current={section === "map" ? "page" : undefined}
-                  onClick={() => go("map")}
+                  onClick={() => go("map", true)}
                 >
                   Onde fica?
                 </button>
@@ -101,56 +137,72 @@ export const CustomerHome = ({ data, refresh }: Props) => {
             </div>
           </div>
           {myTabs.length > 0 && (
-            <label className="flex items-center gap-2 text-sm">
-              <span className="text-muted">Comanda</span>
-              <select
-                className={SELECT}
-                value={activeTab?.id}
-                onChange={(event) => {
-                  if (event.target.value === "__new") go("new-tab");
-                  else setChosenTabId(event.target.value);
-                }}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* o select só escolhe a comanda: abrir outra é um botão, para as setas não trocarem de tela */}
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-muted">Comanda</span>
+                <select
+                  className={SELECT}
+                  value={activeTab?.id}
+                  onChange={(event) => setChosenTabId(event.target.value)}
+                >
+                  {myTabs.map((tab) => (
+                    <option key={tab.id} value={tab.id} disabled={!canOrder(tab)}>
+                      {tab.customerName}
+                      {canOrder(tab) ? "" : " (fechada)"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className={BUTTON.smallGhost}
+                aria-current={section === "new-tab" ? "page" : undefined}
+                onClick={() => go("new-tab", true)}
               >
-                {myTabs.map((tab) => (
-                  <option key={tab.id} value={tab.id} disabled={!canOrder(tab)}>
-                    {tab.customerName}
-                    {canOrder(tab) ? "" : " (fechada)"}
-                  </option>
-                ))}
-                <option value="__new">+ Para outra pessoa</option>
-              </select>
-            </label>
+                + Nova comanda
+              </button>
+            </div>
           )}
         </div>
       </header>
 
-      <main id="conteudo" className="mx-auto w-full max-w-xl flex-1 px-4 py-5">
-        {notice && (
-          <p className="mb-4 rounded-2xl bg-success-soft p-3 text-sm font-medium text-success" role="status">
-            {notice}
-          </p>
-        )}
-        {section === "menu" && <MenuList menu={menu} cart={cart} dispatch={dispatch} />}
+      <main ref={main} id="conteudo" className="mx-auto w-full max-w-xl flex-1 px-4 py-5">
+        {/* as regiões existem antes das mensagens, para o leitor de tela anunciá-las */}
+        <div role="status">
+          {notice && (
+            <p className="mb-4 rounded-2xl bg-success-soft p-3 text-sm font-medium text-success">{notice}</p>
+          )}
+        </div>
+        <p role="status" className="sr-only">
+          {cartStatus}
+        </p>
+        {section === "menu" && <MenuList menu={menu} cart={cart} dispatch={changeCart} />}
         {section === "cart" && (
           <CartView
             menu={menu}
             cart={cart}
-            dispatch={dispatch}
+            dispatch={changeCart}
             tabName={activeTab?.customerName ?? ""}
             needsApproval={activeTab ? !activeTab.approved : false}
             sending={sending}
             message={activeTab && canOrder(activeTab) ? message : "Esta comanda não aceita novos pedidos."}
             onSend={() => void send()}
-            onBack={() => go("menu")}
+            onBack={() => go("menu", true)}
           />
         )}
         {section === "orders" && (
-          <OrdersList view={view} busyItemId={busyItemId} onCancel={(id) => void cancel(id)} onBrowse={() => go("menu")} />
+          <OrdersList
+            view={view}
+            busyItemId={busyItemId}
+            onCancel={(id) => void cancel(id)}
+            onBrowse={() => go("menu", true)}
+          />
         )}
         {section === "bill" && <BillView view={view} refresh={refresh} />}
         {section === "map" && (
           <section className="flex flex-col gap-4" aria-labelledby={mapTitleId}>
-            <h2 id={mapTitleId} className="text-xl font-bold">
+            <h2 id={mapTitleId} tabIndex={-1} className="text-xl font-bold">
               Mapa do salão
             </h2>
             <VenueMap spots={view.mapSpots} tables={[view.table]} highlightTableId={view.table.id} />
@@ -160,11 +212,11 @@ export const CustomerHome = ({ data, refresh }: Props) => {
         {section === "new-tab" && (
           <CreateTabForm
             mode="other"
-            onCancel={() => go("menu")}
+            onCancel={() => go("menu", true)}
             onCreated={async (tab) => {
               await refresh();
               setChosenTabId(tab.id);
-              go("menu");
+              go("menu", true);
               setNotice(`Comanda de ${tab.customerName} aberta. Os próximos pedidos vão para ela.`);
             }}
           />
@@ -172,11 +224,11 @@ export const CustomerHome = ({ data, refresh }: Props) => {
       </main>
 
       {count > 0 && section === "menu" && (
-        <div className="fixed inset-x-0 bottom-16 z-20 px-4 md:bottom-20">
+        <div ref={cartBar} className="fixed inset-x-0 bottom-16 z-20 px-4 md:bottom-20">
           <button
             type="button"
             className={cn(BUTTON.primary, "mx-auto flex w-full max-w-xl justify-between")}
-            onClick={() => go("cart")}
+            onClick={() => go("cart", true)}
           >
             <span>Ver pedido ({count})</span>
             <span>{formatCents(cartTotal(cart, menu.items))}</span>

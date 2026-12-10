@@ -28,13 +28,13 @@ export const PushToggle = ({ role }: { role: StaffRole }) => {
       <button
         type="button"
         className={on ? BUTTON.smallPrimary : BUTTON.small}
-        aria-pressed={on}
-        disabled={state === "busy"}
-        onClick={() => void (on ? disable() : enable())}
+        aria-disabled={state === "busy"}
+        onClick={() => state !== "busy" && void (on ? disable() : enable())}
         title={on ? "Desligar os avisos neste aparelho" : "Receber avisos neste aparelho, mesmo com a tela apagada"}
       >
         <BellIcon className="size-4" />
-        {on ? "Avisos ligados" : "Ligar avisos"}
+        {/* o nome diz o que o botão faz (sem aria-pressed, que repetiria o estado) */}
+        {on ? "Desligar avisos" : "Ligar avisos"}
       </button>
       {message && (
         <span className="text-xs text-danger" role="alert">

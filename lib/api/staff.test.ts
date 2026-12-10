@@ -25,7 +25,8 @@ import {
   unlockTeamMember,
   staffLoginOptions,
   staffLogout,
-  STAFF_LOCKED_MESSAGE,
+  STAFF_LAST_TRY_MESSAGE,
+  staffLockedMessage,
   updateSettings,
 } from "@/lib/api/staff";
 import { SAMPLE_PINS } from "@/lib/seed-data";
@@ -72,7 +73,7 @@ describe("login da equipe", () => {
     // Passou do limite: o erro responde `locked`, mas o PIN certo (outra pessoa na mesma rede) entra.
     const over = await login("9997", ID.manager);
     expect(over.status).toBe(429);
-    expect(over.body).toEqual({ error: "locked", message: STAFF_LOCKED_MESSAGE });
+    expect(over.body).toEqual({ error: "locked", message: staffLockedMessage("1 minuto"), retryAfter: 60 });
     expect(errorOf(await login(SAMPLE_PINS.manager, ID.manager))).toBe("ok");
     expect(errorOf(await login("9996", ID.manager))).toBe("locked");
     // No teto, nem o PIN certo é conferido.
@@ -96,7 +97,11 @@ describe("login da equipe", () => {
       const { guard, person } = from(ip);
       return staffLogin(store, null, { role: "waiter", staffId, pin }, NOW, "demo", guard, person);
     };
-    for (let attempt = 1; attempt <= 5; attempt += 1) expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("wrong_pin");
+    for (let attempt = 1; attempt <= 4; attempt += 1) expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("wrong_pin");
+    // O 5º erro já responde com o bloqueio: deste endereço, até o fim da janela do dia.
+    const fifth = await login("x", ID.waiter, "9999");
+    expect(errorOf(fifth)).toBe("locked");
+    expect((fifth.body as { retryAfter: number }).retryAfter).toBeGreaterThanOrEqual(23 * 3600);
     // A pessoa ficou travada (no store); o gerente destrava só a pessoa, sem apagar as contagens do endereço.
     expect((await store.unlockStaff(ID.waiter, boss)).ok).toBe(true);
     // Do mesmo endereço, nem o PIN certo é conferido: o bloqueio por pessoa não cresce mais por ele.
@@ -111,6 +116,22 @@ describe("login da equipe", () => {
     expect(errorOf(await unlockTeamMember(store, "waiter", ID.waiter, perPerson))).toBe("forbidden");
     expect(errorOf(await unlockTeamMember(store, boss, ID.waiter, perPerson))).toBe("ok");
     expect(errorOf(await login("x", ID.waiter, SAMPLE_PINS.waiter))).toBe("ok");
+  });
+
+  it("avisa antes do último erro e, no 5º, diz quanto esperar", async () => {
+    const store = createMemoryStore({ now: () => new Date(NOW) });
+    const login = (pin: string, now = NOW) => staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin }, now, "demo");
+    for (let attempt = 1; attempt <= 3; attempt += 1) expect((await login("9999")).body).toEqual(expect.objectContaining({ error: "wrong_pin", message: "PIN errado." }));
+    expect((await login("9999")).body).toEqual({ error: "wrong_pin", message: STAFF_LAST_TRY_MESSAGE });
+    const fifth = await login("9999");
+    expect(fifth.status).toBe(429);
+    expect(fifth.body).toEqual({ error: "locked", message: staffLockedMessage("1 minuto"), retryAfter: 60 });
+    // O PIN certo logo depois ouve o mesmo bloqueio, com o tempo que falta.
+    expect((await login(SAMPLE_PINS.waiter, NOW + 20_000)).body).toEqual({
+      error: "locked",
+      message: staffLockedMessage("40 segundos"),
+      retryAfter: 40,
+    });
   });
 
   it("PIN certo não gasta a contagem do endereço contra a pessoa", async () => {

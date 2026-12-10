@@ -1,8 +1,9 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { MenuPhoto } from "@/components/ui/menu-photo";
 import { BUTTON, CARD, INPUT, PANEL } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { cartTotal, unavailableInCart, type Cart, type CartAction } from "@/lib/cart";
 import { formatCents } from "@/lib/money";
 import { LIMITS } from "@/lib/store/input";
@@ -22,13 +23,18 @@ type Props = {
 
 export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending, message, onSend, onBack }: Props) => {
   const titleId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const focusAfter = useFocusAfter();
   const byId = new Map(menu.items.map((item) => [item.id, item]));
   const soldOut = new Set(unavailableInCart(cart, menu.items));
+  const blocked = sending || soldOut.size > 0;
 
   if (cart.length === 0) {
     return (
       <section className={`${CARD} p-6 text-center`}>
-        <h2 className="text-xl font-bold">O carrinho está vazio</h2>
+        <h2 ref={title} tabIndex={-1} className="text-xl font-bold">
+          O carrinho está vazio
+        </h2>
         <p className="mt-2 text-muted">Escolha alguma coisa no cardápio.</p>
         <button type="button" className={`${BUTTON.primary} mt-6`} onClick={onBack}>
           Ver o cardápio
@@ -40,7 +46,7 @@ export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending
   return (
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>
       <div>
-        <h2 id={titleId} className="text-xl font-bold">
+        <h2 ref={title} id={titleId} tabIndex={-1} className="text-xl font-bold">
           Seu pedido
         </h2>
         <p className="text-sm text-muted">Vai para a comanda de {tabName}.</p>
@@ -69,7 +75,11 @@ export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending
                     type="button"
                     className={BUTTON.iconSmall}
                     aria-label={`Tirar um ${name}`}
-                    onClick={() => dispatch({ type: "decrement", menuItemId: line.menuItemId })}
+                    onClick={() => {
+                      dispatch({ type: "decrement", menuItemId: line.menuItemId });
+                      // a linha some com o último: o foco vai para o título do pedido
+                      if (line.quantity === 1) focusAfter(() => title.current);
+                    }}
                   >
                     −
                   </button>
@@ -78,8 +88,8 @@ export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending
                     type="button"
                     className={BUTTON.iconAccent}
                     aria-label={`Mais um ${name}`}
-                    disabled={soldOut.has(line.menuItemId)}
-                    onClick={() => dispatch({ type: "add", menuItemId: line.menuItemId })}
+                    aria-disabled={soldOut.has(line.menuItemId)}
+                    onClick={() => !soldOut.has(line.menuItemId) && dispatch({ type: "add", menuItemId: line.menuItemId })}
                   >
                     +
                   </button>
@@ -115,7 +125,7 @@ export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending
         </p>
       )}
       <div className="flex flex-col gap-2">
-        <button type="button" className={BUTTON.primaryLarge} disabled={sending || soldOut.size > 0} onClick={onSend}>
+        <button type="button" className={BUTTON.primaryLarge} aria-disabled={blocked} onClick={() => !blocked && onSend()}>
           {sending ? "Enviando…" : "Enviar pedido"}
         </button>
         <button type="button" className={BUTTON.ghost} onClick={onBack}>

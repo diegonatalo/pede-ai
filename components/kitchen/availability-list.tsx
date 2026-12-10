@@ -44,7 +44,7 @@ export const AvailabilityList = ({ menu, station, busy, run }: Props) => {
                 <button
                   type="button"
                   className={item.available ? BUTTON.small : BUTTON.smallPrimary}
-                  disabled={busy === item.id}
+                  aria-disabled={busy === item.id}
                   onClick={() =>
                     run(item.id, `/api/staff/menu/${item.id}/availability`, { available: !item.available })
                   }

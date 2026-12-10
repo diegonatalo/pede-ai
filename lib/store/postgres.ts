@@ -22,7 +22,7 @@ import type { Db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { ANONYMOUS_NAME } from "@/lib/privacy";
 import type { PushStore } from "@/lib/push";
-import { JOIN_LIMIT, type CountAttempt, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
+import { JOIN_LIMIT, windowStatus, type CountAttempt, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import type { RestaurantData } from "@/lib/restaurant-template";
 import { defaultStaffPinKey, type StaffPinKey } from "@/lib/staff-pin";
 import type {
@@ -793,6 +793,13 @@ export const createPostgresRateLimiter = ({
         .update(rateLimits)
         .set({ count: sql`greatest(${rateLimits.count} - 1, 0)` })
         .where(and(eq(rateLimits.key, key), gt(rateLimits.windowStart, nowMs - windowMs)));
+    },
+    async peek(key, nowMs) {
+      const [row] = await db
+        .select({ count: rateLimits.count, windowStart: rateLimits.windowStart })
+        .from(rateLimits)
+        .where(eq(rateLimits.key, key));
+      return windowStatus(row, nowMs, { failures, windowMs });
     },
     async prune(beforeMs) {
       const removed = await db.delete(rateLimits).where(lt(rateLimits.windowStart, beforeMs)).returning({ key: rateLimits.key });

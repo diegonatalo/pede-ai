@@ -39,7 +39,7 @@ describe("StaffLogin", () => {
     mockApi(Response.json({ roles: ["waiter"] }));
     render(<StaffLogin role="waiter" onLoggedIn={vi.fn()} />);
     await userEvent.type(await screen.findByLabelText("PIN"), "2222");
-    expect(screen.getByRole("button", { name: "Entrar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Entrar" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("já escolhe a pessoa quando só uma pode usar a tela", async () => {

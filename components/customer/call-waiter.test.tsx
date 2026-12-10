@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CallWaiter } from "@/components/customer/call-waiter";
@@ -63,15 +63,21 @@ describe("CallWaiter", () => {
   it("mostra o chamado aberto e deixa desistir", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     render(<CallWaiter view={view([call("open")])} tabId="a" refresh={vi.fn(async () => {})} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Chamando");
-    expect(screen.getByRole("status")).toHaveTextContent("tem opção sem glúten?");
+    const calls = within(screen.getByRole("list", { name: "Chamados em andamento" }));
+    expect(calls.getByRole("status")).toHaveTextContent("Chamando");
+    expect(calls.getByRole("status")).toHaveTextContent("tem opção sem glúten?");
     await userEvent.click(screen.getByRole("button", { name: "Não preciso mais" }));
     expect(spy.mock.calls[0][0]).toBe("/api/customer/calls/c1/status");
+    // o botão some: o foco vai para o título, e o leitor de tela ouve que cancelou
+    expect(screen.getByRole("heading", { name: "Chamar o garçom" })).toHaveFocus();
+    expect(screen.getByText("Chamado cancelado.")).toHaveAttribute("role", "status");
   });
 
   it("avisa que o garçom está a caminho, sem botão de desistir", () => {
     render(<CallWaiter view={view([call("acknowledged")])} tabId="a" refresh={vi.fn(async () => {})} />);
-    expect(screen.getByRole("status")).toHaveTextContent("O garçom está a caminho");
+    expect(within(screen.getByRole("list", { name: "Chamados em andamento" })).getByRole("status")).toHaveTextContent(
+      "O garçom está a caminho",
+    );
     expect(screen.queryByRole("button", { name: "Não preciso mais" })).not.toBeInTheDocument();
   });
   it("mostra o aviso quando a equipe já foi chamada há pouco", async () => {

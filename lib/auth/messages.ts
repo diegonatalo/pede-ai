@@ -1,4 +1,5 @@
 import { PASSWORD_MIN } from "@/lib/auth/config";
+import { releaseClockText, waitText } from "@/lib/wait";
 
 /** Senha mais longa que isso o Better Auth recusa (padrão dele: 128). */
 const PASSWORD_MAX = 128;
@@ -44,9 +45,22 @@ export const newPasswordError = (password: string): string | undefined => {
   return undefined;
 };
 
+/**
+ * O limite de tentativas, com o tempo exato de espera quando o servidor manda (`retryAfter`, em
+ * segundos; ver `withRetryAfterInBody`) e a hora em que libera.
+ */
+const tooManyMessage = (retryAfter: unknown, now: number) => {
+  if (typeof retryAfter !== "number" || !Number.isFinite(retryAfter) || retryAfter <= 0) return TOO_MANY;
+  const clock = releaseClockText(retryAfter, now);
+  return `Muitas tentativas. Espere ${waitText(retryAfter)} e tente de novo.${clock ? ` ${clock}` : ""}`;
+};
+
 /** Traduz o erro do cliente do Better Auth (`{ code, status, message }`) para mostrar na tela. */
-export const authErrorMessage = (error: { code?: string; status?: number } | null | undefined) => {
+export const authErrorMessage = (
+  error: { code?: string; status?: number; retryAfter?: unknown } | null | undefined,
+  now: number = Date.now(),
+) => {
   if (!error) return FALLBACK;
-  if (error.status === 429) return TOO_MANY;
+  if (error.status === 429) return tooManyMessage(error.retryAfter, now);
   return (error.code && MESSAGES[error.code]) || FALLBACK;
 };

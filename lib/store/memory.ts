@@ -1,7 +1,7 @@
 import { sampleRestaurantData, type RestaurantData } from "@/lib/restaurant-template";
 import { ANONYMOUS_NAME } from "@/lib/privacy";
 import type { PushStore, PushSubscriptionRecord } from "@/lib/push";
-import { JOIN_LIMIT, windowActive, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
+import { JOIN_LIMIT, windowActive, windowStatus, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import { RESTAURANT } from "@/lib/seed-data";
 import { defaultStaffPinKey, staffPinLockMs, type StaffPinKey } from "@/lib/staff-pin";
 import { createStore, type EngineOptions } from "@/lib/store/engine";
@@ -348,6 +348,9 @@ export const createMemoryRateLimiter = ({ failures, windowMs }: RateLimitConfig 
       if (entry && windowActive(entry.windowStart, nowMs, windowMs)) {
         counts.set(key, { count: Math.max(0, entry.count - 1), windowStart: entry.windowStart });
       }
+    },
+    async peek(key, nowMs) {
+      return windowStatus(counts.get(key), nowMs, { failures, windowMs });
     },
     async prune(beforeMs) {
       let removed = 0;

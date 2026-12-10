@@ -46,7 +46,7 @@ export const ForgotPasswordScreen = () => {
     >
       {sentTo ? (
         // a mesma resposta com ou sem conta, para a tela não revelar quem tem conta
-        <AuthNotice>
+        <AuthNotice focus>
           Se existir uma conta com <strong>{sentTo}</strong>, o link já está a caminho. Ele vale por 1 hora. Não chegou?
           Veja a caixa de spam.
         </AuthNotice>
@@ -77,7 +77,7 @@ export const ForgotPasswordScreen = () => {
             )}
           </div>
           {formError && <AuthError>{formError}</AuthError>}
-          <button type="submit" disabled={sending} className={BUTTON.primary}>
+          <button type="submit" aria-disabled={sending} className={BUTTON.primary}>
             {sending ? "Enviando…" : "Enviar link"}
           </button>
         </form>

@@ -32,6 +32,18 @@ export const expectNoA11yViolations = async (page: Page, { exclude = [] }: Optio
 };
 
 /**
+ * Confere que a página não rola para o lado (WCAG 1.4.10). Chame com a viewport em 320 px de
+ * largura (`page.setViewportSize({ width: 320, height: 640 })`), que equivale a um zoom de 400%.
+ */
+export const expectNoHorizontalScroll = async (page: Page) => {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(scrollWidth, `rolagem horizontal em ${page.url()} com ${clientWidth} px`).toBeLessThanOrEqual(clientWidth);
+};
+
+/**
  * Põe a página em repouso antes de medir: o mouse fora dos botões (sem o estado de hover)
  * e as transições e animações de entrada levadas ao fim, senão o axe mede uma cor no meio
  * do caminho. Animações infinitas (spinner, pulse, cursor piscando) continuam como estão.
