@@ -20,7 +20,8 @@ type Env = Record<string, string | undefined>;
 /**
  * Por onde o e-mail sai:
  * - `resend`: com `RESEND_API_KEY` (produção).
- * - `missing`: na Vercel sem a chave. O envio falha com erro, em vez de sumir calado.
+ * - `missing`: na Vercel ou em produção fora dela, sem a chave. O envio falha com erro, em
+ *   vez de sumir calado ou de mandar o link (que dá acesso à conta) para o log do servidor.
  * - `outbox`: com `EMAIL_OUTBOX` (só o E2E), grava um arquivo JSON por e-mail nessa pasta.
  * - `log`: em desenvolvimento, mostra o e-mail (com o link) no terminal.
  */
@@ -28,6 +29,7 @@ export function emailTransport(env: Env): EmailTransport {
   if (env.RESEND_API_KEY) return "resend";
   if (env.VERCEL) return "missing";
   if (env.EMAIL_OUTBOX) return "outbox";
+  if (env.NODE_ENV === "production") return "missing";
   return "log";
 }
 

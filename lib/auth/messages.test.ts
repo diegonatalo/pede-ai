@@ -4,7 +4,7 @@ import { authErrorMessage, emailError, newPasswordError } from "@/lib/auth/messa
 describe("authErrorMessage", () => {
   it("traduz os erros conhecidos", () => {
     expect(authErrorMessage({ code: "INVALID_EMAIL_OR_PASSWORD", status: 401 })).toBe("E-mail ou senha errados.");
-    expect(authErrorMessage({ code: "USER_ALREADY_EXISTS", status: 422 })).toMatch(/Já existe uma conta/);
+
     expect(authErrorMessage({ code: "PASSWORD_TOO_SHORT", status: 400 })).toMatch(/8 caracteres/);
     expect(authErrorMessage({ code: "PASSWORD_REQUIRED", status: 400 })).toMatch(/Digite a sua senha/);
     expect(authErrorMessage({ code: "INVALID_NAME", status: 400 })).toMatch(/60 caracteres/);
@@ -17,6 +17,16 @@ describe("authErrorMessage", () => {
     for (const code of ["INVALID_TOKEN", "TOKEN_EXPIRED"]) {
       expect(authErrorMessage({ code, status: 400 })).toBe("Esse link venceu ou já foi usado. Peça um novo.");
     }
+  });
+
+  it("nunca diz se o e-mail tem conta", () => {
+    for (const code of ["USER_ALREADY_EXISTS", "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", "USER_NOT_FOUND"]) {
+      const message = authErrorMessage({ code, status: 422 });
+      expect(message).not.toMatch(/já existe|não achamos|não existe/i);
+    }
+    expect(authErrorMessage({ code: "USER_ALREADY_EXISTS", status: 422 })).toBe(
+      "Não foi possível criar a conta com esses dados. Se você já tem conta, tente entrar.",
+    );
   });
 
   it("avisa sobre excesso de tentativas pelo status", () => {

@@ -146,7 +146,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect(unwrap(await a.verifyStaffPin("staff-demo-waiter", "2222")).id).toBe("staff-demo-waiter");
     });
 
-    it("apaga nomes, observações e recados só das mesas fechadas antes do prazo", async () => {
+    it("apaga nomes, observações e recados das mesas fechadas e das esquecidas abertas, só depois do prazo", async () => {
       const { world, a, b, session, tab, item } = await setup();
       // Mesa de A com observação e recado, fechada; mesa de B continua aberta.
       unwrap(await a.createCall({ sessionId: session.id, reason: "other", message: "sem glúten?" }, "customer"));
@@ -162,21 +162,31 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       const openB = unwrap(await b.openSession(tableB.id, "4321", "manager"));
       unwrap(await b.createTab({ sessionId: openB.id, customerName: "Zé", peopleCount: 1 }, "manager"));
 
+      const PAST = "2000-01-01T00:00:00.000Z";
+      const FUTURE = "2999-01-01T00:00:00.000Z";
       // Prazo antes do fechamento: nada muda.
-      expect(await world.registry.anonymizeClosedBefore("2000-01-01T00:00:00.000Z")).toBe(0);
+      expect(await world.registry.anonymizeExpired({ closedBefore: PAST, openedBefore: PAST })).toBe(0);
       const history = async () => unwrap(await a.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"));
       expect((await history())[0].tabs.map((entry) => entry.customerName)).toEqual(["Ana", "Rui"]);
 
       // Prazo depois do fechamento: nomes viram "Cliente", observação e recado somem, valores ficam.
-      expect(await world.registry.anonymizeClosedBefore("2999-01-01T00:00:00.000Z")).toBe(2);
+      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, openedBefore: PAST })).toBe(2);
       const [closed] = await history();
       expect(closed.tabs.map((entry) => entry.customerName)).toEqual(["Cliente", "Cliente"]);
       expect(closed.items.every((entry) => entry.note === undefined)).toBe(true);
       expect(closed.calls.every((entry) => entry.message === undefined)).toBe(true);
       expect(closed.items.map((entry) => entry.unitPriceCents).every((cents) => cents > 0)).toBe(true);
       // Rodar de novo não muda nada; a mesa aberta de B fica como está.
-      expect(await world.registry.anonymizeClosedBefore("2999-01-01T00:00:00.000Z")).toBe(0);
+      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, openedBefore: PAST })).toBe(0);
       expect((await b.listOpenSessions())[0].tabs.map((entry) => entry.customerName)).toEqual(["Zé"]);
+
+      // Mesa esquecida aberta: passado o prazo desde que abriu, também perde nome, observação e recado.
+      unwrap(await b.createCall({ sessionId: openB.id, reason: "other", message: "mesa da janela" }, "customer"));
+      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, openedBefore: FUTURE })).toBe(1);
+      const [forgotten] = await b.listOpenSessions();
+      expect(forgotten.tabs.map((entry) => entry.customerName)).toEqual(["Cliente"]);
+      expect(forgotten.calls.every((entry) => entry.message === undefined)).toBe(true);
+      expect(forgotten.session.status).toBe("open");
     });
 
     it("mudar a configuração de um não muda a do outro", async () => {

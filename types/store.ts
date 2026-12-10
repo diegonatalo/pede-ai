@@ -190,6 +190,11 @@ export type Store = {
   resetStaffPin(staffId: string, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   setStaffActive(staffId: string, active: boolean, actor: Actor): Promise<Result<StaffMember>>;
   /**
+   * Tira da equipe, de vez, quem já foi desativado (LGPD): apaga nome, papel e PIN. Os eventos
+   * antigos continuam, só com o id. Pessoa ativa precisa ser desativada antes.
+   */
+  removeStaff(staffId: string, actor: Actor): Promise<Result<{ id: string }>>;
+  /**
    * Zera os PINs errados e o bloqueio da pessoa (só o gerente). É a saída quando alguém trava o
    * login de outra pessoa de propósito; gerar um PIN novo também destrava.
    */
@@ -291,6 +296,8 @@ export type Repository = {
    * bloqueio dela são zerados. `false` se o PIN novo já é de outra pessoa.
    */
   updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
+  /** Apaga a pessoa (nome, papel, chave do PIN e erros). Os eventos guardam só o id dela. */
+  deleteStaff(staffId: string, event: NewEvent): Promise<void>;
   /**
    * Reserva uma tentativa de PIN da pessoa, numa operação só: `false` se o login dela está
    * bloqueado (ou ela não existe). A tentativa que completa um bloco de `policy.every` ainda é
@@ -303,6 +310,9 @@ export type Repository = {
   /** Erros seguidos e bloqueio de cada pessoa que tem algum (para a lista do gerente). */
   listStaffPinGuards(): Promise<StaffPinGuard[]>;
 };
+
+/** Prazos da rotina de privacidade (ISO): mesas fechadas antes de um, abertas antes do outro. */
+export type RetentionCutoffs = { closedBefore: IsoDateTime; openedBefore: IsoDateTime };
 
 /** Restaurante no cadastro geral (sem os dados de dentro dele). */
 export type RestaurantRecord = { id: string; slug: string; name: string; ownerUserId: string | null };
@@ -319,9 +329,10 @@ export type RestaurantRegistry = {
   /** Apaga o restaurante e tudo dele (salão, cardápio, equipe, mesas, pedidos, eventos). Não tem volta. */
   remove(restaurantId: string): Promise<void>;
   /**
-   * LGPD: nas mesas fechadas antes de `cutoff` (ISO), em todos os restaurantes, troca o nome das
-   * comandas por "Cliente" e apaga observações e recados. Valores e horários ficam para os números.
+   * LGPD: nas mesas fechadas antes de `closedBefore` e nas que continuam abertas desde antes de
+   * `openedBefore` (mesa esquecida aberta), em todos os restaurantes, troca o nome das comandas
+   * por "Cliente" e apaga observações e recados. Valores e horários ficam para os números.
    * Devolve quantas comandas mudaram.
    */
-  anonymizeClosedBefore(cutoff: IsoDateTime): Promise<number>;
+  anonymizeExpired(cutoffs: RetentionCutoffs): Promise<number>;
 };

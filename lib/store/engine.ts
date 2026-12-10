@@ -558,6 +558,16 @@ export const createStore = (
       return ok(updated);
     },
 
+    async removeStaff(staffId, actor) {
+      if (roleOf(actor) !== "manager") return fail("forbidden");
+      const member = await repo.findStaffById(staffId);
+      if (!member) return fail("not_found");
+      // Pessoas fixas do sistema não saem; quem está ativo é desativado antes (dois passos, sem susto).
+      if (member.system || member.active || staffIdOf(actor) === staffId) return fail("forbidden");
+      await repo.deleteStaff(member.id, event("staff_updated", actor, member.id));
+      return ok({ id: member.id });
+    },
+
     getStaffMember: (staffId) => repo.findStaffById(staffId),
 
     async verifyStaffPin(staffId, pin) {

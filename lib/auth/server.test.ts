@@ -9,8 +9,11 @@ vi.mock("server-only", () => ({}));
 
 // Os e-mails da conta ficam numa lista, de onde os testes tiram os links.
 const sent = vi.hoisted(() => [] as { to: string; subject: string; text: string }[]);
+// `hold` segura o envio (um Resend lento), para conferir que a resposta não espera por ele
+const mail = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
 vi.mock("@/lib/email", () => ({
   sendEmail: async (to: string, content: { subject: string; text: string }) => {
+    if (mail.hold) await mail.hold;
     sent.push({ to, subject: content.subject, text: content.text });
   },
 }));
@@ -34,7 +37,13 @@ const SUBJECTS = {
 
 beforeEach(() => {
   sent.length = 0;
+  mail.hold = null;
 });
+
+/** As tabelas do login em memória (lib/auth/server.ts), para conferir o que sobrou. */
+const memory = () =>
+  (globalThis as typeof globalThis & { __pedeAiAuthMemory: Record<string, Record<string, unknown>[]> })
+    .__pedeAiAuthMemory;
 
 const codeOf = async (promise: Promise<unknown>) => {
   try {
@@ -210,6 +219,24 @@ describe("esqueci minha senha", () => {
     ).toBeNull();
   });
 
+  it("responde sem esperar o envio do e-mail: o tempo não revela quem tem conta", async () => {
+    const address = email();
+    await signUp("Ana", address);
+    mail.hold = new Promise(() => {}); // o Resend nunca responde
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("a resposta esperou o e-mail (falta advanced.backgroundTasks em lib/auth/server.ts)")),
+        3000,
+      );
+    });
+    try {
+      expect((await Promise.race([request(address), late])).status).toBe(200);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it("e-mail sem conta responde igual e não manda nada", async () => {
     const result = await request("ninguem@exemplo.com");
     expect(result.status).toBe(200);
@@ -265,5 +292,17 @@ describe("regras da conta pela API (lib/auth-guard.ts)", () => {
     expect(await codeOf(auth.api.signInEmail({ body: { email: address, password: PASSWORD } }))).toBe(
       "INVALID_EMAIL_OR_PASSWORD",
     );
+  });
+
+  it("não deixa nada da conta: sessões, senha e links de troca de senha", async () => {
+    const { address, cookie } = await signUpConfirmed("Gil");
+    const id = memory().user.find((row) => row.email === address)?.id;
+    await post("request-password-reset", { email: address, redirectTo: "/redefinir-senha" });
+    expect(memory().verification.some((row) => row.value === id)).toBe(true);
+    expect((await post("delete-user", { password: PASSWORD }, cookie)).status).toBe(200);
+    expect(memory().user.filter((row) => row.id === id)).toEqual([]);
+    expect(memory().session.filter((row) => row.userId === id)).toEqual([]);
+    expect(memory().account.filter((row) => row.userId === id)).toEqual([]);
+    expect(memory().verification.filter((row) => row.value === id)).toEqual([]);
   });
 });

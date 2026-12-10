@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { collectErrors, expect, openOwnRestaurant, staffLogin, test } from "./fixtures";
 
 test("o gerente muda o nome do restaurante", async ({ page, restaurant }) => {
@@ -49,4 +50,28 @@ test("o dono exclui a conta com a senha, e os restaurantes vão junto", async ({
   await page.getByLabel("Senha", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Entrar na conta" }).click();
   await expect(page.getByText("E-mail ou senha errados.")).toBeVisible();
+});
+
+test("o dono corrige o nome e baixa os próprios dados", async ({ page }) => {
+  const { slug, email } = await openOwnRestaurant(page);
+  await page.goto("/conta");
+  const errors = collectErrors(page);
+
+  await page.getByRole("textbox", { name: "Seu nome" }).fill("Dona Maria");
+  await page.getByRole("button", { name: "Salvar nome" }).click();
+  await expect(page.getByRole("main").getByRole("status").getByText("Nome salvo.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Olá, Dona Maria" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Olá, Dona Maria" })).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Baixar meus dados" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^pede-ai-meus-dados-\d{4}-\d{2}-\d{2}\.json$/);
+  const data = JSON.parse(await readFile(await download.path(), "utf8"));
+  expect(data.account).toMatchObject({ name: "Dona Maria", email });
+  expect(data.restaurants.map((entry: { slug: string }) => entry.slug)).toEqual([slug]);
+  expect(JSON.stringify(data)).not.toMatch(/pinKey|joinCode|password/);
+  expect(errors).toEqual([]);
 });

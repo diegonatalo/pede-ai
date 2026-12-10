@@ -26,6 +26,7 @@ import {
   teamMemberBody,
 } from "@/lib/api/schema";
 import { generateJoinCode } from "@/lib/join-code";
+import type { PushStore } from "@/lib/push";
 import { computeDayReport } from "@/lib/metrics";
 import { MAX_PERIOD_DAYS } from "@/lib/periods";
 import {
@@ -349,10 +350,40 @@ export const unlockTeamMember = async (
   return fromResult(result);
 };
 
-export const setTeamActive = async (store: Store, actor: StaffActor, staffId: string, body: unknown): Promise<ApiResult> => {
+/**
+ * Desativa ou reativa a pessoa. Desativar apaga na hora os avisos no celular dela: o endereço
+ * do aparelho não fica guardado esperando o próximo aviso.
+ */
+export const setTeamActive = async (
+  store: Store,
+  actor: StaffActor,
+  staffId: string,
+  body: unknown,
+  pushStore?: Pick<PushStore, "removeForStaff">,
+): Promise<ApiResult> => {
   const input = parseWith(activeBody, body);
   if (!input) return error("invalid_input");
+  const restaurantId = (await store.getRestaurant()).id;
   // Desativar o dono o deixaria fora do próprio restaurante.
-  if (!input.active && staffId === ownerStaffIdFor((await store.getRestaurant()).id)) return error("forbidden");
-  return fromResult(await store.setStaffActive(staffId, input.active, actor));
+  if (!input.active && staffId === ownerStaffIdFor(restaurantId)) return error("forbidden");
+  const result = await store.setStaffActive(staffId, input.active, actor);
+  if (result.ok && !input.active) await pushStore?.removeForStaff(staffId, restaurantId);
+  return fromResult(result);
+};
+
+/**
+ * Remove de vez quem já foi desativado (LGPD): nome, papel e PIN saem do banco, junto com os
+ * avisos no celular. O dono nunca sai da equipe do próprio restaurante.
+ */
+export const removeTeamMember = async (
+  store: Store,
+  actor: StaffActor,
+  staffId: string,
+  pushStore?: Pick<PushStore, "removeForStaff">,
+): Promise<ApiResult> => {
+  const restaurantId = (await store.getRestaurant()).id;
+  if (staffId === ownerStaffIdFor(restaurantId)) return error("forbidden");
+  const result = await store.removeStaff(staffId, actor);
+  if (result.ok) await pushStore?.removeForStaff(staffId, restaurantId);
+  return fromResult(result);
 };

@@ -40,6 +40,10 @@ describe("emailTransport", () => {
     expect(emailTransport({ EMAIL_OUTBOX: "/tmp/x" })).toBe("outbox");
     expect(emailTransport({})).toBe("log");
   });
+
+  it("em produção fora da Vercel sem a chave, falha em vez de mandar o link para o log", () => {
+    expect(emailTransport({ NODE_ENV: "production" })).toBe("missing");
+  });
 });
 
 describe("sendEmail", () => {

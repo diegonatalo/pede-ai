@@ -759,6 +759,29 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.setStaffActive(boss.id, false, { role: "manager", staffId: boss.id }))).toBe("forbidden");
     });
 
+    it("remove de vez quem já foi desativado, e só essa pessoa", async () => {
+      const { store } = setup();
+      const manager = { role: "manager" as const, staffId: "staff-demo-manager" };
+      const { member, pin } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
+      expect(errorOf(await store.removeStaff(member.id, "waiter"))).toBe("forbidden");
+      expect(errorOf(await store.removeStaff(member.id, manager))).toBe("forbidden");
+      expect(errorOf(await store.removeStaff("staff-demo-waiter", manager))).toBe("forbidden");
+      expect(errorOf(await store.removeStaff("ninguem", manager))).toBe("not_found");
+
+      unwrap(await store.setStaffActive(member.id, false, manager));
+      const before = (await store.getEvents(0)).lastSeq;
+      expect(unwrap(await store.removeStaff(member.id, manager))).toEqual({ id: member.id });
+      expect(await store.getStaffMember(member.id)).toBeNull();
+      expect(unwrap(await store.listStaff(manager)).some((entry) => entry.name === "Bruno")).toBe(false);
+      expect(errorOf(await store.verifyStaffPin(member.id, pin))).toBe("wrong_pin");
+      // o registro guarda quem fez e o id de quem saiu, sem o nome
+      const { events } = await store.getEvents(before);
+      expect(events.map((entry) => [entry.type, entry.entityId, entry.actorStaffId])).toEqual([
+        ["staff_updated", member.id, "staff-demo-manager"],
+      ]);
+      expect(unwrap(await store.listStaff(manager)).length).toBeGreaterThan(0);
+    });
+
     it("grava quem da equipe fez cada ação", async () => {
       const { store } = setup();
       const waiter = { role: "waiter" as const, staffId: "staff-demo-waiter" };
