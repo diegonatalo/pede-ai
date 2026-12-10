@@ -65,7 +65,7 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
               <button
                 type="button"
                 className={BUTTON.primary}
-                disabled={busy === tab.id}
+                aria-disabled={busy === tab.id}
                 onClick={() => run(tab.id, `/api/staff/tabs/${tab.id}/approve`)}
               >
                 Confirmar comanda de {tab.customerName}
@@ -94,7 +94,7 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
                 <button
                   type="button"
                   className={ready ? BUTTON.primary : BUTTON.secondary}
-                  disabled={busy === item.id}
+                  aria-disabled={busy === item.id}
                   onClick={() =>
                     run(item.id, `/api/staff/items/${item.id}/status`, { to: ready ? "picked_up" : "delivered" })
                   }
@@ -128,7 +128,7 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
                 <button
                   type="button"
                   className={open ? BUTTON.primary : BUTTON.secondary}
-                  disabled={busy === call.id}
+                  aria-disabled={busy === call.id}
                   onClick={() =>
                     run(call.id, `/api/staff/calls/${call.id}/status`, { to: open ? "acknowledged" : "resolved" })
                   }

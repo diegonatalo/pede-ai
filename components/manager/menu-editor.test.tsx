@@ -46,9 +46,9 @@ describe("MenuEditor", () => {
 
   it("ordena, sem subir o primeiro nem descer o último", async () => {
     const { run } = setup();
-    expect(screen.getByRole("button", { name: "Subir a categoria Entradas" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Descer a categoria Vazia" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Subir Pão de alho" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Subir a categoria Entradas" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Descer a categoria Vazia" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Subir Pão de alho" })).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(screen.getByRole("button", { name: "Descer Pão de alho" }));
     expect(bodyOf(run)).toEqual({ type: "move_item", id: "i1", direction: "down" });
     await userEvent.click(screen.getByRole("button", { name: "Subir a categoria Bebidas" }));

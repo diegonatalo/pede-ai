@@ -3,7 +3,14 @@ import { isStaffRole } from "@/lib/api/identity";
 import { validateShares } from "@/lib/billing";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
-import { STAFF_PIN_POLICY, defaultStaffPinKey, generateStaffPin, isStaffPin, type StaffPinKey } from "@/lib/staff-pin";
+import {
+  STAFF_PIN_POLICY,
+  defaultStaffPinKey,
+  generateStaffPin,
+  isStaffPin,
+  staffPinLockMs,
+  type StaffPinKey,
+} from "@/lib/staff-pin";
 import {
   LIMITS,
   STAFF,
@@ -122,6 +129,10 @@ export const createStore = (
 
   const requireOpen = (record: SessionRecord) => record.session.status === "open";
 
+  /** Erros seguidos e bloqueio do PIN de uma pessoa (sem erros, `undefined`). */
+  const staffPinGuardOf = async (staffId: string) =>
+    (await repo.listStaffPinGuards()).find((guard) => guard.staffId === staffId);
+
   return {
     getRestaurant: () => repo.getRestaurant(),
 
@@ -223,7 +234,8 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const { secret } = record;
         const time = now().getTime();
-        if (secret.lockedUntil !== undefined && secret.lockedUntil > time) return { result: fail("locked") };
+        if (secret.lockedUntil !== undefined && secret.lockedUntil > time)
+          return { result: { ok: false, error: "locked", retryAt: secret.lockedUntil } };
         if (code === secret.joinCode) {
           // Acerto zera os erros; só grava se havia algo a zerar.
           if (secret.failedAttempts === 0 && secret.lockedUntil === undefined) return { result: ok(true as const) };
@@ -231,9 +243,11 @@ export const createStore = (
         }
         const failedAttempts = secret.failedAttempts + 1;
         if (failedAttempts >= LIMITS.joinAttempts) {
+          const lockedUntil = time + LIMITS.joinLockMinutes * 60_000;
           return {
-            result: fail("locked"),
-            changes: { secret: { joinCode: secret.joinCode, failedAttempts: 0, lockedUntil: time + LIMITS.joinLockMinutes * 60_000 } },
+            // o erro que bloqueia já responde com o bloqueio e o tempo dele
+            result: { ok: false, error: "locked", retryAt: lockedUntil, wrong: true },
+            changes: { secret: { joinCode: secret.joinCode, failedAttempts: 0, lockedUntil } },
             event: null,
           };
         }
@@ -553,10 +567,22 @@ export const createStore = (
       if (!member?.active) return fail("wrong_pin");
       // A tentativa é reservada antes de conferir o PIN: com qualquer número de tentativas ao
       // mesmo tempo, passam no máximo STAFF_PIN_POLICY.every até o bloqueio da pessoa.
-      if (!(await repo.claimStaffPinAttempt(member.id, now().getTime(), STAFF_PIN_POLICY))) return fail("locked");
+      if (!(await repo.claimStaffPinAttempt(member.id, now().getTime(), STAFF_PIN_POLICY))) {
+        const guard = await staffPinGuardOf(member.id);
+        return { ok: false, error: "locked", ...(guard?.lockedUntil !== undefined && { retryAt: guard.lockedUntil }) };
+      }
       // O PIN é único no restaurante: a chave dele leva a uma pessoa só, que precisa ser a escolhida.
       const owner = await repo.findStaffByPinKey(pinKey(member.restaurantId, pin));
-      if (owner?.id !== member.id) return fail("wrong_pin");
+      if (owner?.id !== member.id) {
+        // O erro que completa um bloco já bloqueia (a reserva acima gravou o bloqueio): responde
+        // com ele e o tempo, e não "PIN errado". Antes disso, avisa quando o próximo erro bloqueia.
+        const guard = await staffPinGuardOf(member.id);
+        if (guard?.lockedUntil !== undefined && guard.lockedUntil > now().getTime()) {
+          return { ok: false, error: "locked", retryAt: guard.lockedUntil, wrong: true };
+        }
+        const lockAfterNext = guard !== undefined && staffPinLockMs(guard.failedAttempts + 1) !== null;
+        return { ok: false, error: "wrong_pin", ...(lockAfterNext && { lockAfterNext }) };
+      }
       await repo.resetStaffPinAttempts(member.id);
       return ok(member);
     },

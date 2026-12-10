@@ -1,5 +1,5 @@
 import { IDENTITY_TTL_MS, type CustomerIdentity } from "@/lib/api/identity";
-import { error, fromResult, success, type ApiResult } from "@/lib/api/result";
+import { error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
 import { callBody, joinBody, newTabBody, orderBody, parseWith, sharesBody, statusBody } from "@/lib/api/schema";
 import type { AddressGuard } from "@/lib/rate-limit";
 import { LIMITS } from "@/lib/store/input";
@@ -56,7 +56,7 @@ export const joinTable = async (
   const input = parseWith(joinBody, body);
   if (!input) return error("invalid_input");
   const level = guard ? await guard.claim() : "ok";
-  if (level === "blocked") return error("locked");
+  if (level === "blocked") return lockedError(await guard?.overUntil?.(), now);
   const session = await store.getOpenSessionByTable(tableId);
   if (!session) {
     await guard?.refund();
@@ -64,8 +64,14 @@ export const joinTable = async (
   }
   const verified = await store.verifyJoinCode(session.id, input.code.trim());
   // Só código errado conta contra o endereço: o resto devolve a tentativa reservada.
-  if (verified.ok || verified.error !== "wrong_code") await guard?.refund();
-  if (!verified.ok) return level === "over" && verified.error === "wrong_code" ? error("locked") : error(verified.error);
+  // (o código que acabou de bloquear a mesa também conta)
+  if (verified.ok || (verified.error !== "wrong_code" && !verified.wrong)) await guard?.refund();
+  if (!verified.ok) {
+    // O bloqueio diz até quando: o da mesa (o erro que bloqueia já responde com ele) ou o do endereço.
+    if (verified.error === "locked") return lockedError(verified.retryAt, now);
+    if (level === "over" && verified.error === "wrong_code") return lockedError(await guard?.overUntil?.(), now);
+    return error(verified.error);
+  }
   // Quem já estava nesta mesa mantém as comandas; outra mesa começa do zero.
   const tabIds = identity?.sessionId === session.id ? identity.tabIds : [];
   return success({ sessionId: session.id }, { customer: renew({ sessionId: session.id, tabIds }, now) });

@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { CreateRestaurantForm } from "@/components/account/create-restaurant-form";
+import { Digits } from "@/components/ui/digits";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useOwnRestaurants } from "@/hooks/use-own-restaurants";
 import { cn } from "@/lib/cn";
 import { apiRequest } from "@/lib/api-client";
@@ -19,6 +21,14 @@ export const OwnRestaurants = () => {
   const [created, setCreated] = useState<{ restaurant: RestaurantRecord; pin: string } | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  const createdRef = useRef<HTMLElement>(null);
+  const newTitle = useRef<HTMLHeadingElement>(null);
+  const focusAfter = useFocusAfter();
+
+  /** O botão "Tela do gerente" de um restaurante da lista. */
+  const managerButton = (slug: string) =>
+    list.current?.querySelector<HTMLButtonElement>(`[data-manager="${CSS.escape(slug)}"]`);
 
   const enter = async (restaurant: RestaurantRecord) => {
     setEntering(restaurant.slug);
@@ -58,17 +68,30 @@ export const OwnRestaurants = () => {
     <div className="flex flex-col gap-6">
       {created && (
         <section
-          className="flex flex-col gap-2 rounded-2xl border-2 border-accent bg-card p-5"
+          ref={createdRef}
+          tabIndex={-1}
+          className="flex flex-col gap-2 rounded-2xl border-2 border-accent bg-card p-5 focus:outline-none"
           role="status"
           aria-label={`PIN de gerente de ${created.restaurant.name}`}
         >
           <p className="font-semibold">{created.restaurant.name} está pronto. Seu PIN de gerente:</p>
-          <p className="font-mono text-4xl font-bold tracking-[0.3em]">{created.pin}</p>
+          <p className="font-mono text-4xl font-bold tracking-[0.3em]">
+            <Digits value={created.pin} />
+          </p>
           <p className="text-sm text-muted">
             Anote: ele não aparece de novo. Use o PIN para entrar pelos aparelhos do restaurante; daqui da conta você
             entra sem ele.
           </p>
-          <button type="button" className={`${BUTTON.secondary} self-start`} onClick={() => setCreated(null)}>
+          <button
+            type="button"
+            className={`${BUTTON.secondary} self-start`}
+            onClick={() => {
+              // o aviso some: o foco vai para o restaurante novo, já na lista
+              const slug = created.restaurant.slug;
+              setCreated(null);
+              focusAfter(() => managerButton(slug) ?? newTitle.current);
+            }}
+          >
             Já anotei
           </button>
         </section>
@@ -81,7 +104,7 @@ export const OwnRestaurants = () => {
       )}
 
       {state.restaurants.length > 0 && (
-        <ul className="flex flex-col gap-3" aria-label="Seus restaurantes">
+        <ul ref={list} className="flex flex-col gap-3" aria-label="Seus restaurantes">
           {state.restaurants.map((restaurant) => (
             <li key={restaurant.id} className={cn(CARD, "flex flex-col gap-3 p-4")}>
               <div>
@@ -92,8 +115,9 @@ export const OwnRestaurants = () => {
                 <button
                   type="button"
                   className={BUTTON.primary}
-                  disabled={entering === restaurant.slug}
-                  onClick={() => void enter(restaurant)}
+                  data-manager={restaurant.slug}
+                  aria-disabled={entering === restaurant.slug}
+                  onClick={() => entering !== restaurant.slug && void enter(restaurant)}
                   aria-label={`Abrir a tela do gerente de ${restaurant.name}`}
                 >
                   Tela do gerente
@@ -113,7 +137,14 @@ export const OwnRestaurants = () => {
                   Cozinha
                 </Link>
               </div>
-              <DeleteRestaurant restaurant={restaurant} onDeleted={() => void refresh()} />
+              <DeleteRestaurant
+                restaurant={restaurant}
+                onDeleted={() => {
+                  // o item some quando a lista volta: o foco vai para o título de cadastrar
+                  focusAfter(() => newTitle.current);
+                  void refresh();
+                }}
+              />
             </li>
           ))}
         </ul>
@@ -121,7 +152,7 @@ export const OwnRestaurants = () => {
 
       {state.restaurants.length < MAX_RESTAURANTS_PER_OWNER ? (
         <section aria-labelledby={newRestaurantTitleId} className="flex flex-col gap-3">
-          <h2 id={newRestaurantTitleId} className="text-lg font-bold">
+          <h2 ref={newTitle} id={newRestaurantTitleId} tabIndex={-1} className="text-lg font-bold focus:outline-none">
             {state.restaurants.length === 0 ? "Cadastre o seu restaurante" : "Cadastrar outro restaurante"}
           </h2>
           <p className="text-sm text-muted">
@@ -131,6 +162,8 @@ export const OwnRestaurants = () => {
           <CreateRestaurantForm
             onCreated={(restaurant, pin) => {
               setCreated({ restaurant, pin });
+              // o PIN aparece em cima: o foco vai para ele, que só é mostrado uma vez
+              focusAfter(() => createdRef.current);
               void refresh();
             }}
           />
@@ -148,13 +181,23 @@ const DeleteRestaurant = ({ restaurant, onDeleted }: { restaurant: RestaurantRec
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const focusAfter = useFocusAfter();
+  const blocked = sending || confirm.trim() !== restaurant.slug;
+
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    focusAfter(() => (next ? field : opener).current);
+  };
 
   if (!open) {
     return (
       <button
+        ref={opener}
         type="button"
         className={`${BUTTON.smallGhost} self-start text-danger`}
-        onClick={() => setOpen(true)}
+        onClick={() => toggle(true)}
         aria-label={`Excluir restaurante ${restaurant.name}`}
       >
         Excluir restaurante
@@ -164,6 +207,7 @@ const DeleteRestaurant = ({ restaurant, onDeleted }: { restaurant: RestaurantRec
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (blocked) return;
     setSending(true);
     setMessage("");
     const response = await apiRequest("/api/account/restaurants/delete", {
@@ -188,7 +232,7 @@ const DeleteRestaurant = ({ restaurant, onDeleted }: { restaurant: RestaurantRec
         <span className={LABEL}>
           Para confirmar, digite <span className="font-mono">{restaurant.slug}</span>
         </span>
-        <input className={INPUT} value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="off" />
+        <input ref={field} className={INPUT} value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="off" />
       </label>
       {message && (
         <p className="text-sm font-medium text-danger" role="alert">
@@ -196,14 +240,14 @@ const DeleteRestaurant = ({ restaurant, onDeleted }: { restaurant: RestaurantRec
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={BUTTON.danger} disabled={sending || confirm.trim() !== restaurant.slug}>
+        <button type="submit" className={BUTTON.danger} aria-disabled={blocked}>
           {sending ? "Excluindo…" : "Excluir para sempre"}
         </button>
         <button
           type="button"
           className={BUTTON.ghost}
           onClick={() => {
-            setOpen(false);
+            toggle(false);
             setConfirm("");
           }}
         >

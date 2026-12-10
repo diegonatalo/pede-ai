@@ -18,9 +18,12 @@ export const CreateRestaurantForm = ({ onCreated }: Props) => {
   const helpId = useId();
 
   const address = slugEdited ? slug : slugify(name);
+  // `aria-disabled`, não `disabled`: o botão pode estar com o foco quando o nome é apagado
+  const blocked = sending || !name.trim() || !address;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (blocked) return;
     setSending(true);
     setMessage("");
     const response = await apiRequest<{ restaurant: RestaurantRecord; pin: string }>("/api/account/restaurants", {
@@ -73,7 +76,7 @@ export const CreateRestaurantForm = ({ onCreated }: Props) => {
           {message}
         </p>
       )}
-      <button type="submit" className={`${BUTTON.primary} self-start`} disabled={sending || !name.trim() || !address}>
+      <button type="submit" className={`${BUTTON.primary} self-start`} aria-disabled={blocked}>
         {sending ? "Criando…" : "Criar restaurante"}
       </button>
     </form>

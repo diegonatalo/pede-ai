@@ -25,7 +25,7 @@ test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o aces
   await manager.getByRole("button", { name: "Cadastrar" }).click();
   const pinBox = manager.getByRole("status", { name: `PIN de ${name}` });
   await expect(pinBox).toBeVisible();
-  const pin = (await pinBox.locator("p.font-mono").textContent())?.trim() ?? "";
+  const pin = (await pinBox.locator("p.font-mono [aria-hidden=true]").textContent())?.trim() ?? "";
   expect(pin).toMatch(/^\d{6}$/);
   await manager.getByRole("button", { name: "Já anotei" }).click();
   await expect(pinBox).toHaveCount(0);
@@ -62,7 +62,7 @@ test("o PIN novo derruba quem entrou com o anterior; o gerente que troca o próp
   const readPin = async (who: string) => {
     const box = manager.getByRole("status", { name: `PIN de ${who}` });
     await expect(box).toBeVisible();
-    const pin = (await box.locator("p.font-mono").textContent())?.trim() ?? "";
+    const pin = (await box.locator("p.font-mono [aria-hidden=true]").textContent())?.trim() ?? "";
     await manager.getByRole("button", { name: "Já anotei" }).click();
     return pin;
   };
@@ -99,10 +99,22 @@ test("a entrada do gerente só oferece quem é gerente", async ({ page, restaura
 test("PINs errados bloqueiam só a pessoa, e o resto da equipe continua entrando", async ({ browser, restaurant }) => {
   const attacker = await (await browser.newContext()).newPage();
   await attacker.goto(restaurant.screen("garcom"));
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     await fillStaffLogin(attacker, restaurant.staffNames.waiter, String(100000 + attempt));
-    await expect(attacker.getByText("PIN errado.")).toBeVisible();
+    // a resposta chegou quando o campo do PIN se apaga
+    await expect(attacker.getByLabel("PIN")).toHaveValue("");
+    await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText("PIN errado.");
   }
+  // o 4º avisa que o próximo bloqueia; o 5º já diz que bloqueou e quanto esperar (deste aparelho,
+  // o limite do endereço contra a pessoa vai até o fim do dia; a pessoa em si, 1 minuto)
+  await fillStaffLogin(attacker, restaurant.staffNames.waiter, "100004");
+  await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText("PIN errado. Mais um erro bloqueia o login desta pessoa.");
+  await fillStaffLogin(attacker, restaurant.staffNames.waiter, "100005");
+  await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText(
+    /^Muitos PINs errados para esta pessoa\. Espere \d+ (minutos?|horas?)( e \d+ minutos?)? e confira o seu PIN com o gerente\. Libera (amanhã )?às \d\d:\d\d\.$/,
+  );
+  // o foco volta ao campo do PIN, que foi apagado
+  await expect(attacker.getByLabel("PIN")).toBeFocused();
   await fillStaffLogin(attacker, restaurant.staffNames.waiter, restaurant.pins.waiter);
   await expect(attacker.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
 
@@ -117,10 +129,13 @@ test("o gerente vê o PIN travado e destrava a pessoa, que entra com o PIN de se
   const ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}-${Date.now() % 1e6}`;
   const device = await (await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": ip } })).newPage();
   await device.goto(restaurant.screen("garcom"));
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
     await fillStaffLogin(device, waiterName, String(200000 + attempt));
-    await expect(device.getByText("PIN errado.")).toBeVisible();
+    await expect(device.getByLabel("PIN")).toHaveValue("");
+    await expect(device.getByText(/^PIN errado/)).toBeVisible();
   }
+  await fillStaffLogin(device, waiterName, "200005");
+  await expect(device.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
   await fillStaffLogin(device, waiterName, restaurant.pins.waiter);
   await expect(device.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
 

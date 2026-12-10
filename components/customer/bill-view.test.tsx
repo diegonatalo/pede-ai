@@ -85,9 +85,11 @@ describe("BillView", () => {
   it("mostra a conta pedida e deixa voltar a pedir", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     render(<BillView view={view("bill_requested")} refresh={vi.fn(async () => {})} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Conta pedida. O garçom já vem.");
+    expect(screen.getByText("Conta pedida. O garçom já vem.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Quero pedir mais" }));
     expect(spy.mock.calls[0][1]?.body).toBe(JSON.stringify({ to: "open" }));
+    // a região que já existia anuncia a mudança
+    expect(screen.getByRole("status")).toHaveTextContent("Comanda de Ana e Rui aberta de novo");
   });
 
   it("agradece quando a conta está paga e não deixa dividir", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { CreateTabForm } from "@/components/customer/create-tab-form";
 import { CustomerHome } from "@/components/customer/customer-home";
 import { JoinTable } from "@/components/customer/join-table";
@@ -21,6 +22,30 @@ const Centered = ({ children }: { children: React.ReactNode }) => (
 export const CustomerApp = () => {
   const { id } = useParams<{ id: string }>();
   const { state, refresh } = useCustomerView();
+
+  // Qual tela está aberta. Ao passar de uma para outra (código → comanda → cardápio), o botão
+  // que tinha o foco some: o foco vai para o título da tela nova, que o leitor de tela lê.
+  const screen =
+    state.status === "loading"
+      ? "loading"
+      : state.status !== "ready"
+        ? state.status
+        : state.data.view.session.tableId !== id
+          ? "guest"
+          : state.data.view.tabs.some((tab) => tab.mine)
+            ? "home"
+            : "new-tab";
+  const lastScreen = useRef<string | null>(null);
+  useEffect(() => {
+    if (screen === "loading") return;
+    const previous = lastScreen.current;
+    lastScreen.current = screen;
+    if (previous === null || previous === screen) return;
+    const heading = document.querySelector<HTMLElement>("#conteudo h1, #conteudo h2");
+    if (!heading) return;
+    if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+    heading.focus();
+  }, [screen]);
 
   if (state.status === "loading") {
     return (

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { MenuItemForm, type MenuItemFields } from "@/components/manager/menu-item-form";
 import { MenuPhoto } from "@/components/ui/menu-photo";
 import { BADGE, BUTTON, CARD, EMPTY, INPUT, LABEL } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
+import { afterRender } from "@/lib/focus";
 import { STATION_LABEL } from "@/lib/labels";
 import { MENU_LIMITS, type MenuChange } from "@/lib/menu-editor";
 import { formatCents } from "@/lib/money";
@@ -30,12 +31,53 @@ type Open =
  * Cada botão manda uma mudança só; o cardápio na tela vem sempre do servidor.
  */
 export const MenuEditor = ({ menu, busy, run }: Props) => {
-  const [open, setOpen] = useState<Open>(null);
+  const [open, setOpenState] = useState<Open>(null);
+  const container = useRef<HTMLDivElement>(null);
   const categories = [...menu.categories].sort((a, b) => a.position - b.position);
-  const change = (key: string, body: MenuChange) => run(key, "/api/staff/menu", body);
+
+  /** Um botão do editor pelo `data-*` (ex.: `data-edit="<id>"`). */
+  const control = (attribute: string, id: string) =>
+    container.current?.querySelector<HTMLElement>(`[data-${attribute}="${CSS.escape(id)}"]`);
+
+  /**
+   * Abre ou fecha um formulário. Ao fechar, o foco volta para o botão que o abriu (o formulário
+   * some e o foco cairia no `<body>`); ao abrir, o próprio formulário leva o foco ao primeiro campo.
+   */
+  const setOpen = (next: Open) => {
+    const previous = open;
+    setOpenState(next);
+    if (next !== null || previous === null) return;
+    const trigger =
+      previous.kind === "edit_item"
+        ? () => control("edit", previous.itemId)
+        : previous.kind === "rename"
+          ? () => control("rename", previous.categoryId)
+          : previous.kind === "new_item"
+            ? () => control("new-item", previous.categoryId)
+            : () => control("delete", previous.id);
+    afterRender(() => trigger()?.focus());
+  };
+
+  const change = (key: string, body: MenuChange) => {
+    const result = run(key, "/api/staff/menu", body);
+    if (body.type === "move_item" || body.type === "move_category") {
+      // a linha muda de lugar e o navegador tira o foco dela: o foco volta para a mesma seta,
+      // ou para a outra, se a linha chegou à ponta da lista
+      const kind = body.type === "move_item" ? "move" : "move-category";
+      const other = body.direction === "up" ? "down" : "up";
+      void result.then(() =>
+        afterRender(() => {
+          const same = control(kind, `${body.direction}:${body.id}`);
+          const target = same?.getAttribute("aria-disabled") === "true" ? control(kind, `${other}:${body.id}`) : same;
+          target?.focus();
+        }),
+      );
+    }
+    return result;
+  };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={container} className="flex flex-col gap-6">
       <p className="text-muted">
         As mudanças aparecem na hora para os clientes. Pedidos já feitos guardam o nome e o preço do momento.
       </p>
@@ -98,8 +140,9 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
             <button
               type="button"
               className={BUTTON.small}
-              disabled={first || busy === category.id}
-              onClick={() => void change(category.id, { type: "move_category", id: category.id, direction: "up" })}
+              data-move-category={`up:${category.id}`}
+              aria-disabled={first || busy === category.id}
+              onClick={() => !first && void change(category.id, { type: "move_category", id: category.id, direction: "up" })}
               aria-label={`Subir a categoria ${category.name}`}
             >
               ↑
@@ -107,8 +150,9 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
             <button
               type="button"
               className={BUTTON.small}
-              disabled={last || busy === category.id}
-              onClick={() => void change(category.id, { type: "move_category", id: category.id, direction: "down" })}
+              data-move-category={`down:${category.id}`}
+              aria-disabled={last || busy === category.id}
+              onClick={() => !last && void change(category.id, { type: "move_category", id: category.id, direction: "down" })}
               aria-label={`Descer a categoria ${category.name}`}
             >
               ↓
@@ -116,6 +160,7 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
             <button
               type="button"
               className={BUTTON.smallGhost}
+              data-rename={category.id}
               onClick={() => setOpen({ kind: "rename", categoryId: category.id })}
               aria-label={`Renomear a categoria ${category.name}`}
             >
@@ -123,6 +168,7 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
             </button>
             {items.length === 0 && (
               <DeleteButton
+                id={category.id}
                 label={`a categoria ${category.name}`}
                 confirming={deleting}
                 busy={busy === category.id}
@@ -177,8 +223,9 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
                   <button
                     type="button"
                     className={BUTTON.small}
-                    disabled={index === 0 || busy === item.id}
-                    onClick={() => void change(item.id, { type: "move_item", id: item.id, direction: "up" })}
+                    data-move={`up:${item.id}`}
+                    aria-disabled={index === 0 || busy === item.id}
+                    onClick={() => index > 0 && void change(item.id, { type: "move_item", id: item.id, direction: "up" })}
                     aria-label={`Subir ${item.name}`}
                   >
                     ↑
@@ -186,8 +233,11 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
                   <button
                     type="button"
                     className={BUTTON.small}
-                    disabled={index === items.length - 1 || busy === item.id}
-                    onClick={() => void change(item.id, { type: "move_item", id: item.id, direction: "down" })}
+                    data-move={`down:${item.id}`}
+                    aria-disabled={index === items.length - 1 || busy === item.id}
+                    onClick={() =>
+                      index < items.length - 1 && void change(item.id, { type: "move_item", id: item.id, direction: "down" })
+                    }
                     aria-label={`Descer ${item.name}`}
                   >
                     ↓
@@ -195,12 +245,14 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
                   <button
                     type="button"
                     className={BUTTON.smallGhost}
+                    data-edit={item.id}
                     onClick={() => setOpen({ kind: "edit_item", itemId: item.id })}
                     aria-label={`Editar ${item.name}`}
                   >
                     Editar
                   </button>
                   <DeleteButton
+                    id={item.id}
                     label={item.name}
                     confirming={open?.kind === "delete" && open.id === item.id}
                     busy={busy === item.id}
@@ -229,6 +281,7 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
         <button
           type="button"
           className={cn(BUTTON.secondary, "self-start")}
+          data-new-item={category.id}
           onClick={() => setOpen({ kind: "new_item", categoryId: category.id })}
           aria-label={`Novo item em ${category.name}`}
         >
@@ -240,6 +293,8 @@ const CategorySection = ({ category, categories, items, first, last, open, setOp
 };
 
 type DeleteProps = {
+  /** Id do item ou da categoria (para o foco voltar ao "Excluir" depois de cancelar). */
+  id: string;
   label: string;
   confirming: boolean;
   busy: boolean;
@@ -249,14 +304,14 @@ type DeleteProps = {
 };
 
 /** Excluir em dois passos: o primeiro clique só pergunta. */
-const DeleteButton = ({ label, confirming, busy, onAsk, onCancel, onConfirm }: DeleteProps) =>
+const DeleteButton = ({ id, label, confirming, busy, onAsk, onCancel, onConfirm }: DeleteProps) =>
   confirming ? (
     <>
       <button
         type="button"
         className={BUTTON.smallDanger}
-        disabled={busy}
-        onClick={onConfirm}
+        aria-disabled={busy}
+        onClick={() => !busy && onConfirm()}
         aria-label={`Confirmar exclusão de ${label}`}
       >
         Confirmar exclusão
@@ -266,7 +321,7 @@ const DeleteButton = ({ label, confirming, busy, onAsk, onCancel, onConfirm }: D
       </button>
     </>
   ) : (
-    <button type="button" className={BUTTON.smallGhost} onClick={onAsk} aria-label={`Excluir ${label}`}>
+    <button type="button" className={BUTTON.smallGhost} data-delete={id} onClick={onAsk} aria-label={`Excluir ${label}`}>
       Excluir
     </button>
   );
@@ -283,8 +338,14 @@ const RenameForm = ({
   onCancel: () => void;
 }) => {
   const [name, setName] = useState(category.name);
+  const input = useRef<HTMLInputElement>(null);
+  // abre no lugar do título: o foco entra no campo
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (busy || !name.trim()) return;
     void onSubmit(name.trim());
   };
   return (
@@ -292,6 +353,7 @@ const RenameForm = ({
       <label className="flex flex-1 flex-col gap-1">
         <span className={LABEL}>Nome da categoria</span>
         <input
+          ref={input}
           className={INPUT}
           required
           maxLength={MENU_LIMITS.categoryName}
@@ -299,7 +361,7 @@ const RenameForm = ({
           onChange={(event) => setName(event.target.value)}
         />
       </label>
-      <button type="submit" className={BUTTON.primary} disabled={busy || !name.trim()}>
+      <button type="submit" className={BUTTON.primary} aria-disabled={busy || !name.trim()}>
         Salvar
       </button>
       <button type="button" className={BUTTON.ghost} onClick={onCancel}>
@@ -319,6 +381,7 @@ const NewCategoryForm = ({
   const [name, setName] = useState("");
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || !name.trim()) return;
     if (await change("nova-categoria", { type: "save_category", name: name.trim() })) setName("");
   };
   return (
@@ -338,7 +401,7 @@ const NewCategoryForm = ({
           onChange={(event) => setName(event.target.value)}
         />
       </label>
-      <button type="submit" className={BUTTON.primary} disabled={busy || !name.trim()}>
+      <button type="submit" className={BUTTON.primary} aria-disabled={busy || !name.trim()}>
         Criar categoria
       </button>
     </form>

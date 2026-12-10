@@ -7,11 +7,12 @@ import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { NowPanel } from "@/components/waiter/now-panel";
 import { TablesPanel } from "@/components/waiter/tables-panel";
+import { useArrivalAnnouncer } from "@/hooks/use-arrival-announcer";
 import { useAttentionAlert } from "@/hooks/use-attention-alert";
 import { useStaffCommand } from "@/hooks/use-staff-command";
 import { useStaffOverview } from "@/hooks/use-staff-overview";
 import { useWakeLock } from "@/hooks/use-wake-lock";
-import { tableBoard, waiterAttention } from "@/lib/selectors";
+import { activeCalls, pendingApprovals, pickupQueue, tableBoard, waiterAttention } from "@/lib/selectors";
 import { TabBar } from "@/components/ui/tab-bar";
 import { ClockIcon, TablesIcon } from "@/components/ui/icons";
 
@@ -25,6 +26,25 @@ export const WaiterApp = () => {
   const sessions = state.status === "ready" ? state.data.sessions : [];
   const attention = waiterAttention(sessions);
   const { soundOn, toggleSound } = useAttentionAlert(attention);
+  // o que chegou de novo, para o leitor de tela (o bipe e a contagem da aba não bastam)
+  const arrival = useArrivalAnnouncer(
+    [
+      ...pendingApprovals(sessions).map(({ session, tab }) => ({
+        id: `tab:${tab.id}`,
+        text: `Pedido para confirmar: ${session.table.label}, ${tab.customerName}`,
+      })),
+      ...pickupQueue(sessions)
+        .filter(({ item }) => item.status === "ready")
+        .map(({ table, item }) => ({ id: `item:${item.id}`, text: `Pronto para retirar: ${item.nameSnapshot}, ${table.label}` })),
+      ...activeCalls(sessions)
+        .filter(({ call }) => call.status === "open")
+        .map(({ table, tabName, call }) => ({
+          id: `call:${call.id}`,
+          text: `Novo chamado: ${table.label}${tabName ? `, ${tabName}` : ""}`,
+        })),
+    ],
+    state.status === "ready",
+  );
   useWakeLock(state.status === "ready");
 
   if (state.status === "loading") {
@@ -83,6 +103,9 @@ export const WaiterApp = () => {
       </div>
 
       <main id="conteudo" className="mx-auto w-full max-w-5xl flex-1 px-4 py-5">
+        <p role="status" className="sr-only">
+          {arrival}
+        </p>
         {message && (
           <p className="mb-4 rounded-2xl bg-danger-soft p-3 text-sm font-medium text-danger" role="alert">
             {message}

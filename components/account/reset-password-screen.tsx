@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { AuthCard, AuthError, AuthNotice, BackToSignIn, TEXT_LINK } from "@/components/account/auth-card";
-import { BUTTON, INPUT, LABEL } from "@/components/ui/styles";
+import { PasswordInput } from "@/components/ui/password-input";
+import { BUTTON, LABEL } from "@/components/ui/styles";
 import { useSearchParams } from "@/hooks/use-search-params";
 import { authClient } from "@/lib/auth/client";
 import { PASSWORD_MIN } from "@/lib/auth/config";
@@ -27,7 +28,7 @@ export const ResetPasswordScreen = () => {
     if (done)
       return (
         <>
-          <AuthNotice>Senha alterada. Os outros aparelhos saíram da conta; entre com a senha nova.</AuthNotice>
+          <AuthNotice focus>Senha alterada. Os outros aparelhos saíram da conta; entre com a senha nova.</AuthNotice>
           <BackToSignIn label="Entrar" />
         </>
       );
@@ -55,6 +56,7 @@ export const ResetPasswordScreen = () => {
 type FormProps = { token: string; onDone: () => void; onExpired: () => void };
 
 const NewPasswordForm = ({ token, onDone, onExpired }: FormProps) => {
+  const inputId = useId();
   const hintId = useId();
   const errorId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -88,22 +90,21 @@ const NewPasswordForm = ({ token, onDone, onExpired }: FormProps) => {
   return (
     <form method="post" noValidate onSubmit={submit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <label className="flex flex-col gap-2">
-          <span className={LABEL}>Senha nova</span>
-          <input
-            ref={input}
-            className={INPUT}
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            aria-invalid={fieldError ? true : undefined}
-            aria-describedby={fieldError ? `${hintId} ${errorId}` : hintId}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              if (fieldError) setFieldError(undefined);
-            }}
-          />
+        <label htmlFor={inputId} className={LABEL}>
+          Senha nova
         </label>
+        <PasswordInput
+          ref={input}
+          id={inputId}
+          autoComplete="new-password"
+          value={password}
+          aria-invalid={fieldError ? true : undefined}
+          aria-describedby={fieldError ? `${hintId} ${errorId}` : hintId}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            if (fieldError) setFieldError(undefined);
+          }}
+        />
         <p id={hintId} className="text-sm text-muted">
           Pelo menos {PASSWORD_MIN} caracteres.
         </p>
@@ -114,7 +115,7 @@ const NewPasswordForm = ({ token, onDone, onExpired }: FormProps) => {
         )}
       </div>
       {formError && <AuthError>{formError}</AuthError>}
-      <button type="submit" disabled={sending} className={BUTTON.primary}>
+      <button type="submit" aria-disabled={sending} className={BUTTON.primary}>
         {sending ? "Salvando…" : "Salvar senha"}
       </button>
     </form>

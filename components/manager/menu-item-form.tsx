@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CameraIcon } from "@/components/ui/icons";
 import { MenuPhoto } from "@/components/ui/menu-photo";
 import { BUTTON, INPUT, LABEL, SELECT } from "@/components/ui/styles";
@@ -34,9 +34,17 @@ export const MenuItemForm = ({ categories, item, categoryId, busy, onSubmit, onC
   const [station, setStation] = useState<Station>(item?.station ?? "kitchen");
   const [category, setCategory] = useState(item?.categoryId ?? categoryId);
   const [message, setMessage] = useState("");
+  const nameInput = useRef<HTMLInputElement>(null);
+  const blocked = busy || !name.trim() || !price.trim();
+
+  // o formulário abre no lugar do item (ou do "+ Novo item"): o foco entra no primeiro campo
+  useEffect(() => {
+    nameInput.current?.focus();
+  }, []);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (blocked) return;
     const priceCents = parseCents(price);
     if (priceCents === null || priceCents > MENU_LIMITS.maxPriceCents) {
       setMessage("Digite o preço em reais, como 12,50.");
@@ -69,6 +77,7 @@ export const MenuItemForm = ({ categories, item, categoryId, busy, onSubmit, onC
       <label className="flex flex-col gap-1">
         <span className={LABEL}>Nome</span>
         <input
+          ref={nameInput}
           className={INPUT}
           required
           maxLength={MENU_LIMITS.itemName}
@@ -132,7 +141,7 @@ export const MenuItemForm = ({ categories, item, categoryId, busy, onSubmit, onC
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={BUTTON.primary} disabled={busy || !name.trim() || !price.trim()}>
+        <button type="submit" className={BUTTON.primary} aria-disabled={blocked}>
           {item ? "Salvar item" : "Adicionar item"}
         </button>
         <button type="button" className={BUTTON.ghost} onClick={onCancel}>

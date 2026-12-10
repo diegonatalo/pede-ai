@@ -5,6 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import { TEXT_LINK } from "@/components/account/auth-card";
 import { CheckEmail } from "@/components/account/check-email";
 import { CenteredScreen } from "@/components/ui/centered-screen";
+import { PasswordInput } from "@/components/ui/password-input";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { authClient } from "@/lib/auth/client";
 import { PASSWORD_MIN, USER_NAME_MAX } from "@/lib/auth/config";
@@ -27,6 +28,7 @@ const goToAccount = () =>
  * confirmado pelo link antes de entrar: o cadastro não abre sessão e mostra "Confira seu e-mail".
  */
 export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => void }) => {
+  const passwordId = useId();
   const passwordHintId = useId();
   const [mode, setMode] = useState<Mode>("sign-in");
   const [name, setName] = useState("");
@@ -49,6 +51,7 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (sending) return;
     setSending(true);
     setMessage("");
     const address = email.trim();
@@ -157,19 +160,18 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
           />
         </label>
         <div className="flex flex-col gap-2">
-          <label className="flex flex-col gap-2">
-            <span className={LABEL}>Senha</span>
-            <input
-              className={INPUT}
-              type="password"
-              autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
-              minLength={mode === "sign-up" ? PASSWORD_MIN : undefined}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-describedby={mode === "sign-up" ? passwordHintId : undefined}
-            />
+          <label htmlFor={passwordId} className={LABEL}>
+            Senha
           </label>
+          <PasswordInput
+            id={passwordId}
+            autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
+            minLength={mode === "sign-up" ? PASSWORD_MIN : undefined}
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            aria-describedby={mode === "sign-up" ? passwordHintId : undefined}
+          />
           {mode === "sign-up" && (
             <p id={passwordHintId} className="text-sm text-muted">
               Pelo menos {PASSWORD_MIN} caracteres.
@@ -205,7 +207,7 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
             {message}
           </p>
         )}
-        <button type="submit" className={BUTTON.primary} disabled={sending}>
+        <button type="submit" className={BUTTON.primary} aria-disabled={sending}>
           {sending ? "Aguarde…" : mode === "sign-in" ? "Entrar na conta" : "Criar minha conta"}
         </button>
         {mode === "sign-in" && (

@@ -1,5 +1,6 @@
 import type { CustomerIdentity, StaffIdentity } from "@/lib/api/identity";
 import { LIMITS } from "@/lib/store/input";
+import { secondsUntil, waitText } from "@/lib/wait";
 import type { Result, StoreError } from "@/types/store";
 
 export type ApiError =
@@ -69,6 +70,9 @@ const STATUS: Record<ApiError, number> = {
   locked: 429,
 };
 
+/** Texto do bloqueio do código da mesa, com o tempo por extenso ("5 minutos"). */
+export const joinLockedMessage = (wait: string) => `Muitas tentativas. Espere ${wait} e peça ajuda ao garçom.`;
+
 /** Mensagem para a pessoa ver na tela. */
 export const ERROR_MESSAGES: Record<ApiError, string> = {
   invalid_input: "Confira os dados e tente de novo.",
@@ -109,7 +113,7 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   menu_full: "O cardápio chegou ao limite de 30 categorias ou 300 itens.",
   conflict: "Outra pessoa mexeu nesta mesa ao mesmo tempo. Tente de novo.",
   unsupported_media_type: "Envie os dados em JSON.",
-  locked: "Muitas tentativas. Espere alguns minutos e peça ajuda ao garçom.",
+  locked: joinLockedMessage("alguns minutos"),
 };
 
 export const error = (code: ApiError, extra: Partial<ApiResult> = {}): ApiResult => ({
@@ -117,6 +121,26 @@ export const error = (code: ApiError, extra: Partial<ApiResult> = {}): ApiResult
   body: { error: code, message: ERROR_MESSAGES[code] },
   ...extra,
 });
+
+/**
+ * Bloqueio por excesso de erros (código da mesa, PIN da equipe). Com `retryAt` (ms), a mensagem
+ * diz o tempo exato de espera e a resposta leva `retryAfter` (segundos), para a tela mostrar
+ * também a hora em que libera. Sem ele (não deveria acontecer), fica "alguns minutos".
+ */
+export const lockedError = (
+  retryAt: number | null | undefined,
+  now: number,
+  message: (wait: string) => string = joinLockedMessage,
+): ApiResult => {
+  if (retryAt === null || retryAt === undefined || retryAt <= now) {
+    return { status: STATUS.locked, body: { error: "locked", message: message("alguns minutos") } };
+  }
+  const retryAfter = secondsUntil(retryAt, now);
+  return {
+    status: STATUS.locked,
+    body: { error: "locked", message: message(waitText(retryAfter)), retryAfter },
+  };
+};
 
 export const success = (body: unknown, extra: Partial<ApiResult> = {}): ApiResult => ({
   status: 200,

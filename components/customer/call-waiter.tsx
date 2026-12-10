@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
 import { CALL_REASON_LABEL, CALL_STATUS_LABEL } from "@/lib/labels";
 import { LIMITS } from "@/lib/store/input";
@@ -22,34 +23,48 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
+  // aviso para o leitor de tela ("Garçom chamado"), numa região que já existe
+  const [status, setStatus] = useState("");
+  const title = useRef<HTMLHeadingElement>(null);
+  const focusAfter = useFocusAfter();
 
   const active = view.calls.filter((call) => call.status !== "resolved");
+  const blocked = sending || !tabId;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!tabId) return;
+    if (blocked) return;
     setSending(true);
     setMessage("");
+    setStatus("");
     const response = await apiRequest("/api/customer/calls", {
       method: "POST",
       body: { tabId, reason, message: text },
     });
     setSending(false);
-    if (response.ok) setText("");
-    else setMessage(response.message);
+    if (response.ok) {
+      setText("");
+      setStatus("Garçom chamado. Ele já foi avisado.");
+    } else setMessage(response.message);
     await refresh();
   };
 
   const giveUp = async (callId: string) => {
     await apiRequest(`/api/customer/calls/${callId}/status`, { method: "POST", body: { to: "resolved" } });
+    setStatus("Chamado cancelado.");
     await refresh();
+    // o chamado (e o botão) some: o foco vai para o título da seção
+    focusAfter(() => title.current);
   };
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>
-      <h2 id={titleId} className="text-xl font-bold">
+      <h2 ref={title} id={titleId} tabIndex={-1} className="text-xl font-bold">
         Chamar o garçom
       </h2>
+      <p role="status" className="sr-only">
+        {status}
+      </p>
 
       {active.length > 0 && (
         <ul className="flex flex-col gap-2" aria-label="Chamados em andamento">
@@ -106,7 +121,7 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
             {message}
           </p>
         )}
-        <button type="submit" className={BUTTON.primary} disabled={sending || !tabId}>
+        <button type="submit" className={BUTTON.primary} aria-disabled={blocked}>
           {sending ? "Chamando…" : "Chamar o garçom"}
         </button>
       </form>

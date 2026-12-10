@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD, EMPTY, INPUT, LABEL } from "@/components/ui/styles";
 import type { StaffRole } from "@/lib/api/identity";
@@ -30,6 +30,8 @@ export const StaffLogin = ({ role, onLoggedIn }: Props) => {
   const [pin, setPin] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const pinInput = useRef<HTMLInputElement>(null);
+  const blocked = sending || !staffId || pin.length === 0;
 
   useEffect(() => {
     let current = true;
@@ -50,6 +52,7 @@ export const StaffLogin = ({ role, onLoggedIn }: Props) => {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (blocked) return;
     setSending(true);
     setMessage("");
     const response = await apiRequest("/api/staff/login", { method: "POST", body: { role, staffId, pin } });
@@ -58,6 +61,8 @@ export const StaffLogin = ({ role, onLoggedIn }: Props) => {
     else {
       setMessage(response.message);
       setPin("");
+      // o PIN foi apagado: o foco volta ao campo, para digitar de novo
+      pinInput.current?.focus();
     }
   };
 
@@ -116,6 +121,7 @@ export const StaffLogin = ({ role, onLoggedIn }: Props) => {
             <label className="flex flex-col gap-2">
               <span className={LABEL}>PIN</span>
               <input
+                ref={pinInput}
                 className={`${INPUT} text-center font-mono text-2xl tracking-[0.5em]`}
                 type="password"
                 inputMode="numeric"
@@ -130,7 +136,7 @@ export const StaffLogin = ({ role, onLoggedIn }: Props) => {
                 {message}
               </p>
             )}
-            <button type="submit" className={BUTTON.primary} disabled={sending || !staffId || pin.length === 0}>
+            <button type="submit" className={BUTTON.primary} aria-disabled={blocked}>
               {sending ? "Entrando…" : "Entrar"}
             </button>
           </>

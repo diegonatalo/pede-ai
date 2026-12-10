@@ -15,9 +15,11 @@ describe("CreateTabForm", () => {
     render(<CreateTabForm mode="self" onCreated={onCreated} />);
 
     const submit = screen.getByRole("button", { name: "Abrir comanda" });
-    expect(submit).toBeDisabled();
+    // `aria-disabled`, não `disabled`: o botão continua focável e o clique é ignorado
+    expect(submit).toHaveAttribute("aria-disabled", "true");
     await userEvent.type(screen.getByLabelText("Como podemos te chamar?"), "Ana e Rui");
-    expect(screen.getByRole("button", { name: "Uma pessoa a menos" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Uma pessoa a menos" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Uma pessoa a menos" }));
     await userEvent.click(screen.getByRole("button", { name: "Uma pessoa a mais" }));
     await userEvent.click(submit);
 

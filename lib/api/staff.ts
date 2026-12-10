@@ -8,7 +8,7 @@ import {
   type StaffIdentity,
   type StaffRole,
 } from "@/lib/api/identity";
-import { error, fromResult, success, type ApiResult } from "@/lib/api/result";
+import { error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
 import {
   activeBody,
   availabilityBody,
@@ -45,8 +45,19 @@ import type { Store } from "@/types/store";
 const canUseScreen = (member: StaffMember, screen: StaffRole) => member.role === screen || member.role === "manager";
 
 /** O texto padrão do bloqueio fala com o cliente da mesa; aqui quem lê é a equipe. */
-export const STAFF_LOCKED_MESSAGE = "Muitos PINs errados para esta pessoa. Espere alguns minutos e confira o seu PIN com o gerente.";
-const staffLocked = () => error("locked", { body: { error: "locked", message: STAFF_LOCKED_MESSAGE } });
+export const staffLockedMessage = (wait: string) =>
+  `Muitos PINs errados para esta pessoa. Espere ${wait} e confira o seu PIN com o gerente.`;
+/** Sem saber até quando (não deveria acontecer): o texto sem o tempo. */
+export const STAFF_LOCKED_MESSAGE = staffLockedMessage("alguns minutos");
+
+/** Bloqueio que acaba em `retryAt` (ms): a mensagem diz quanto falta. Com mais de um, vale o mais longo. */
+const staffLocked = (now: number, ...retryAt: (number | null | undefined)[]) => {
+  const known = retryAt.filter((value): value is number => typeof value === "number");
+  return lockedError(known.length > 0 ? Math.max(...known) : null, now, staffLockedMessage);
+};
+
+/** O próximo PIN errado bloqueia: a tela avisa antes, e não só depois. */
+export const STAFF_LAST_TRY_MESSAGE = "PIN errado. Mais um erro bloqueia o login desta pessoa.";
 
 /**
  * Quem aparece na tela de entrada de uma tela da equipe: as pessoas ativas que podem usá-la
@@ -82,22 +93,33 @@ export const staffLogin = async (
   const input = parseWith(staffLoginBody, body);
   if (!input) return error("invalid_input");
   const level = guard ? await guard.claim() : "ok";
-  if (level === "blocked") return staffLocked();
+  if (level === "blocked") return staffLocked(now, await guard?.overUntil?.());
   const person = personGuard?.(input.staffId);
   if (person && !(await person.claim())) {
     // Nem chegou a conferir: a tentativa não conta contra o endereço.
     await guard?.refund();
-    return staffLocked();
+    return staffLocked(now, (await person.peek?.())?.until);
   }
   const result = await store.verifyStaffPin(input.staffId, input.pin.trim());
-  // Só PIN errado conta contra o endereço: o resto devolve as tentativas reservadas.
-  if (result.ok || result.error !== "wrong_pin") {
+  // Só PIN errado conta contra o endereço (também o que acabou de bloquear a pessoa): o resto
+  // devolve as tentativas reservadas.
+  const wrongPin = !result.ok && (result.error === "wrong_pin" || result.wrong === true);
+  if (!wrongPin) {
     await guard?.refund();
     await person?.refund();
   }
   if (!result.ok) {
-    const lockedOut = result.error === "locked" || (level === "over" && result.error === "wrong_pin");
-    return lockedOut ? staffLocked() : error(result.error);
+    if (result.error !== "locked" && result.error !== "wrong_pin") return error(result.error);
+    // Este erro pode ter acabado de bloquear (a pessoa, ou esta pessoa a partir deste endereço):
+    // a resposta já diz que bloqueou e até quando, em vez de "PIN errado".
+    const personWindow = wrongPin ? await person?.peek?.() : null;
+    const personUntil = personWindow && personWindow.remaining <= 0 ? personWindow.until : null;
+    const addressUntil = level === "over" ? ((await guard?.overUntil?.()) ?? null) : null;
+    if (result.error === "locked" || personUntil !== null || level === "over") {
+      return staffLocked(now, result.retryAt, personUntil, addressUntil);
+    }
+    const lastTry = result.lockAfterNext || personWindow?.remaining === 1;
+    return lastTry ? error("wrong_pin", { body: { error: "wrong_pin", message: STAFF_LAST_TRY_MESSAGE } }) : error("wrong_pin");
   }
   const member = result.value;
   if (!canUseScreen(member, input.role)) return error("wrong_screen");

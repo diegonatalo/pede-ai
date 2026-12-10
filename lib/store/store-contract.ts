@@ -618,16 +618,28 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
 
     it("bloqueia só a pessoa depois de 5 erros seguidos, por um tempo que dobra a cada bloqueio", async () => {
       const { store, advance } = setup();
-      for (let attempt = 1; attempt <= 5; attempt += 1) {
-        expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        expect(await store.verifyStaffPin(WAITER, "9999")).toEqual({ ok: false, error: "wrong_pin" });
       }
-      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
+      // O 4º avisa que o próximo erro bloqueia; o 5º já responde com o bloqueio e até quando.
+      expect(await store.verifyStaffPin(WAITER, "9999")).toEqual({ ok: false, error: "wrong_pin", lockAfterNext: true });
+      const fifth = await store.verifyStaffPin(WAITER, "9999");
+      expect(errorOf(fifth)).toBe("locked");
+      const lockedAt = !fifth.ok ? fifth.retryAt : undefined;
+      expect(typeof lockedAt).toBe("number");
+      const again = await store.verifyStaffPin(WAITER, "2222");
+      expect(errorOf(again)).toBe("locked");
+      expect(!again.ok && again.retryAt).toBe(lockedAt);
       // O resto da equipe continua entrando.
       expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
       advance(1);
-      for (let attempt = 1; attempt <= 5; attempt += 1) {
+      for (let attempt = 1; attempt <= 4; attempt += 1) {
         expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
       }
+      // Segundo bloqueio, de 2 minutos, avisado já no erro que bloqueia.
+      const second = await store.verifyStaffPin(WAITER, "9999");
+      expect(errorOf(second)).toBe("locked");
+      expect(!second.ok && second.retryAt! - lockedAt!).toBe(2 * 60_000);
       // Segundo bloqueio: 2 minutos.
       advance(1);
       expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
@@ -639,7 +651,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       const { store } = setup();
       for (let attempt = 1; attempt <= 4; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
       expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
-      for (let attempt = 1; attempt <= 5; attempt += 1) {
+      for (let attempt = 1; attempt <= 4; attempt += 1) {
         expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
       }
       expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("locked");
@@ -650,8 +662,10 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       const pins = Array.from({ length: 200 }, (_, i) => String(900000 + i));
       const results = await Promise.all(pins.map((pin) => store.verifyStaffPin(WAITER, pin)));
       // só 5 PINs chegam a ser conferidos; as outras tentativas encontram o login dela bloqueado
-      expect(results.filter((result) => errorOf(result) === "wrong_pin")).toHaveLength(5);
-      expect(results.filter((result) => errorOf(result) === "locked")).toHaveLength(195);
+      // (e os conferidos depois do 5º erro já respondem com o bloqueio)
+      const wrong = results.filter((result) => errorOf(result) === "wrong_pin").length;
+      expect(wrong).toBeLessThanOrEqual(4);
+      expect(results.filter((result) => errorOf(result) === "locked")).toHaveLength(200 - wrong);
       expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
       expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
     });

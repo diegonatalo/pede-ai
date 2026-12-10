@@ -54,7 +54,8 @@ describe("SiteFooter", () => {
   it("abre links externos em outra aba", () => {
     render(<SiteFooter privacy sourceUrl="https://github.com/x/y" />);
     expect(screen.getByRole("link", { name: "Privacidade" })).toHaveAttribute("href", "/privacidade");
-    const source = screen.getByRole("link", { name: "Código" });
+    // o nome avisa a nova aba para quem usa leitor de tela
+    const source = screen.getByRole("link", { name: /^Código.*abre em nova aba/ });
     expect(source).toHaveAttribute("target", "_blank");
     expect(source).toHaveAttribute("rel", "noopener noreferrer");
   });

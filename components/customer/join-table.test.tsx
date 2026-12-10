@@ -30,7 +30,7 @@ describe("JoinTable", () => {
 
     const input = await screen.findByLabelText("Código da mesa");
     const submit = screen.getByRole("button", { name: "Entrar na mesa" });
-    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-disabled", "true");
     // Só aceita números, até quatro.
     await userEvent.type(input, "12a345");
     expect(input).toHaveValue("1234");

@@ -33,6 +33,23 @@ describe("MenuList", () => {
     expect(screen.getByRole("button", { name: "Adicionar Chope" })).toBeInTheDocument();
   });
 
+  it("leva o foco para o botão novo do item, e não para o <body>", async () => {
+    render(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar Chope" }));
+    expect(screen.getByRole("button", { name: "Mais um Chope" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Tirar um Chope" }));
+    expect(screen.getByRole("button", { name: "Adicionar Chope" })).toHaveFocus();
+  });
+
+  it("anuncia a busca sem resultado numa região que já existe", async () => {
+    render(<Harness />);
+    const status = screen.getAllByRole("status").find((element) => element.tagName === "P");
+    if (!status) throw new Error("sem região de status");
+    expect(status).toBeEmptyDOMElement();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Buscar no cardápio" }), "xyzxyz");
+    expect(status).toHaveTextContent("Nada encontrado para “xyzxyz”.");
+  });
+
   it("mostra esgotado sem botão de adicionar", () => {
     render(<Harness />);
     const card = screen.getByRole("heading", { name: "Tiramisù" }).closest("li");

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
 import type { Api, ApiResponse } from "@/lib/api-client";
@@ -20,6 +20,8 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const blocked = sending || code.length !== 4;
 
   const apply = (response: ApiResponse<TableStatus>) => {
     if (response.ok) setStatus(response.data.table ? response.data : "missing");
@@ -42,6 +44,7 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (blocked) return;
     setSending(true);
     setMessage("");
     const response = await apiRequest(`/api/tables/${encodeURIComponent(tableId)}/join`, {
@@ -50,7 +53,11 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
     });
     setSending(false);
     if (response.ok) onJoined();
-    else setMessage(response.message);
+    else {
+      setMessage(response.message);
+      // o erro fica ligado ao campo, e o foco volta para ele
+      codeInput.current?.focus();
+    }
   };
 
   if (status === "missing") {
@@ -93,6 +100,7 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
       <label className="flex flex-col gap-2">
         <span className={LABEL}>Código da mesa</span>
         <input
+          ref={codeInput}
           className={`${INPUT} text-center font-mono text-2xl tracking-[0.5em]`}
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -108,7 +116,7 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
           {message}
         </p>
       )}
-      <button type="submit" className={BUTTON.primary} disabled={sending || code.length !== 4}>
+      <button type="submit" className={BUTTON.primary} aria-disabled={blocked}>
         {sending ? "Entrando…" : "Entrar na mesa"}
       </button>
       <p className="text-center text-xs text-muted">

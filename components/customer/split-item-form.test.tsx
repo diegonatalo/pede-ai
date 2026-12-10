@@ -30,6 +30,9 @@ const wine: OrderItem = {
   timeline: {},
 };
 
+/** O texto visível nas linhas (a região `status` repete os valores para o leitor de tela). */
+const VISIBLE = { ignore: "script, style, [role=status]" };
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -43,7 +46,9 @@ describe("SplitItemForm", () => {
     // Comanda paga não aparece.
     expect(screen.queryByLabelText("Zé")).not.toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Bia e Leo"));
-    expect(screen.getAllByText(/R\$\s64,50/)).toHaveLength(2);
+    expect(screen.getAllByText(/R\$\s64,50/, VISIBLE)).toHaveLength(2);
+    // e o leitor de tela ouve como ficou a divisão
+    expect(screen.getByRole("status")).toHaveTextContent(/Ana e Rui: 1 parte, R\$\s64,50; Bia e Leo: 1 parte, R\$\s64,50\./);
 
     await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
     expect(onDone).toHaveBeenCalledWith(true);
@@ -58,14 +63,20 @@ describe("SplitItemForm", () => {
     await userEvent.click(screen.getByLabelText("Bia e Leo"));
     await userEvent.click(screen.getByRole("button", { name: "Uma parte a mais para Ana e Rui" }));
     // 12900 em 2:1 → 8600 e 4300.
-    expect(screen.getByText(/R\$\s86,00/)).toBeInTheDocument();
-    expect(screen.getByText(/R\$\s43,00/)).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s86,00/, VISIBLE)).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s43,00/, VISIBLE)).toBeInTheDocument();
   });
 
   it("a sua comanda não sai da divisão: passar o item inteiro é com o garçom", async () => {
     render(<SplitItemForm item={wine} tabs={tabs} onDone={vi.fn()} />);
-    expect(screen.getByLabelText("Ana e Rui (você)")).toBeChecked();
-    expect(screen.getByLabelText("Ana e Rui (você)")).toBeDisabled();
+    const mine = screen.getByLabelText("Ana e Rui (você)");
+    // o formulário abre com o foco na primeira caixa, que diz por que está travada
+    expect(mine).toHaveFocus();
+    expect(mine).toBeChecked();
+    expect(mine).toHaveAttribute("aria-disabled", "true");
+    expect(mine).toHaveAccessibleDescription(/A sua comanda fica na divisão/);
+    await userEvent.click(mine);
+    expect(mine).toBeChecked();
     expect(screen.getByLabelText("Bia e Leo")).toBeEnabled();
   });
 
@@ -75,7 +86,7 @@ describe("SplitItemForm", () => {
     const moved = { ...wine, shares: [{ tabId: "b", parts: 1 }] };
     render(<SplitItemForm item={moved} tabs={tabs} onDone={onDone} />);
     await userEvent.click(screen.getByLabelText("Bia e Leo"));
-    expect(screen.getByRole("button", { name: "Salvar divisão" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Salvar divisão" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("Marque pelo menos uma comanda.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(onDone).toHaveBeenCalledWith(false);

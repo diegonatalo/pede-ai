@@ -29,9 +29,12 @@ type LegalPageProps = {
  * escondida), com as mesmas âncoras. Por isso o sumário usa `InPageLink`, que ignora a cópia
  * escondida, e a seção leva `aria-label` em vez de `aria-labelledby` com id. `useId()` não
  * resolveria: num Server Component cada página é renderizada à parte e as duas recebem o mesmo id.
+ *
+ * `wrap-break-word` quebra palavras longas (o e-mail de contato, um link) que fariam a página
+ * rolar para o lado em 320 px (WCAG 1.4.10).
  */
 export const LegalPage = ({ title, summary, updatedAt, sections, header }: LegalPageProps) => (
-  <main id="conteudo" className="mx-auto w-full max-w-3xl flex-1 px-6 py-16">
+  <main id="conteudo" className="mx-auto w-full max-w-3xl flex-1 px-6 py-16 wrap-break-word">
     {header}
     <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
     <p className="mt-3">{summary}</p>

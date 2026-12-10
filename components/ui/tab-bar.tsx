@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentType, SVGProps } from "react";
+import { useFixedBar } from "@/hooks/use-fixed-bar";
 import { cn } from "@/lib/cn";
 
 export type TabItem<T extends string> = {
@@ -30,8 +31,11 @@ type Props<T extends string> = {
 /** Navegação entre as seções de uma tela, com ícone, contagem e a seção atual marcada. */
 export const TabBar = <T extends string>({ items, current, onSelect, layout = "bottom", className }: Props<T>) => {
   const responsive = layout === "responsive";
+  // presa embaixo: o foco do teclado não pode ficar escondido atrás dela
+  const nav = useFixedBar("bottom");
   return (
     <nav
+      ref={nav}
       aria-label="Seções"
       className={cn(
         "fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg print:hidden",
