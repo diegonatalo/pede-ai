@@ -18,6 +18,8 @@ export type PushStore = {
   save(record: PushSubscriptionRecord): Promise<void>;
   /** Apaga a inscrição deste endereço, só se for do restaurante dado. */
   remove(endpoint: string, restaurantId: string): Promise<void>;
+  /** Apaga as inscrições de uma pessoa do restaurante (desativada ou removida da equipe). */
+  removeForStaff(staffId: string, restaurantId: string): Promise<void>;
   listForRestaurant(restaurantId: string): Promise<PushSubscriptionRecord[]>;
 };
 

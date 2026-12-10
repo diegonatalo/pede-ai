@@ -4,6 +4,7 @@ import {
   deleteOwnedRestaurants,
   deleteOwnRestaurant,
   enterAsOwner,
+  exportAccountData,
   listOwnRestaurants,
   type AccountDeps,
 } from "@/lib/api/account";
@@ -142,5 +143,51 @@ describe("excluir restaurante", () => {
     await deleteOwnedRestaurants(registry, ANA.id);
     expect(await registry.listByOwner(ANA.id)).toEqual([]);
     expect((await registry.listByOwner(RUI.id)).map((record) => record.slug)).toEqual(["do-rui"]);
+  });
+});
+
+describe("baixar meus dados", () => {
+  it("traz a conta e os restaurantes dela, sem senha, PIN nem código de mesa", async () => {
+    const { deps, registry, storeFor } = setup();
+    await createOwnRestaurant(deps, ANA, { name: "Cantina da Ana", slug: "cantina-da-ana" });
+    await createOwnRestaurant(deps, RUI, { name: "Bar do Rui", slug: "bar-do-rui" });
+    const [record] = (await registry.listByOwner(ANA.id)) as { id: string }[];
+    const store = storeFor(record.id);
+    const [table] = await store.listTables();
+    const opened = await store.openSession(table.id, "4321", "manager");
+    if (!opened.ok) throw new Error(opened.error);
+    await store.createTab({ sessionId: opened.value.id, customerName: "Bia", peopleCount: 2 }, "manager");
+
+    const profile = {
+      ...ANA,
+      email: "ana@exemplo.com",
+      createdAt: new Date("2026-11-01T10:00:00.000Z"),
+      termsVersion: "2026-11-01",
+      termsAcceptedAt: new Date("2026-11-01T10:00:00.000Z"),
+    };
+    const result = await exportAccountData(registry, storeFor, profile, new Date(NOW));
+    expect(result.status).toBe(200);
+    const data = result.body as {
+      app: string;
+      version: number;
+      account: Record<string, unknown>;
+      restaurants: { slug: string; team: Record<string, unknown>[]; sessions: { tabs: { customerName: string }[] }[] }[];
+    };
+    expect(data).toMatchObject({ app: "pede-ai", version: 1, exportedAt: new Date(NOW).toISOString() });
+    expect(data.account).toEqual({
+      name: "Ana",
+      email: "ana@exemplo.com",
+      createdAt: "2026-11-01T10:00:00.000Z",
+      termsVersion: "2026-11-01",
+      termsAcceptedAt: "2026-11-01T10:00:00.000Z",
+    });
+    // só os restaurantes da conta
+    expect(data.restaurants.map((entry) => entry.slug)).toEqual(["cantina-da-ana"]);
+    expect(data.restaurants[0].team).toEqual([
+      { name: "Ana", role: "manager", active: true, createdAt: new Date(NOW).toISOString() },
+    ]);
+    expect(data.restaurants[0].sessions[0].tabs.map((tab) => tab.customerName)).toEqual(["Bia"]);
+    const text = JSON.stringify(data);
+    for (const secret of ["818181", "4321", "pinKey", "joinCode", "password"]) expect(text).not.toContain(secret);
   });
 });

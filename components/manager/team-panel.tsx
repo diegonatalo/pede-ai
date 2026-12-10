@@ -30,8 +30,9 @@ const pinStatus = (member: TeamMember) => {
 
 /**
  * Equipe do restaurante: cadastrar quem trabalha, ver o PIN gerado uma vez só, trocar o PIN,
- * destravar quem errou o PIN (ou foi travado por outra pessoa) e desativar quem saiu. Pessoas
- * fixas do sistema aparecem, mas não podem ser alteradas (só destravadas).
+ * destravar quem errou o PIN (ou foi travado por outra pessoa), desativar quem saiu e, depois,
+ * remover de vez o nome de quem foi desativado. Pessoas fixas do sistema aparecem, mas não podem
+ * ser alteradas (só destravadas).
  */
 export const TeamPanel = ({ meId }: Props) => {
   const apiRequest = useApi();
@@ -42,10 +43,15 @@ export const TeamPanel = ({ meId }: Props) => {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  /** Pessoa desativada com a confirmação de "Remover" aberta. */
+  const [removing, setRemoving] = useState<string | null>(null);
   const pinBox = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const focusAfter = useFocusAfter();
+  /** O botão de uma ação (`data-action`) no cartão de uma pessoa da lista. */
+  const actionButton = (id: string, action: string) =>
+    list.current?.querySelector<HTMLElement>(`[data-action="${action}"][data-member="${CSS.escape(id)}"]`);
   /** O botão "Novo PIN" de uma pessoa da lista. */
   const pinButton = (id: string) => list.current?.querySelector<HTMLElement>(`[data-new-pin="${CSS.escape(id)}"]`);
   /** O PIN novo aparece em cima e só uma vez: o foco vai para ele. */
@@ -140,6 +146,27 @@ export const TeamPanel = ({ meId }: Props) => {
     });
     setBusy(null);
     if (!response.ok) setMessage(response.message);
+    await load();
+    restoreFocus();
+  };
+
+  const openRemove = (member: TeamMember, open: boolean) => {
+    setRemoving(open ? member.id : null);
+    focusAfter(() => actionButton(member.id, open ? "confirm-remove" : "remove"));
+  };
+
+  const remove = async (member: TeamMember) => {
+    if (busy) return;
+    // o cartão some: o foco vai para o cartão que ficou no lugar
+    const restoreFocus = keepFocusInList(document.activeElement);
+    setBusy(member.id);
+    setMessage("");
+    setNotice("");
+    const response = await apiRequest(`/api/staff/team/${member.id}/remove?role=manager`, { method: "POST" });
+    setBusy(null);
+    setRemoving(null);
+    if (!response.ok) setMessage(response.message);
+    else setNotice(`${member.name} saiu da equipe. O nome não fica mais guardado.`);
     await load();
     restoreFocus();
   };
@@ -265,6 +292,42 @@ export const TeamPanel = ({ meId }: Props) => {
                       {member.active ? "Desativar" : "Reativar"}
                     </button>
                   )}
+                  {!member.active && member.id !== meId && removing !== member.id && (
+                    <button
+                      type="button"
+                      className={cn(BUTTON.smallGhost, "text-danger")}
+                      data-action="remove"
+                      data-member={member.id}
+                      aria-disabled={busy === member.id}
+                      onClick={() => openRemove(member, true)}
+                      aria-label={`Remover ${member.name} da equipe`}
+                    >
+                      Remover
+                    </button>
+                  )}
+                </div>
+              )}
+              {removing === member.id && (
+                <div className="flex flex-col gap-2 rounded-2xl bg-danger-soft p-3">
+                  <p className="text-sm font-medium text-danger">
+                    O nome e o PIN de {member.name} saem do sistema de vez. Para trabalhar de novo, a pessoa precisa
+                    ser cadastrada outra vez.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={BUTTON.smallDanger}
+                      data-action="confirm-remove"
+                      data-member={member.id}
+                      aria-disabled={busy === member.id}
+                      onClick={() => void remove(member)}
+                    >
+                      Remover de vez
+                    </button>
+                    <button type="button" className={BUTTON.smallGhost} onClick={() => openRemove(member, false)}>
+                      Cancelar
+                    </button>
+                  </div>
                 </div>
               )}
             </li>

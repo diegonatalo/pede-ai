@@ -252,6 +252,12 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       return true;
     },
 
+    async deleteStaff(staffId, event) {
+      const current = state();
+      current.staff = current.staff.filter((entry) => entry.member.id !== staffId);
+      push(event);
+    },
+
     // Sem `await` entre ler e gravar: no processo, cada reserva acontece inteira, uma de cada vez.
     async claimStaffPinAttempt(staffId, nowMs, policy) {
       const entry = state().staff.find((candidate) => candidate.member.id === staffId);
@@ -304,12 +310,14 @@ export const createMemoryRegistry = (world: MemoryWorld): RestaurantRegistry => 
     async remove(restaurantId) {
       world.restaurants.delete(restaurantId);
     },
-    async anonymizeClosedBefore(cutoff) {
+    async anonymizeExpired({ closedBefore, openedBefore }) {
       let changed = 0;
       for (const state of world.restaurants.values()) {
         for (const record of state.sessions.values()) {
-          const { closedAt } = record.session;
-          if (record.session.status !== "closed" || !closedAt || closedAt >= cutoff) continue;
+          const { status, closedAt, openedAt } = record.session;
+          const expired =
+            status === "closed" ? closedAt !== undefined && closedAt < closedBefore : openedAt < openedBefore;
+          if (!expired) continue;
           for (const tab of record.tabs) {
             if (tab.customerName !== ANONYMOUS_NAME) {
               tab.customerName = ANONYMOUS_NAME;
@@ -384,6 +392,11 @@ export const createMemoryPushStore = (): PushStore => {
     },
     async remove(endpoint, restaurantId) {
       if (records.get(endpoint)?.restaurantId === restaurantId) records.delete(endpoint);
+    },
+    async removeForStaff(staffId, restaurantId) {
+      for (const [endpoint, record] of records) {
+        if (record.staffId === staffId && record.restaurantId === restaurantId) records.delete(endpoint);
+      }
     },
     async listForRestaurant(restaurantId) {
       return [...records.values()].filter((record) => record.restaurantId === restaurantId).map((record) => structuredClone(record));

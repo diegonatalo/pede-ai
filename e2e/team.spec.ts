@@ -42,6 +42,16 @@ test("o gerente cadastra um garçom, que entra com o próprio PIN e perde o aces
   await expect(waiter.getByLabel("PIN")).toBeVisible();
   expect(await loginNames(waiter)).not.toContain(name);
 
+  // Remover de vez: pede confirmação, e o nome sai da lista da equipe.
+  const team = manager.getByRole("list", { name: "Equipe" });
+  await manager.getByRole("button", { name: `Remover ${name} da equipe` }).click();
+  await manager.getByRole("button", { name: "Cancelar" }).click();
+  await expect(manager.getByRole("button", { name: `Remover ${name} da equipe` })).toBeFocused();
+  await manager.getByRole("button", { name: `Remover ${name} da equipe` }).click();
+  await manager.getByRole("button", { name: "Remover de vez" }).click();
+  await expect(manager.getByRole("status").getByText(`${name} saiu da equipe.`)).toBeVisible();
+  await expect(team.getByText(name, { exact: true })).toHaveCount(0);
+
   expect(errors).toEqual([]);
 });
 

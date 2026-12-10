@@ -50,7 +50,7 @@ test("a página inicial leva à política de privacidade", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("contentinfo").getByRole("link", { name: "Privacidade" }).click();
   await expect(page).toHaveURL("/privacidade");
-  await expect(page.getByText("30 dias depois que a mesa fecha")).toBeVisible();
+  await expect(page.getByText("30 dias depois que a mesa fecha").first()).toBeVisible();
 });
 
 test("a página inicial leva aos termos de uso, que levam à privacidade", async ({ page }) => {

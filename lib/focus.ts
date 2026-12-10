@@ -37,7 +37,8 @@ export const keepFocusInList = (origin: Element | null) => {
 
   return () =>
     afterRender(() => {
-      if (!focusLost()) return;
+      // a página (ou o ambiente de teste) pode ter sido desmontada antes do timer
+      if (typeof document === "undefined" || !focusLost()) return;
       if (list?.isConnected && index >= 0) {
         const cards = Array.from(list.children);
         const target = cards[Math.min(index, cards.length - 1)]?.querySelector<HTMLElement>(FOCUSABLE);

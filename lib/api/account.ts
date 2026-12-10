@@ -104,3 +104,62 @@ export const enterAsOwner = async (
   const seats = { ...(identity?.seats ?? {}), [seatKey(record.id, "manager")]: seat };
   return success({ slug: record.slug }, { staff: { seats, exp: nowMs + IDENTITY_TTL_MS } });
 };
+
+/** O que a conta tem além do id e do nome (da sessão do Better Auth). */
+export type AccountProfile = AccountUser & {
+  email: string;
+  createdAt?: Date | string;
+  termsVersion?: string | null;
+  termsAcceptedAt?: Date | string | null;
+};
+
+/** Formato do arquivo "Baixar meus dados". */
+export const ACCOUNT_EXPORT_VERSION = 1;
+/** Desde quando o arquivo traz as mesas: todas. */
+const SINCE_ALWAYS = "1970-01-01T00:00:00.000Z";
+
+const isoOrNull = (value: Date | string | null | undefined) =>
+  value === null || value === undefined ? null : new Date(value).toISOString();
+
+/**
+ * "Baixar meus dados" (LGPD, art. 18, V): a conta e tudo dos restaurantes dela, num JSON. Fica
+ * de fora o que é segredo e não é dado da pessoa: a senha (hash), os PINs e os códigos das mesas.
+ */
+export const exportAccountData = async (
+  registry: RestaurantRegistry,
+  storeFor: (restaurantId: string) => Store,
+  user: AccountProfile,
+  now: Date,
+): Promise<ApiResult> => {
+  const restaurants = [];
+  for (const record of await registry.listByOwner(user.id)) {
+    const store = storeFor(record.id);
+    const [restaurant, tables, menu, team, sessions] = await Promise.all([
+      store.getRestaurant(),
+      store.listTables(),
+      store.getMenu(),
+      store.listStaff("manager"),
+      store.listSessionsSince(SINCE_ALWAYS, "manager"),
+    ]);
+    restaurants.push({
+      ...restaurant,
+      tables,
+      menu,
+      team: team.ok ? team.value.map(({ name, role, active, createdAt }) => ({ name, role, active, createdAt })) : [],
+      sessions: sessions.ok ? sessions.value : [],
+    });
+  }
+  return success({
+    app: "pede-ai",
+    version: ACCOUNT_EXPORT_VERSION,
+    exportedAt: now.toISOString(),
+    account: {
+      name: user.name,
+      email: user.email,
+      createdAt: isoOrNull(user.createdAt),
+      termsVersion: user.termsVersion ?? null,
+      termsAcceptedAt: isoOrNull(user.termsAcceptedAt),
+    },
+    restaurants,
+  });
+};

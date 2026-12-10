@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId } from "react";
+import { AccountData } from "@/components/account/account-data";
 import { DeleteAccount } from "@/components/account/delete-account";
 import { OwnRestaurants } from "@/components/account/own-restaurants";
 import { TermsGate } from "@/components/account/terms-gate";
@@ -62,6 +63,7 @@ export const AccountApp = () => {
         <h2 id={privacyTitleId} className="text-lg font-bold">
           Seus dados
         </h2>
+        <AccountData name={account.name} onSaved={() => void refresh()} />
         <p className="text-sm text-muted">
           Você pode excluir a conta quando quiser. Os restaurantes dela e tudo o que eles guardam são apagados junto.
         </p>

@@ -5,9 +5,13 @@ import { releaseClockText, waitText } from "@/lib/wait";
 const PASSWORD_MAX = 128;
 
 /** Mensagens em português para os códigos de erro do Better Auth que a tela pode receber. */
+// Nenhuma mensagem diz se um e-mail tem conta (hoje o Better Auth nem devolve esses erros com a
+// confirmação de e-mail ligada; se um dia devolver, a tela continua sem revelar quem tem conta).
+const NOT_CREATED = "Não foi possível criar a conta com esses dados. Se você já tem conta, tente entrar.";
+
 const MESSAGES: Record<string, string> = {
-  USER_ALREADY_EXISTS: "Já existe uma conta com este e-mail. Entre com a sua senha.",
-  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "Já existe uma conta com este e-mail. Use outro ou entre com a sua senha.",
+  USER_ALREADY_EXISTS: NOT_CREATED,
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: NOT_CREATED,
   INVALID_EMAIL_OR_PASSWORD: "E-mail ou senha errados.",
   INVALID_EMAIL: "Este e-mail não parece válido.",
   INVALID_PASSWORD: "Senha errada.",
@@ -15,7 +19,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_NAME: "O nome precisa ter de 1 a 60 caracteres.",
   PASSWORD_TOO_SHORT: "A senha precisa ter pelo menos 8 caracteres.",
   PASSWORD_TOO_LONG: "A senha está longa demais.",
-  USER_NOT_FOUND: "Não achamos uma conta com este e-mail.",
+  USER_NOT_FOUND: "E-mail ou senha errados.",
   TERMS_NOT_ACCEPTED: "Para continuar, aceite os termos de uso.",
   FAILED_TO_CREATE_USER: "Não deu para criar a conta agora. Tente de novo.",
   EMAIL_NOT_VERIFIED: "Confirme seu e-mail antes de entrar. Enviamos um link novo para a sua caixa de entrada.",

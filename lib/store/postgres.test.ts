@@ -4,6 +4,10 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { purgeExpiredAuthData, UNCONFIRMED_ACCOUNT_DAYS } from "@/lib/auth-cleanup";
+import { AUTH_SCHEMA, withAuthModelsOnly } from "@/lib/auth/cleanup";
 import type { Db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { assertDevDatabase } from "@/lib/dev-database";
@@ -24,6 +28,7 @@ import { describeStoreContract } from "@/lib/store/store-contract";
 
 // Fora do Next, o `server-only` sempre lança: aqui ele não faz nada, como no servidor.
 vi.mock("server-only", () => ({}));
+vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 
 // Banco de TESTE, nunca o de produção: cada teste apaga todas as tabelas.
 // No Neon, use um banco separado (ex.: CREATE DATABASE pede_ai_dev_test, com as migrações aplicadas)
@@ -87,6 +92,56 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
   });
 
   describeRateLimiterContract((config) => createPostgresRateLimiter({ db, ...config }));
+
+  // A limpeza do login (lib/auth-cleanup.ts) pelo adaptador de verdade, com os nomes do pede-ai.
+  describe("limpeza do login", () => {
+    beforeEach(async () => {
+      await db.execute("TRUNCATE auth_verifications, auth_sessions, auth_accounts, auth_users CASCADE");
+    });
+
+    it("apaga sessões e links vencidos e cadastros nunca confirmados há 7 dias, e só eles", async () => {
+      const auth = betterAuth({
+        secret: "segredo-de-teste-com-tamanho-suficiente",
+        database: drizzleAdapter(db, { provider: "pg", schema: AUTH_SCHEMA }),
+      });
+      const now = Date.UTC(2026, 0, 20);
+      const daysAgo = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000);
+      const user = (id: string, emailVerified: boolean, createdAt: Date) => ({
+        id,
+        name: id,
+        email: `${id}@exemplo.com`,
+        emailVerified,
+        createdAt,
+        updatedAt: createdAt,
+      });
+      await db.insert(schema.authUsers).values([
+        user("confirmado-antigo", true, daysAgo(30)),
+        user("sem-confirmar-antigo", false, daysAgo(UNCONFIRMED_ACCOUNT_DAYS + 1)),
+        user("sem-confirmar-recente", false, daysAgo(1)),
+      ]);
+      const session = (id: string, expiresAt: Date) => ({
+        id,
+        token: id,
+        userId: "confirmado-antigo",
+        expiresAt,
+        ipAddress: "203.0.113.9",
+      });
+      await db.insert(schema.authSessions).values([session("vencida", daysAgo(1)), session("valendo", daysAgo(-1))]);
+      await db.insert(schema.authVerifications).values([
+        { id: "link-vencido", identifier: "reset", value: "confirmado-antigo", expiresAt: daysAgo(1) },
+        { id: "link-valendo", identifier: "reset", value: "confirmado-antigo", expiresAt: daysAgo(-1) },
+      ]);
+
+      const ctx = withAuthModelsOnly({ context: await auth.$context });
+      await purgeExpiredAuthData(ctx!.context.adapter, now);
+
+      const ids = async (table: typeof schema.authUsers | typeof schema.authSessions | typeof schema.authVerifications) =>
+        (await db.select({ id: table.id }).from(table)).map((row) => row.id).sort();
+      expect(await ids(schema.authUsers)).toEqual(["confirmado-antigo", "sem-confirmar-recente"]);
+      expect(await ids(schema.authSessions)).toEqual(["valendo"]);
+      expect(await ids(schema.authVerifications)).toEqual(["link-valendo"]);
+    });
+  });
 
   describe("com um segundo restaurante", () => {
     beforeEach(async () => {

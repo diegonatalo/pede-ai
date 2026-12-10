@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { memoryAdapter } from "better-auth/adapters/memory";
+import { waitUntil } from "@vercel/functions";
 import { ACCOUNT_EMAIL_RATE_LIMITS, accountEmails } from "@/lib/account-emails";
 import { deleteOwnedRestaurants } from "@/lib/api/account";
 import {
@@ -13,9 +14,10 @@ import {
   USER_NAME_MAX,
 } from "@/lib/auth/config";
 import { guardAccountRoutes, limitUser } from "@/lib/auth-guard";
+import { deleteAccountLeftovers, scheduleAuthCleanup } from "@/lib/auth-cleanup";
+import { AUTH_SCHEMA, withAuthModelsOnly } from "@/lib/auth/cleanup";
 import { createAuthRateLimit } from "@/lib/auth/rate-limit";
 import { db } from "@/lib/db";
-import { authAccounts, authSessions, authUsers, authVerifications } from "@/lib/db/schema";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { getRegistry, storeKind } from "@/lib/store";
 import { createPostgresAttemptCounter } from "@/lib/store/postgres";
@@ -31,7 +33,7 @@ const database = (env: Env) => {
   if (storeKind(env) === "postgres") {
     return drizzleAdapter(db, {
       provider: "pg",
-      schema: { user: authUsers, session: authSessions, account: authAccounts, verification: authVerifications },
+      schema: AUTH_SCHEMA,
       // o cadastro grava o usuário e a senha juntos: sem isso, uma falha deixa a conta sem senha
       transaction: true,
     });
@@ -104,8 +106,17 @@ export const createAuth = (env: Env = process.env) => {
             return { data: limitUser({ ...data, ...accepted }, USER_NAME_MAX) };
           },
         },
+        // o Better Auth deixa os links de troca de senha da conta excluída (lib/auth-cleanup.ts)
+        delete: { after: async (user, ctx) => deleteAccountLeftovers(user, ctx) },
       },
+      // Depois de cada login, no máximo uma vez por hora: apaga sessões e links vencidos e os
+      // cadastros nunca confirmados há 7 dias (lib/auth-cleanup.ts). As contagens de tentativas
+      // ficam em `rate_limits` e saem na rotina diária (lib/auth/cleanup.ts).
+      session: { create: { after: async (_session, ctx) => scheduleAuthCleanup(withAuthModelsOnly(ctx)) } },
     },
+    // Os e-mails saem depois da resposta: com conta ou sem, "esqueci minha senha" responde no
+    // mesmo tempo, sem revelar quem tem conta, e uma falha do Resend vai só para o log.
+    advanced: { backgroundTasks: { handler: waitUntil } },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD_MIN,

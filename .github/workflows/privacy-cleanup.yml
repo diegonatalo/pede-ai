@@ -1,8 +1,12 @@
 name: Limpeza de dados pessoais
 
 # Todo dia às 9h UTC (6h em Brasília). Apaga nomes das comandas, observações e recados das mesas
-# fechadas há mais de 30 dias (LGPD). O `vercel.json` segue o modelo do standard-kit, por isso o
-# agendamento fica aqui e não no Vercel Cron.
+# fechadas há mais de 30 dias e das esquecidas abertas há mais de 30 dias, as contagens de
+# tentativas velhas e, no login, sessões e links vencidos e cadastros não confirmados (LGPD).
+# O `vercel.json` segue o modelo do standard-kit, por isso o agendamento fica aqui e não no
+# Vercel Cron. A mesma rotina também roda depois das ações da equipe, no máximo uma vez por hora
+# (lib/privacy-cleanup.ts): se o GitHub desligar este agendamento (60 dias sem commits), a
+# limpeza continua enquanto o sistema for usado.
 on:
   schedule:
     - cron: "0 9 * * *"

@@ -20,6 +20,7 @@ import {
   setStaffItemShares,
   setStaffItemStatus,
   setStaffTabStatus,
+  removeTeamMember,
   setTeamActive,
   staffLogin,
   unlockTeamMember,
@@ -30,7 +31,7 @@ import {
   updateSettings,
 } from "@/lib/api/staff";
 import { SAMPLE_PINS } from "@/lib/seed-data";
-import { createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
+import { createMemoryPushStore, createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
 import type { OrderItem, Tab, TableSession } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
 
@@ -223,6 +224,35 @@ describe("equipe", () => {
     expect(errorOf(await setTeamActive(store, manager, member.id, { active: "não" }))).toBe("invalid_input");
     expect((await setTeamActive(store, manager, member.id, { active: false })).status).toBe(200);
     expect(((await getTeam(store, manager)).body as { active: boolean }[]).filter((entry) => !entry.active)).toHaveLength(1);
+  });
+
+  it("desativar apaga na hora os avisos no celular da pessoa; remover tira o nome da equipe", async () => {
+    const store = createMemoryStore();
+    const pushStore = createMemoryPushStore();
+    const { member } = (await createTeamMember(store, manager, { name: "Bruno", role: "waiter" })).body as { member: { id: string } };
+    const device = (endpoint: string, staffId: string) => ({
+      endpoint,
+      restaurantId: "demo",
+      staffId,
+      p256dh: "chave",
+      auth: "segredo",
+      createdAt: "2026-12-10T12:00:00.000Z",
+    });
+    await pushStore.save(device("https://push.example/bruno", member.id));
+    await pushStore.save(device("https://push.example/gerente", manager.staffId));
+
+    // ativa ainda não sai: primeiro desativa
+    expect(errorOf(await removeTeamMember(store, manager, member.id, pushStore))).toBe("forbidden");
+    expect((await setTeamActive(store, manager, member.id, { active: false }, pushStore)).status).toBe(200);
+    expect((await pushStore.listForRestaurant("demo")).map((entry) => entry.staffId)).toEqual([manager.staffId]);
+
+    expect(errorOf(await removeTeamMember(store, "waiter", member.id, pushStore))).toBe("forbidden");
+    expect((await removeTeamMember(store, manager, member.id, pushStore)).status).toBe(200);
+    const team = (await getTeam(store, manager)).body as { id: string; name: string }[];
+    expect(team.some((entry) => entry.id === member.id || entry.name === "Bruno")).toBe(false);
+    expect(errorOf(await removeTeamMember(store, manager, member.id, pushStore))).toBe("not_found");
+    // o dono nunca sai da equipe do próprio restaurante
+    expect(errorOf(await removeTeamMember(store, manager, "demo-owner", pushStore))).toBe("forbidden");
   });
 
   it("o PIN novo de outra pessoa não mexe no cookie de quem trocou", async () => {

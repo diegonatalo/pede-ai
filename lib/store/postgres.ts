@@ -606,6 +606,13 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       }
     },
 
+    async deleteStaff(staffId, event) {
+      await atomic(db, (tx) => [
+        tx.delete(staffMembers).where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),
+        tx.insert(events).values(eventRow(event, restaurantId)),
+      ] as const);
+    },
+
     // Um UPDATE só: a linha da pessoa fica travada durante ele, então duas tentativas ao mesmo
     // tempo nunca leem a mesma contagem. Sem linha de volta, o login dela está bloqueado.
     // O tempo do bloqueio é a conta de `staffPinLockMs` (lib/staff-pin.ts), feita no banco.
@@ -720,11 +727,17 @@ export const createPostgresRegistry = ({
         tx.delete(restaurants).where(eq(restaurants.id, restaurantId)),
       ] as const);
     },
-    async anonymizeClosedBefore(cutoff) {
+    async anonymizeExpired({ closedBefore, openedBefore }) {
       const old = db
         .select({ id: tableSessions.id })
         .from(tableSessions)
-        .where(and(eq(tableSessions.status, "closed"), lt(tableSessions.closedAt, cutoff)));
+        .where(
+          or(
+            and(eq(tableSessions.status, "closed"), lt(tableSessions.closedAt, closedBefore)),
+            // mesa esquecida aberta: o prazo conta de quando ela abriu
+            and(eq(tableSessions.status, "open"), lt(tableSessions.openedAt, openedBefore)),
+          ),
+        );
       const [renamed] = await atomic(db, (tx) => [
         tx
           .update(tabs)
@@ -829,6 +842,11 @@ export const createPostgresPushStore = ({ db }: { db: Db }): PushStore => {
       await db
         .delete(pushSubscriptions)
         .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.restaurantId, restaurantId)));
+    },
+    async removeForStaff(staffId, restaurantId) {
+      await db
+        .delete(pushSubscriptions)
+        .where(and(eq(pushSubscriptions.staffId, staffId), eq(pushSubscriptions.restaurantId, restaurantId)));
     },
     async listForRestaurant(restaurantId) {
       return db.select().from(pushSubscriptions).where(eq(pushSubscriptions.restaurantId, restaurantId));

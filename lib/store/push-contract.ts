@@ -35,5 +35,16 @@ export const describePushStoreContract = (makeStore: () => PushStore) => {
       await store.remove("https://push.example/b", "rest-b");
       expect(await store.listForRestaurant("rest-b")).toEqual([]);
     });
+
+    it("apaga todos os aparelhos de uma pessoa, só naquele restaurante", async () => {
+      const store = makeStore();
+      await store.save(record("https://push.example/celular", "demo", "s1"));
+      await store.save(record("https://push.example/tablet", "demo", "s1"));
+      await store.save(record("https://push.example/outra", "demo", "s2"));
+      await store.save(record("https://push.example/b", "rest-b", "s1"));
+      await store.removeForStaff("s1", "demo");
+      expect((await store.listForRestaurant("demo")).map((entry) => entry.endpoint)).toEqual(["https://push.example/outra"]);
+      expect((await store.listForRestaurant("rest-b")).map((entry) => entry.endpoint)).toEqual(["https://push.example/b"]);
+    });
   });
 };

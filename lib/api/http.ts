@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import type { AccountUser } from "@/lib/api/account";
+import type { AccountProfile, AccountUser } from "@/lib/api/account";
 import { readSessionSecret } from "@/lib/api/config";
 import {
   type CustomerIdentity,
@@ -11,7 +11,9 @@ import {
 import { error, type ApiResult } from "@/lib/api/result";
 import { parseCustomerIdentity, parseStaffIdentity } from "@/lib/api/schema";
 import { resolveStaffActor } from "@/lib/api/staff";
+import { privacyCleanupDeps } from "@/lib/api/privacy";
 import { getAuth } from "@/lib/auth/server";
+import { schedulePrivacyCleanup } from "@/lib/privacy-cleanup";
 import { signToken, verifyToken } from "@/lib/signed-token";
 import { getRegistry, getStore } from "@/lib/store";
 import type { Store } from "@/types/store";
@@ -155,6 +157,8 @@ export const handleStaff = async (
       if (!identity || !seat || !member?.active || seatPinVersion(seat) !== member.pinVersion) {
         return error("not_logged_in", { staff: withoutSeat(identity, key) });
       }
+      // a rotina de privacidade também roda depois do uso, sem depender só do agendador
+      schedulePrivacyCleanup(() => privacyCleanupDeps({ withAuth: false }));
       return run(resolved, body, restaurant.store, identity);
     },
     options,
@@ -166,7 +170,12 @@ export const handleStaff = async (
  */
 export const handleAccount = async (
   request: NextRequest,
-  run: (user: AccountUser, body: unknown, staff: StaffIdentity | null) => Promise<ApiResult> | ApiResult,
+  run: (
+    user: AccountUser,
+    body: unknown,
+    staff: StaffIdentity | null,
+    profile: AccountProfile,
+  ) => Promise<ApiResult> | ApiResult,
   { json = request.method !== "GET" }: Options = {},
 ) => {
   const parsed = await readBody(request, json);
@@ -174,7 +183,9 @@ export const handleAccount = async (
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session?.user) return respond(error("not_signed_in"));
   const user = { id: session.user.id, name: session.user.name };
-  return respond(await run(user, parsed.body, await readStaff(request)));
+  const { email, createdAt, termsVersion, termsAcceptedAt } = session.user;
+  const profile = { ...user, email, createdAt, termsVersion, termsAcceptedAt };
+  return respond(await run(user, parsed.body, await readStaff(request), profile));
 };
 
 /** Tira uma tela do cookie da equipe (`null` apaga o cookie se não sobrar nenhuma). */
