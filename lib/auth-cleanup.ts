@@ -28,22 +28,28 @@ export const RATE_LIMIT_KEEP_MS = 24 * 60 * 60 * 1000;
 const RUN_EVERY_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Apaga sessões e links vencidos, contagens paradas há um dia e contas nunca confirmadas. */
+/**
+ * Apaga sessões e links vencidos, contagens paradas há um dia e contas nunca confirmadas.
+ * Cada parte roda mesmo que outra falhe (um app sem o modelo `rateLimit` no Better Auth,
+ * por exemplo); no fim, a primeira falha é lançada.
+ */
 export async function purgeExpiredAuthData(adapter: Adapter, now = Date.now()): Promise<void> {
   const date = new Date(now);
-  await adapter.deleteMany({ model: "session", where: [{ field: "expiresAt", operator: "lt", value: date }] });
-  await adapter.deleteMany({ model: "verification", where: [{ field: "expiresAt", operator: "lt", value: date }] });
-  await adapter.deleteMany({
-    model: "rateLimit",
-    where: [{ field: "lastRequest", operator: "lt", value: now - RATE_LIMIT_KEEP_MS }],
-  });
-  await adapter.deleteMany({
-    model: "user",
-    where: [
-      { field: "emailVerified", value: false },
-      { field: "createdAt", operator: "lt", value: new Date(now - UNCONFIRMED_ACCOUNT_DAYS * DAY_MS) },
-    ],
-  });
+  const steps: { model: string; where: Where[] }[] = [
+    { model: "session", where: [{ field: "expiresAt", operator: "lt", value: date }] },
+    { model: "verification", where: [{ field: "expiresAt", operator: "lt", value: date }] },
+    { model: "rateLimit", where: [{ field: "lastRequest", operator: "lt", value: now - RATE_LIMIT_KEEP_MS }] },
+    {
+      model: "user",
+      where: [
+        { field: "emailVerified", value: false },
+        { field: "createdAt", operator: "lt", value: new Date(now - UNCONFIRMED_ACCOUNT_DAYS * DAY_MS) },
+      ],
+    },
+  ];
+  const failures: unknown[] = [];
+  for (const step of steps) await adapter.deleteMany(step).catch((error: unknown) => failures.push(error));
+  if (failures.length > 0) throw failures[0];
 }
 
 let lastRun = 0;

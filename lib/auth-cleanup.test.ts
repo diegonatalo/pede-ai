@@ -47,6 +47,15 @@ describe("purgeExpiredAuthData", () => {
       },
     ]);
   });
+
+  it("uma parte que falha não impede as outras", async () => {
+    deleteMany.mockImplementation(async ({ model }) => {
+      if (model === "rateLimit") throw new Error("Model rateLimit not found");
+      return 0;
+    });
+    await expect(purgeExpiredAuthData(ctx.context.adapter, NOW)).rejects.toThrow("rateLimit");
+    expect(deleteMany.mock.calls.map(([data]) => data.model)).toEqual(["session", "verification", "rateLimit", "user"]);
+  });
 });
 
 describe("scheduleAuthCleanup", () => {
