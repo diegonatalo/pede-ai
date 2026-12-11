@@ -26,14 +26,14 @@ const NOW = Date.parse("2026-11-18T20:00:00.000Z");
 
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
 
-/** Mesa 3 aberta com o código 1234 e dois celulares: o casal e a amiga. */
+/** Mesa 3 aberta com o código 123456 e dois celulares: o casal e a amiga. */
 const setup = async (options: EngineOptions = {}) => {
   const store: Store = createMemoryStore(options);
-  const opened = await store.openSession("mesa-3", "1234", "waiter");
+  const opened = await store.openSession("mesa-3", "123456", "waiter");
   if (!opened.ok) throw new Error(opened.error);
 
   const join = async () => {
-    const result = await joinTable(store, null, "mesa-3", { code: "1234" }, NOW);
+    const result = await joinTable(store, null, "mesa-3", { code: "123456" }, NOW);
     return result.customer as CustomerIdentity;
   };
   const openTab = async (identity: CustomerIdentity, customerName: string, peopleCount = 1) => {
@@ -56,34 +56,35 @@ describe("entrada na mesa", () => {
     const { store } = await setup();
     const open = await getTableStatus(store, "mesa-3");
     expect(open.body).toMatchObject({ open: true, table: { id: "mesa-3" } });
-    expect(JSON.stringify(open.body)).not.toContain("1234");
+    expect(JSON.stringify(open.body)).not.toContain("123456");
     expect((await getTableStatus(store, "mesa-1")).body).toMatchObject({ open: false });
     expect((await getTableStatus(store, "mesa-99")).body).toEqual({ table: null, open: false });
   });
 
   it("entra com o código certo e grava o cookie", async () => {
     const { store, sessionId } = await setup();
-    const result = await joinTable(store, null, "mesa-3", { code: " 1234 " }, NOW);
+    const result = await joinTable(store, null, "mesa-3", { code: " 123456 " }, NOW);
     expect(result.status).toBe(200);
     expect(result.customer).toMatchObject({ sessionId, tabIds: [] });
     expect(result.customer?.exp).toBeGreaterThan(NOW);
   });
 
-  it("o 5º código errado já bloqueia e diz o tempo exato de espera", async () => {
+  // SEG-PED-02: 5 códigos errados de 5 endereços travavam a mesa, e o código certo recebia `locked`.
+  it("erros de outros endereços nunca impedem o código certo de entrar", async () => {
     const { store } = await setup({ now: () => new Date(NOW) });
-    for (const code of ["0000", "0001", "0002", "0003"]) {
-      expect(errorOf(await joinTable(store, null, "mesa-3", { code }, NOW))).toBe("wrong_code");
+    const soft = createMemoryRateLimiter({ failures: 15, windowMs: 600_000 });
+    const hard = createMemoryRateLimiter({ failures: 30, windowMs: 600_000 });
+    const guardOf = (ip: string) =>
+      addressGuardFor(guardFor(soft, `join:${ip}`, () => NOW), guardFor(hard, `join-hard:${ip}`, () => NOW));
+    for (let ip = 1; ip <= 5; ip += 1) {
+      const wrong = await joinTable(store, null, "mesa-3", { code: `00000${ip}` }, NOW, guardOf(`ip-${ip}`));
+      expect(errorOf(wrong)).toBe("wrong_code");
     }
-    const locked = await joinTable(store, null, "mesa-3", { code: "0004" }, NOW);
-    expect(locked.status).toBe(429);
-    expect(locked.body).toEqual({
-      error: "locked",
-      message: "Muitas tentativas. Espere 5 minutos e peça ajuda ao garçom.",
-      retryAfter: 300,
-    });
-    // Dois minutos depois, o código certo ainda espera o resto: 3 minutos.
-    const later = await joinTable(store, null, "mesa-3", { code: "1234" }, NOW + 2 * 60_000);
-    expect(later.body).toMatchObject({ message: "Muitas tentativas. Espere 3 minutos e peça ajuda ao garçom.", retryAfter: 180 });
+    // Nem uma onda maior trava a mesa.
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      await joinTable(store, null, "mesa-3", { code: "999999" }, NOW, guardOf(`onda-${attempt}`));
+    }
+    expect((await joinTable(store, null, "mesa-3", { code: "123456" }, NOW, guardOf("cliente"))).status).toBe(200);
   });
 
   it("conta os códigos errados de quem tenta; passou do limite, só o certo entra; no teto, nem confere", async () => {
@@ -94,34 +95,34 @@ describe("entrada na mesa", () => {
     const guard = guardOf("join:x");
     const join = (code: string, tableId = "mesa-3") => joinTable(store, null, tableId, { code }, NOW, guard);
     // Código certo não conta como falha.
-    expect(errorOf(await join("1234"))).toBe("ok");
-    expect(errorOf(await join("0000"))).toBe("wrong_code");
-    expect(errorOf(await join("0001"))).toBe("wrong_code");
+    expect(errorOf(await join("123456"))).toBe("ok");
+    expect(errorOf(await join("000000"))).toBe("wrong_code");
+    expect(errorOf(await join("000001"))).toBe("wrong_code");
     // Passou do limite: o erro responde `locked` (com o fim da janela do endereço), mas quem sabe o
     // código (outra pessoa na mesma rede) entra.
-    expect((await join("0002")).body).toMatchObject({ error: "locked", retryAfter: 60 });
-    expect(errorOf(await join("1234"))).toBe("ok");
-    expect(errorOf(await join("0003"))).toBe("locked");
+    expect((await join("000002")).body).toMatchObject({ error: "locked", retryAfter: 60 });
+    expect(errorOf(await join("123456"))).toBe("ok");
+    expect(errorOf(await join("000003"))).toBe("locked");
     // No teto, nem o código certo é conferido.
-    expect(errorOf(await join("1234"))).toBe("locked");
+    expect(errorOf(await join("123456"))).toBe("locked");
     // Mesa fechada não conta (não é tentativa de código).
     const other = guardOf("join:y");
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      expect(errorOf(await joinTable(store, null, "mesa-1", { code: "1234" }, NOW, other))).toBe("session_closed");
+      expect(errorOf(await joinTable(store, null, "mesa-1", { code: "123456" }, NOW, other))).toBe("session_closed");
     }
-    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "1234" }, NOW, other))).toBe("ok");
+    expect(errorOf(await joinTable(store, null, "mesa-3", { code: "123456" }, NOW, other))).toBe("ok");
   });
 
   it("recusa código errado, mesa fechada e corpo inválido", async () => {
     const { store } = await setup();
-    expect(await joinTable(store, null, "mesa-3", { code: "0000" }, NOW)).toMatchObject({ status: 401 });
-    expect(errorOf(await joinTable(store, null, "mesa-1", { code: "1234" }, NOW))).toBe("session_closed");
-    expect(errorOf(await joinTable(store, null, "mesa-3", { codigo: "1234" }, NOW))).toBe("invalid_input");
+    expect(await joinTable(store, null, "mesa-3", { code: "000000" }, NOW)).toMatchObject({ status: 401 });
+    expect(errorOf(await joinTable(store, null, "mesa-1", { code: "123456" }, NOW))).toBe("session_closed");
+    expect(errorOf(await joinTable(store, null, "mesa-3", { codigo: "123456" }, NOW))).toBe("invalid_input");
   });
 
   it("mantém as comandas ao entrar de novo na mesma mesa", async () => {
     const { store, couple } = await setup();
-    const again = await joinTable(store, couple.identity, "mesa-3", { code: "1234" }, NOW);
+    const again = await joinTable(store, couple.identity, "mesa-3", { code: "123456" }, NOW);
     expect(again.customer?.tabIds).toEqual(couple.identity.tabIds);
   });
 });
@@ -333,7 +334,7 @@ describe("chamados e feed", () => {
   it("não acorda com mudanças de outra mesa", async () => {
     const { store, couple } = await setup();
     const { lastSeq } = (await getCustomerFeed(store, couple.identity, 0)).body as { lastSeq: number };
-    await store.openSession("mesa-5", "4321", "waiter");
+    await store.openSession("mesa-5", "432165", "waiter");
     const feed = (await getCustomerFeed(store, couple.identity, lastSeq)).body as { changed: boolean };
     expect(feed.changed).toBe(false);
   });

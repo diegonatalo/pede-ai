@@ -28,7 +28,7 @@ let counter = 0;
 const email = () => `dono${++counter}-${Date.now()}@exemplo.com`;
 const PASSWORD = "senha-forte-1";
 
-const subjectOf = (message: typeof verifyEmailMessage) => message({ name: "", url: "" }).subject;
+const subjectOf = (message: typeof verifyEmailMessage) => message({ url: "" }).subject;
 const SUBJECTS = {
   confirm: subjectOf(verifyEmailMessage),
   reset: subjectOf(resetPasswordMessage),
@@ -243,6 +243,39 @@ describe("esqueci minha senha", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("o mesmo endereço recebe poucos e-mails, mesmo com pedidos de IPs diferentes", async () => {
+    const { ACCOUNT_EMAIL_LIMITS } = await import("@/lib/account-emails");
+    // os limites como em produção (só ligam com NODE_ENV=production)
+    const limited = createAuth({
+      SESSION_SECRET: "segredo-de-teste-com-tamanho-suficiente",
+      NODE_ENV: "production",
+      PEDE_AI_STORE: "memory",
+    });
+    const address = email();
+    const call = (path: string, body: object, ip: string) =>
+      limited.handler(
+        new Request(`${ORIGIN}/api/auth/${path}`, {
+          method: "POST",
+          headers: { ...HEADERS, "content-type": "application/json", "x-vercel-forwarded-for": ip },
+          body: JSON.stringify(body),
+        }),
+      );
+    const created = await call(
+      "sign-up/email",
+      { name: "Ana", email: address, password: PASSWORD, termsVersion: TERMS_VERSION, callbackURL: "/confirmar-email" },
+      "203.0.113.200",
+    );
+    expect(created.status).toBe(200);
+    for (let i = 1; i <= 5; i++) {
+      const result = await call("request-password-reset", { email: address, redirectTo: "/redefinir-senha" }, `203.0.113.${i}`);
+      // a resposta é a mesma: o limite não revela nada
+      expect(result.status).toBe(200);
+    }
+    await vi.waitFor(() => expect(sent.filter((item) => item.to === address)).toHaveLength(ACCOUNT_EMAIL_LIMITS.perRecipient.max));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent.filter((item) => item.to === address)).toHaveLength(ACCOUNT_EMAIL_LIMITS.perRecipient.max);
+  });
+
   it("token inventado é recusado", async () => {
     expect((await post("reset-password", { newPassword: "senha-nova-456789", token: "inventado" })).code).toBe(
       "INVALID_TOKEN",
@@ -304,5 +337,14 @@ describe("regras da conta pela API (lib/auth-guard.ts)", () => {
     expect(memory().session.filter((row) => row.userId === id)).toEqual([]);
     expect(memory().account.filter((row) => row.userId === id)).toEqual([]);
     expect(memory().verification.filter((row) => row.value === id)).toEqual([]);
+  });
+});
+
+describe("trocar a senha", () => {
+  it("só pelo link do e-mail: a troca pela API, que não tira os outros aparelhos, fica desligada", async () => {
+    const { address, cookie } = await signUpConfirmed();
+    const result = await post("change-password", { currentPassword: PASSWORD, newPassword: "senha-nova-456789" }, cookie);
+    expect(result.status).toBe(404);
+    expect((await post("sign-in/email", { email: address, password: PASSWORD })).status).toBe(200);
   });
 });

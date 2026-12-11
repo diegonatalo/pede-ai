@@ -12,7 +12,7 @@ describe("reportRows", () => {
   it("uma linha por item (cancelado sem valor) e uma por comanda, com a conta", async () => {
     let tick = 0;
     const store = createMemoryStore({ now: () => new Date(Date.UTC(2026, 10, 20, 22, tick++)) });
-    const session = unwrap(await store.openSession("mesa-2", "1234", "waiter"));
+    const session = unwrap(await store.openSession("mesa-2", "123456", "waiter"));
     const ana = unwrap(await store.createTab({ sessionId: session.id, customerName: "Ana", peopleCount: 2 }, "waiter"));
     const { items } = unwrap(
       await store.placeOrder(

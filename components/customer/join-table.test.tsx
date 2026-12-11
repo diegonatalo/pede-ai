@@ -31,14 +31,14 @@ describe("JoinTable", () => {
     const input = await screen.findByLabelText("Código da mesa");
     const submit = screen.getByRole("button", { name: "Entrar na mesa" });
     expect(submit).toHaveAttribute("aria-disabled", "true");
-    // Só aceita números, até quatro.
-    await userEvent.type(input, "12a345");
-    expect(input).toHaveValue("1234");
+    // Só aceita números, até seis.
+    await userEvent.type(input, "12a34567");
+    expect(input).toHaveValue("123456");
     await userEvent.click(submit);
 
     expect(onJoined).toHaveBeenCalledOnce();
     const [, init] = spy.mock.calls.at(-1) ?? [];
-    expect(init?.body).toBe(JSON.stringify({ code: "1234" }));
+    expect(init?.body).toBe(JSON.stringify({ code: "123456" }));
   });
 
   it("mostra a mensagem do servidor quando o código está errado", async () => {
@@ -49,7 +49,7 @@ describe("JoinTable", () => {
     });
     const onJoined = vi.fn();
     render(<JoinTable tableId="mesa-3" onJoined={onJoined} />);
-    await userEvent.type(await screen.findByLabelText("Código da mesa"), "0000");
+    await userEvent.type(await screen.findByLabelText("Código da mesa"), "000000");
     await userEvent.click(screen.getByRole("button", { name: "Entrar na mesa" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Código errado");
     expect(onJoined).not.toHaveBeenCalled();

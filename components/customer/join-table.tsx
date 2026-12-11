@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
 import type { Api, ApiResponse } from "@/lib/api-client";
+import { JOIN_CODE_LENGTH } from "@/lib/join-code";
 import type { Table } from "@/types/domain";
 
 type Props = { tableId: string; onJoined: () => void };
@@ -21,7 +22,7 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const codeInput = useRef<HTMLInputElement>(null);
-  const blocked = sending || code.length !== 4;
+  const blocked = sending || code.length !== JOIN_CODE_LENGTH;
 
   const apply = (response: ApiResponse<TableStatus>) => {
     if (response.ok) setStatus(response.data.table ? response.data : "missing");
@@ -95,7 +96,7 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
       <div>
         <p className="text-sm font-semibold text-accent">{status.table.label}</p>
         <h1 className="mt-1 text-2xl font-bold">Bem-vindo! Digite o código da mesa</h1>
-        <p className="mt-2 text-muted">São 4 números. O garçom informa quando abre a mesa.</p>
+        <p className="mt-2 text-muted">São {JOIN_CODE_LENGTH} números. O garçom informa quando abre a mesa.</p>
       </div>
       <label className="flex flex-col gap-2">
         <span className={LABEL}>Código da mesa</span>
@@ -104,11 +105,11 @@ export const JoinTable = ({ tableId, onJoined }: Props) => {
           className={`${INPUT} text-center font-mono text-2xl tracking-[0.5em]`}
           inputMode="numeric"
           autoComplete="one-time-code"
-          pattern="\d{4}"
-          maxLength={4}
+          pattern={`\\d{${JOIN_CODE_LENGTH}}`}
+          maxLength={JOIN_CODE_LENGTH}
           required
           value={code}
-          onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 4))}
+          onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, JOIN_CODE_LENGTH))}
         />
       </label>
       {message && (

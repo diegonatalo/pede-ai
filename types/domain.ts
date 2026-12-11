@@ -27,12 +27,10 @@ export type StaffMember = {
   createdAt: IsoDateTime;
 };
 
-/** A pessoa na lista do gerente, com a situação do PIN dela (os erros seguidos e o bloqueio). */
+/** A pessoa na lista do gerente, com os PINs errados dela. */
 export type TeamMember = StaffMember & {
-  /** PINs errados seguidos desde o último acerto ou destravamento. */
+  /** PINs errados seguidos desde o último acerto ou destravamento, de qualquer endereço. */
   failedPinAttempts: number;
-  /** O login por PIN dela está parado agora. */
-  pinLocked: boolean;
 };
 
 export type Restaurant = {

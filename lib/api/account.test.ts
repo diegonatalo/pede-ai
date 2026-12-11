@@ -154,7 +154,7 @@ describe("baixar meus dados", () => {
     const [record] = (await registry.listByOwner(ANA.id)) as { id: string }[];
     const store = storeFor(record.id);
     const [table] = await store.listTables();
-    const opened = await store.openSession(table.id, "4321", "manager");
+    const opened = await store.openSession(table.id, "432165", "manager");
     if (!opened.ok) throw new Error(opened.error);
     await store.createTab({ sessionId: opened.value.id, customerName: "Bia", peopleCount: 2 }, "manager");
 

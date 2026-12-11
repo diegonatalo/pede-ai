@@ -28,11 +28,12 @@ const escapeHtml = (value: string) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-/** Primeiro nome, para a saudação; sem nome, uma saudação neutra. */
-const greet = (name: string) => {
-  const first = name.trim().split(/\s+/)[0];
-  return first ? `Olá, ${first}!` : "Olá!";
-};
+/**
+ * Saudação sem o nome: o nome vem do cadastro, digitado por quem pediu o e-mail, que pode
+ * não ser o dono do endereço. Com ele, qualquer um poria um texto seu (um golpe, um link)
+ * num e-mail legítimo do app.
+ */
+const GREETING = "Olá!";
 
 const render = ({ subject, greeting, paragraphs, action, footnotes }: Message): EmailContent => {
   const p = (text: string, style = "margin:0 0 16px;font-size:16px;line-height:24px;color:#18181b;") =>
@@ -67,10 +68,10 @@ ${footnotes.map((text) => p(text, small)).join("\n")}
 };
 
 /** Link para confirmar o e-mail, enviado no cadastro e ao tentar entrar sem confirmar. */
-export const verifyEmailMessage = ({ name, url }: { name: string; url: string }) =>
+export const verifyEmailMessage = ({ url }: { url: string }) =>
   render({
     subject: `${APP_NAME}: confirme seu e-mail`,
-    greeting: greet(name),
+    greeting: GREETING,
     paragraphs: ["Falta só confirmar seu e-mail para começar a usar sua conta."],
     action: { label: "Confirmar e-mail", url },
     footnotes: [
@@ -80,10 +81,10 @@ export const verifyEmailMessage = ({ name, url }: { name: string; url: string })
   });
 
 /** Link para escolher uma senha nova. */
-export const resetPasswordMessage = ({ name, url }: { name: string; url: string }) =>
+export const resetPasswordMessage = ({ url }: { url: string }) =>
   render({
     subject: `${APP_NAME}: troque sua senha`,
-    greeting: greet(name),
+    greeting: GREETING,
     paragraphs: [
       "Recebemos um pedido para trocar a senha da sua conta.",
       "Ao trocar, os outros aparelhos conectados saem da conta.",
@@ -99,10 +100,10 @@ export const resetPasswordMessage = ({ name, url }: { name: string; url: string 
  * Alguém tentou criar uma conta com um e-mail que já tem conta. A tela responde
  * igual nos dois casos (para não revelar quem tem conta), então o aviso vem aqui.
  */
-export const existingAccountMessage = ({ name, url }: { name: string; url: string }) =>
+export const existingAccountMessage = ({ url }: { url: string }) =>
   render({
     subject: `${APP_NAME}: você já tem uma conta`,
-    greeting: greet(name),
+    greeting: GREETING,
     paragraphs: [
       "Alguém tentou criar uma conta com este e-mail, mas ele já tem uma.",
       "Se foi você e esqueceu a senha, escolha uma nova pelo botão abaixo.",

@@ -1,8 +1,10 @@
 import { createHmac } from "node:crypto";
 
 /**
- * Códigos de mesa errados por endereço de internet, somando todas as mesas e restaurantes.
- * O limite por mesa (5 erros) não segura quem tenta mesa por mesa; este segura.
+ * Códigos de mesa errados por endereço de internet, somando todas as mesas e restaurantes. A mesa
+ * em si não trava: uma trava por mesa recusava também quem sabe o código, e 5 erros de qualquer
+ * lugar deixavam a mesa sem pedidos. Com o código de 6 dígitos (lib/join-code.ts), este limite
+ * basta contra quem tenta adivinhar.
  */
 export const JOIN_LIMIT = { failures: 15, windowMs: 10 * 60_000 } as const;
 
@@ -12,7 +14,7 @@ export const JOIN_LIMIT = { failures: 15, windowMs: 10 * 60_000 } as const;
  * compartilhado das operadoras (CGNAT) todos saem pelo mesmo endereço, e quem errou 15 vezes
  * barrava também quem sabia o código. Os acertos não contam, então só chega ao teto quem continua
  * errando de propósito; aí nada mais é conferido. O teto é o dobro: quem tenta adivinhar ganha no
- * máximo 15 tentativas a mais por janela, e o limite por mesa e o bloqueio por pessoa continuam.
+ * máximo 15 tentativas a mais por janela, e o limite por pessoa da equipe (`STAFF_PIN_PERSON_LIMIT`) continua.
  */
 export const JOIN_HARD_LIMIT = { failures: JOIN_LIMIT.failures * 2, windowMs: JOIN_LIMIT.windowMs } as const;
 
@@ -20,13 +22,14 @@ export const JOIN_HARD_LIMIT = { failures: JOIN_LIMIT.failures * 2, windowMs: JO
 export const hardScope = (scope: string) => `${scope}-hard`;
 
 /**
- * PINs errados de um mesmo endereço contra uma mesma pessoa da equipe, por dia. É do tamanho de
- * um bloco do bloqueio por pessoa (`STAFF_PIN_POLICY.every`, lib/staff-pin.ts): de um endereço só,
- * dá para travar cada pessoa por 1 minuto uma vez por dia, e não mais mantê-la travada por horas
- * (com o limite de 10 minutos, um endereço chegava a 90 erros por hora, o bastante para segurar
- * 18 pessoas travadas por 1 h). O gerente destrava e apaga estas contagens.
+ * PINs errados de um mesmo endereço contra uma mesma pessoa da equipe. É a única trava por pessoa:
+ * passou do limite, aquele endereço nem tem o PIN conferido para ela até a janela acabar, mas os
+ * outros endereços continuam entrando com o PIN certo. Uma trava só por pessoa deixava qualquer um,
+ * de qualquer lugar, bloquear o login de outra pessoa (até do dono). Somado ao limite por endereço
+ * (`JOIN_LIMIT`), quem tenta adivinhar um PIN de 6 dígitos de um endereço só não chega perto.
+ * O gerente destrava (ou gera um PIN novo) e apaga estas contagens.
  */
-export const STAFF_PIN_PERSON_LIMIT = { failures: 5, windowMs: 24 * 60 * 60_000 } as const;
+export const STAFF_PIN_PERSON_LIMIT = { failures: 5, windowMs: 15 * 60_000 } as const;
 
 /**
  * Contagem de tentativas numa janela de tempo, guardada por chave. A tentativa é reservada
@@ -145,6 +148,18 @@ export type Attempt = { key: string; nowMs: number; windowMs: number; max: numbe
  * contam ao mesmo tempo recebem números diferentes. A contagem para em `max + 1`.
  */
 export type CountAttempt = (attempt: Attempt) => Promise<{ count: number; windowStart: number }>;
+
+/**
+ * Conta um pedido na chave e diz se ele ainda cabe em `max` por janela de `windowMs` (os envios
+ * de e-mail da conta, por exemplo: `accountEmailAllowance` em lib/account-emails.ts). A chave vai
+ * como está, então quem chama nunca põe nela um dado pessoal em claro (o e-mail vai como hash).
+ */
+export const consumeRateLimit = async (
+  countAttempt: CountAttempt,
+  key: string,
+  { windowMs, max }: { windowMs: number; max: number },
+  nowMs = Date.now(),
+): Promise<boolean> => (await countAttempt({ key, nowMs, windowMs, max })).count <= max;
 
 /** Uma janela ainda vale se começou há menos de `windowMs`. */
 export const windowActive = (windowStart: number, nowMs: number, windowMs: number) => windowStart > nowMs - windowMs;

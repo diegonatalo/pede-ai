@@ -35,7 +35,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
     const b = world.storeFor("rest-b");
 
     const waiter = { role: "waiter" as const, staffId: "staff-demo-waiter" };
-    const session = unwrap(await a.openSession("mesa-3", "1234", waiter));
+    const session = unwrap(await a.openSession("mesa-3", "123456", waiter));
     const tab = unwrap(await a.createTab({ sessionId: session.id, customerName: "Ana", peopleCount: 1 }, waiter));
     const { items } = unwrap(await a.placeOrder({ tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, waiter));
     const call = unwrap(await a.createCall({ sessionId: session.id, tabId: tab.id, reason: "question" }, "customer"));
@@ -79,7 +79,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect(await b.listOpenSessions()).toEqual([]);
       expect(errorOf(await b.getJoinCode(session.id, "waiter"))).toBe("not_found");
       expect(unwrap(await b.listJoinCodes("manager"))).toEqual({});
-      expect(errorOf(await b.verifyJoinCode(session.id, "1234"))).toBe("not_found");
+      expect(errorOf(await b.verifyJoinCode(session.id, "123456"))).toBe("not_found");
       expect(errorOf(await b.setTabStatus(tab.id, "paid", "manager"))).toBe("not_found");
       expect(errorOf(await b.approveTab(tab.id, "manager"))).toBe("not_found");
       expect(errorOf(await b.placeOrder({ tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "manager"))).toBe(
@@ -95,9 +95,9 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
 
     it("não abre mesa nem pede item de outro restaurante", async () => {
       const { b } = await setup();
-      expect(errorOf(await b.openSession("mesa-1", "1234", "manager"))).toBe("not_found");
+      expect(errorOf(await b.openSession("mesa-1", "123456", "manager"))).toBe("not_found");
       const [table] = await b.listTables();
-      const session = unwrap(await b.openSession(table.id, "4321", "manager"));
+      const session = unwrap(await b.openSession(table.id, "432165", "manager"));
       const tab = unwrap(await b.createTab({ sessionId: session.id, customerName: "Zé", peopleCount: 1 }, "manager"));
       // "chope" é o id do item na demo; no restaurante B os itens têm ids próprios.
       expect(errorOf(await b.placeOrder({ tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "manager"))).toBe(
@@ -113,7 +113,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect((await b.getEvents(0)).events).toEqual([]);
 
       const [table] = await b.listTables();
-      unwrap(await b.openSession(table.id, "4321", "manager"));
+      unwrap(await b.openSession(table.id, "432165", "manager"));
       const bEvents = (await b.getEvents(0)).events;
       expect(bEvents.map((event) => event.type)).toEqual(["session_opened"]);
       const aAfter = await a.getEvents(before.lastSeq);
@@ -136,7 +136,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
     it("apagar um restaurante leva tudo dele e não mexe no outro", async () => {
       const { world, a, b, session } = await setup();
       const [tableB] = await b.listTables();
-      unwrap(await b.openSession(tableB.id, "4321", "manager"));
+      unwrap(await b.openSession(tableB.id, "432165", "manager"));
       await world.registry.remove("rest-b");
       expect(await world.registry.findBySlug("cantina-b")).toBeNull();
       expect(await world.registry.listByOwner("user-b")).toEqual([]);
@@ -159,7 +159,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       unwrap(await a.setItemStatus(noted.items[0].id, "canceled", "waiter"));
       unwrap(await a.closeSession(session.id, "waiter"));
       const [tableB] = await b.listTables();
-      const openB = unwrap(await b.openSession(tableB.id, "4321", "manager"));
+      const openB = unwrap(await b.openSession(tableB.id, "432165", "manager"));
       unwrap(await b.createTab({ sessionId: openB.id, customerName: "Zé", peopleCount: 1 }, "manager"));
 
       const PAST = "2000-01-01T00:00:00.000Z";

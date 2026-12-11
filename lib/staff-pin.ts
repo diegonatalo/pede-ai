@@ -6,26 +6,6 @@ export const isStaffPin = (value: unknown): value is string => typeof value === 
 
 export const STAFF_PIN_LENGTH = 6;
 
-/**
- * Bloqueio do PIN, por pessoa: a cada `every` erros seguidos, o login dela fica parado por
- * `baseMs`, e o tempo dobra a cada novo bloqueio até `maxMs`. Um PIN certo zera a contagem.
- * Por pessoa, quem tenta adivinhar fica preso ao PIN de quem escolheu (10^6 combinações),
- * e errar de propósito só trava aquela pessoa, nunca a equipe toda.
- */
-export const STAFF_PIN_POLICY = { every: 5, baseMs: 60_000, maxMs: 60 * 60_000 } as const;
-
-export type StaffPinPolicy = { every: number; baseMs: number; maxMs: number };
-
-/**
- * Por quanto tempo bloquear depois do erro número `failedAttempts` (contando este), ou
- * `null` se ele ainda não bloqueia. O Postgres faz a mesma conta em SQL (lib/store/postgres.ts).
- */
-export const staffPinLockMs = (failedAttempts: number, policy: StaffPinPolicy = STAFF_PIN_POLICY): number | null => {
-  if (failedAttempts <= 0 || failedAttempts % policy.every !== 0) return null;
-  const locks = failedAttempts / policy.every;
-  return Math.min(policy.baseMs * 2 ** Math.min(locks - 1, 30), policy.maxMs);
-};
-
 /** Sorteia um PIN de 6 dígitos com `crypto.getRandomValues` (viés do módulo desprezível). */
 export const generateStaffPin = (
   random: (array: Uint32Array) => Uint32Array = (array) => crypto.getRandomValues(array),

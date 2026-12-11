@@ -33,7 +33,7 @@ const racingRepository = (interruptions: number) => {
 
 const openTableWithTab = async (repo: Repository) => {
   const store = createStore(repo);
-  const session = unwrap(await store.openSession("mesa-1", "1234", "waiter"));
+  const session = unwrap(await store.openSession("mesa-1", "123456", "waiter"));
   return { store, session };
 };
 
@@ -64,11 +64,12 @@ describe("createStore com controle de versão", () => {
     expect((await store.getEvents(0)).lastSeq).toBe(1);
   });
 
-  it("grava só a tentativa de código errado, sem evento", async () => {
+  it("código errado não grava nada (a mesa não trava; os erros contam por endereço)", async () => {
     const repo = createMemoryRepository(createMemoryWorld({ sample: true }), "demo");
     const { store, session } = await openTableWithTab(repo);
-    await store.verifyJoinCode(session.id, "0000");
-    expect((await repo.loadSession(session.id))?.secret.failedAttempts).toBe(1);
+    const before = (await repo.loadSession(session.id))?.version;
+    await store.verifyJoinCode(session.id, "000000");
+    expect((await repo.loadSession(session.id))?.version).toBe(before);
     expect((await store.getEvents(0)).lastSeq).toBe(1);
   });
 });

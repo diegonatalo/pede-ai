@@ -69,7 +69,7 @@ test("o dono cria a conta, confirma pelo e-mail, sai e entra de novo", async ({ 
   await page.reload();
   await expect(title(page, "Olá, Diego")).toBeVisible();
 
-  await page.getByRole("button", { name: "Sair" }).click();
+  await page.getByRole("button", { name: "Sair", exact: true }).click();
   await expect(page).toHaveURL("/entrar");
   await page.goto("/conta");
   await expect(page).toHaveURL("/entrar");
@@ -168,4 +168,21 @@ test("o dono exclui a conta com a senha e não consegue mais entrar", async ({ p
   await expect(page).toHaveURL("/entrar");
   await signIn(page, email);
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("E-mail ou senha errados.");
+});
+
+test("sair de todos os aparelhos encerra as sessões de outros navegadores", async ({ page, browser, baseURL }) => {
+  const email = await signUpByApi(page.request, baseURL!);
+  // outro aparelho, com a mesma conta
+  const other = await browser.newContext({ baseURL });
+  const otherPage = await other.newPage();
+  await otherPage.goto("/entrar");
+  await signIn(otherPage, email);
+  await expect(otherPage).toHaveURL("/conta");
+
+  await page.goto("/conta");
+  await page.getByRole("button", { name: "Sair de todos os aparelhos" }).click();
+  await expect(page).toHaveURL("/entrar");
+  await otherPage.goto("/conta");
+  await expect(otherPage).toHaveURL("/entrar");
+  await other.close();
 });

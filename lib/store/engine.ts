@@ -3,14 +3,7 @@ import { isStaffRole } from "@/lib/api/identity";
 import { validateShares } from "@/lib/billing";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
-import {
-  STAFF_PIN_POLICY,
-  defaultStaffPinKey,
-  generateStaffPin,
-  isStaffPin,
-  staffPinLockMs,
-  type StaffPinKey,
-} from "@/lib/staff-pin";
+import { defaultStaffPinKey, generateStaffPin, isStaffPin, type StaffPinKey } from "@/lib/staff-pin";
 import {
   LIMITS,
   STAFF,
@@ -129,10 +122,6 @@ export const createStore = (
 
   const requireOpen = (record: SessionRecord) => record.session.status === "open";
 
-  /** Erros seguidos e bloqueio do PIN de uma pessoa (sem erros, `undefined`). */
-  const staffPinGuardOf = async (staffId: string) =>
-    (await repo.listStaffPinGuards()).find((guard) => guard.staffId === staffId);
-
   return {
     getRestaurant: () => repo.getRestaurant(),
 
@@ -211,7 +200,7 @@ export const createStore = (
         openedAt: iso(),
       };
       const created = await repo.insertSession(
-        { session, secret: { joinCode, failedAttempts: 0 }, tabs: [], orders: [], items: [], calls: [] },
+        { session, secret: { joinCode }, tabs: [], orders: [], items: [], calls: [] },
         event("session_opened", actor, session.id, session.id),
       );
       return created ? ok(session) : fail("already_open");
@@ -229,30 +218,14 @@ export const createStore = (
       return ok(Object.fromEntries(codes.map(({ sessionId, joinCode }) => [sessionId, joinCode])));
     },
 
-    verifyJoinCode: (sessionId, code) =>
-      mutate(sessionId, (record) => {
-        if (!requireOpen(record)) return { result: fail("session_closed") };
-        const { secret } = record;
-        const time = now().getTime();
-        if (secret.lockedUntil !== undefined && secret.lockedUntil > time)
-          return { result: { ok: false, error: "locked", retryAt: secret.lockedUntil } };
-        if (code === secret.joinCode) {
-          // Acerto zera os erros; só grava se havia algo a zerar.
-          if (secret.failedAttempts === 0 && secret.lockedUntil === undefined) return { result: ok(true as const) };
-          return { result: ok(true as const), changes: { secret: { joinCode: secret.joinCode, failedAttempts: 0 } }, event: null };
-        }
-        const failedAttempts = secret.failedAttempts + 1;
-        if (failedAttempts >= LIMITS.joinAttempts) {
-          const lockedUntil = time + LIMITS.joinLockMinutes * 60_000;
-          return {
-            // o erro que bloqueia já responde com o bloqueio e o tempo dele
-            result: { ok: false, error: "locked", retryAt: lockedUntil, wrong: true },
-            changes: { secret: { joinCode: secret.joinCode, failedAttempts: 0, lockedUntil } },
-            event: null,
-          };
-        }
-        return { result: fail("wrong_code"), changes: { secret: { ...secret, failedAttempts } }, event: null };
-      }),
+    // Sem trava da mesa: uma trava por mesa recusava também quem sabe o código, e qualquer um
+    // travava a mesa dos outros com 5 erros. Os erros contam por endereço (lib/rate-limit.ts).
+    async verifyJoinCode(sessionId, code) {
+      const record = await repo.loadSession(sessionId);
+      if (!record) return fail("not_found");
+      if (!requireOpen(record)) return fail("session_closed");
+      return code === record.secret.joinCode ? ok(true as const) : fail("wrong_code");
+    },
 
     async getOpenSessionByTable(tableId) {
       const id = await repo.findSessionId({ openAtTable: tableId });
@@ -357,6 +330,11 @@ export const createStore = (
         if (!tab) return { result: fail("not_found") };
         if (!requireOpen(record)) return { result: fail("session_closed") };
         if (!canOrder(tab)) return { result: fail("tab_closed") };
+        if (roleOf(actor) === "customer") {
+          const windowStart = now().getTime() - LIMITS.orderWindowMinutes * 60_000;
+          const recent = record.orders.filter((order) => order.tabId === tab.id && Date.parse(order.createdAt) > windowStart);
+          if (recent.length >= LIMITS.ordersPerTabWindow) return { result: fail("too_many_recent_orders") };
+        }
         if (!Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > LIMITS.linesPerOrder)
           return { result: fail("invalid_input") };
 
@@ -483,16 +461,13 @@ export const createStore = (
     async listStaff(actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const [members, guards] = await Promise.all([repo.listStaff(), repo.listStaffPinGuards()]);
-      const nowMs = now().getTime();
       return ok(
-        members.map((member): TeamMember => {
-          const guard = guards.find((entry) => entry.staffId === member.id);
-          return {
+        members.map(
+          (member): TeamMember => ({
             ...member,
-            failedPinAttempts: guard?.failedAttempts ?? 0,
-            pinLocked: guard?.lockedUntil !== undefined && guard.lockedUntil > nowMs,
-          };
-        }),
+            failedPinAttempts: guards.find((entry) => entry.staffId === member.id)?.failedAttempts ?? 0,
+          }),
+        ),
       );
     },
 
@@ -575,23 +550,12 @@ export const createStore = (
       // Pessoa que não existe (ou foi desativada) responde como PIN errado, sem dizer qual dos dois.
       const member = await repo.findStaffById(staffId);
       if (!member?.active) return fail("wrong_pin");
-      // A tentativa é reservada antes de conferir o PIN: com qualquer número de tentativas ao
-      // mesmo tempo, passam no máximo STAFF_PIN_POLICY.every até o bloqueio da pessoa.
-      if (!(await repo.claimStaffPinAttempt(member.id, now().getTime(), STAFF_PIN_POLICY))) {
-        const guard = await staffPinGuardOf(member.id);
-        return { ok: false, error: "locked", ...(guard?.lockedUntil !== undefined && { retryAt: guard.lockedUntil }) };
-      }
       // O PIN é único no restaurante: a chave dele leva a uma pessoa só, que precisa ser a escolhida.
+      // O erro só é anotado para o gerente: a trava é por endereço e pessoa, na API.
       const owner = await repo.findStaffByPinKey(pinKey(member.restaurantId, pin));
       if (owner?.id !== member.id) {
-        // O erro que completa um bloco já bloqueia (a reserva acima gravou o bloqueio): responde
-        // com ele e o tempo, e não "PIN errado". Antes disso, avisa quando o próximo erro bloqueia.
-        const guard = await staffPinGuardOf(member.id);
-        if (guard?.lockedUntil !== undefined && guard.lockedUntil > now().getTime()) {
-          return { ok: false, error: "locked", retryAt: guard.lockedUntil, wrong: true };
-        }
-        const lockAfterNext = guard !== undefined && staffPinLockMs(guard.failedAttempts + 1) !== null;
-        return { ok: false, error: "wrong_pin", ...(lockAfterNext && { lockAfterNext }) };
+        await repo.recordStaffPinFailure(member.id);
+        return fail("wrong_pin");
       }
       await repo.resetStaffPinAttempts(member.id);
       return ok(member);

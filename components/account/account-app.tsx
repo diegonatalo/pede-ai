@@ -4,6 +4,7 @@ import { useEffect, useId } from "react";
 import { AccountData } from "@/components/account/account-data";
 import { DeleteAccount } from "@/components/account/delete-account";
 import { OwnRestaurants } from "@/components/account/own-restaurants";
+import { SignOutEverywhere } from "@/components/account/sign-out-everywhere";
 import { TermsGate } from "@/components/account/terms-gate";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { useAccount } from "@/hooks/use-account";
@@ -67,6 +68,7 @@ export const AccountApp = () => {
         <p className="text-sm text-muted">
           Você pode excluir a conta quando quiser. Os restaurantes dela e tudo o que eles guardam são apagados junto.
         </p>
+        <SignOutEverywhere onSignedOut={() => window.location.assign(SIGN_IN_PATH)} />
         <DeleteAccount onDeleted={() => window.location.assign(SIGN_IN_PATH)} />
       </section>
     </main>

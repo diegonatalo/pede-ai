@@ -5,15 +5,26 @@ vi.mock("server-only", () => ({}));
 const sendEmail = vi.hoisted(() => vi.fn<(to: string, content: { subject: string; text: string }) => Promise<void>>());
 vi.mock("@/lib/email", () => ({ sendEmail }));
 
-const { ACCOUNT_EMAIL_RATE_LIMITS, FORGOT_PASSWORD_PATH, accountEmails } = await import("@/lib/account-emails");
+const {
+  ACCOUNT_EMAIL_LIMITS,
+  ACCOUNT_EMAIL_RATE_LIMITS,
+  DAILY_EMAIL_LIMIT_KEY,
+  FORGOT_PASSWORD_PATH,
+  accountEmailAllowance,
+  accountEmails,
+  recipientLimitKey,
+} = await import("@/lib/account-emails");
 const templates = await import("@/lib/email-templates");
 const { SITE_URL } = await import("@/lib/site");
 
 const user = { id: "u1", name: "Ana", email: "ana@exemplo.test", emailVerified: false };
 const updateUser = vi.fn<(id: string, data: { emailVerified: boolean }) => Promise<unknown>>(async () => ({}));
-const options = accountEmails(async () => ({ internalAdapter: { updateUser } }));
+const allow = vi.fn<(to: string) => Promise<boolean>>(async () => true);
+const options = accountEmails(async () => ({ internalAdapter: { updateUser } }), allow);
 
 beforeEach(() => {
+  allow.mockReset();
+  allow.mockResolvedValue(true);
   sendEmail.mockReset();
   updateUser.mockClear();
   vi.unstubAllEnvs();
@@ -31,8 +42,8 @@ describe("accountEmails", () => {
     await options.emailVerification.sendVerificationEmail({ user, url });
     await options.emailAndPassword.sendResetPassword({ user, url });
     expect(sendEmail.mock.calls).toEqual([
-      [user.email, templates.verifyEmailMessage({ name: user.name, url })],
-      [user.email, templates.resetPasswordMessage({ name: user.name, url })],
+      [user.email, templates.verifyEmailMessage({ url })],
+      [user.email, templates.resetPasswordMessage({ url })],
     ]);
   });
 
@@ -40,7 +51,7 @@ describe("accountEmails", () => {
     vi.stubEnv("BETTER_AUTH_URL", "");
     await options.emailAndPassword.onExistingUserSignUp({ user });
     const url = `${SITE_URL}${FORGOT_PASSWORD_PATH}`;
-    expect(sendEmail).toHaveBeenCalledWith(user.email, templates.existingAccountMessage({ name: user.name, url }));
+    expect(sendEmail).toHaveBeenCalledWith(user.email, templates.existingAccountMessage({ url }));
   });
 
   it("trocar a senha pelo link confirma o e-mail, só se ainda não estava confirmado", async () => {
@@ -57,5 +68,51 @@ describe("accountEmails", () => {
       "/request-password-reset",
       "/send-verification-email",
     ]);
+  });
+
+  it("passando do limite de envios, o e-mail não sai e o pedido não falha", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    allow.mockResolvedValue(false);
+    await options.emailVerification.sendVerificationEmail({ user, url: "https://exemplo.test/link" });
+    await options.emailAndPassword.sendResetPassword({ user, url: "https://exemplo.test/link" });
+    await options.emailAndPassword.onExistingUserSignUp({ user });
+    expect(allow).toHaveBeenCalledTimes(3);
+    expect(allow).toHaveBeenCalledWith(user.email);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("accountEmailAllowance", () => {
+  const counter = () => {
+    const counts = new Map<string, number>();
+    return vi.fn(async (key: string, limit: { max: number }) => {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      return counts.get(key)! <= limit.max;
+    });
+  };
+
+  it("limita por destinatário, sem diferença de maiúsculas e espaços", async () => {
+    const consume = counter();
+    const allowed = accountEmailAllowance(consume);
+    const results = [];
+    for (let i = 0; i <= ACCOUNT_EMAIL_LIMITS.perRecipient.max; i++) results.push(await allowed(i % 2 ? " ANA@exemplo.test" : "ana@exemplo.test"));
+    expect(results.at(-1)).toBe(false);
+    expect(results.slice(0, -1).every(Boolean)).toBe(true);
+    expect(await allowed("bia@exemplo.test")).toBe(true);
+  });
+
+  it("guarda só o hash do e-mail na chave", () => {
+    expect(recipientLimitKey("Ana@Exemplo.test ")).toBe(recipientLimitKey("ana@exemplo.test"));
+    expect(recipientLimitKey("ana@exemplo.test")).not.toContain("ana");
+  });
+
+  it("tem um teto por dia para o app, e quem passou do próprio limite não gasta o teto", async () => {
+    const consume = counter();
+    const allowed = accountEmailAllowance(consume);
+    for (let i = 0; i < 5; i++) await allowed("ana@exemplo.test");
+    const daily = consume.mock.calls.filter(([key]) => key === DAILY_EMAIL_LIMIT_KEY).length;
+    expect(daily).toBe(ACCOUNT_EMAIL_LIMITS.perRecipient.max);
+    for (let i = 0; i < ACCOUNT_EMAIL_LIMITS.daily.max; i++) await allowed(`p${i}@exemplo.test`);
+    expect(await allowed("nova@exemplo.test")).toBe(false);
   });
 });

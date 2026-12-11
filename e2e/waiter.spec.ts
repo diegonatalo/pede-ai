@@ -26,7 +26,7 @@ test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browse
   const errors = collectErrors(waiter);
 
   const code = await openTableOnScreen(waiter, "Mesa 2");
-  expect(code).toMatch(/^\d{4}$/);
+  expect(code).toMatch(/^\d{6}$/);
 
   await joinAndOpenTab(customer, restaurant, "Mesa 2", code, "Bruno");
   await customer.getByRole("button", { name: "Adicionar Chope" }).click();

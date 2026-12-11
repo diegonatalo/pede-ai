@@ -1,3 +1,4 @@
+import { JOIN_CODE_LENGTH } from "@/lib/join-code";
 import type { Role } from "@/types/domain";
 
 /** Limites de entrada, iguais nos dois adaptadores. */
@@ -11,8 +12,6 @@ export const LIMITS = {
   restaurantName: 60,
   serviceFeePercent: 30,
   couvertCents: 10_000,
-  joinAttempts: 5,
-  joinLockMinutes: 5,
   /**
    * Comandas abertas (ou com a conta pedida) por mesa até onde o cliente ainda abre uma pelo
    * celular: freia quem cria comandas sem parar. A equipe continua abrindo até `openTabsPerSessionStaff`.
@@ -39,6 +38,12 @@ export const LIMITS = {
   callsPerTabWindow: 3,
   /** Chamados da mesa toda por janela: no máximo 6 avisos a cada 5 min por mesa, somando as comandas. */
   callsPerSessionWindow: 6,
+  /**
+   * Pedidos que o cliente manda pelo celular, por comanda e por janela: freia quem enche a fila da
+   * cozinha (cada pedido já tem no máximo 30 linhas). A equipe lança sem esse limite.
+   */
+  ordersPerTabWindow: 10,
+  orderWindowMinutes: 5,
 } as const;
 
 export const STAFF: readonly Role[] = ["waiter", "manager"];
@@ -63,4 +68,4 @@ export const cleanOptionalText = (value: unknown, max: number): string | undefin
 };
 
 export const isJoinCode = (value: unknown): value is string =>
-  typeof value === "string" && /^\d{4}$/.test(value);
+  typeof value === "string" && value.length === JOIN_CODE_LENGTH && /^\d+$/.test(value);

@@ -106,7 +106,7 @@ test("a entrada do gerente só oferece quem é gerente", async ({ page, restaura
   expect(await loginNames(page)).toEqual(["Escolha o seu nome", restaurant.ownerName]);
 });
 
-test("PINs errados bloqueiam só a pessoa, e o resto da equipe continua entrando", async ({ browser, restaurant }) => {
+test("PINs errados bloqueiam só a pessoa neste aparelho, e o resto da equipe continua entrando", async ({ browser, restaurant }) => {
   const attacker = await (await browser.newContext()).newPage();
   await attacker.goto(restaurant.screen("garcom"));
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -115,25 +115,25 @@ test("PINs errados bloqueiam só a pessoa, e o resto da equipe continua entrando
     await expect(attacker.getByLabel("PIN")).toHaveValue("");
     await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText("PIN errado.");
   }
-  // o 4º avisa que o próximo bloqueia; o 5º já diz que bloqueou e quanto esperar (deste aparelho,
-  // o limite do endereço contra a pessoa vai até o fim do dia; a pessoa em si, 1 minuto)
+  // o 4º avisa que o próximo bloqueia; o 5º já diz que bloqueou e quanto esperar (só deste
+  // endereço: de outro, o PIN certo entra)
   await fillStaffLogin(attacker, restaurant.staffNames.waiter, "100004");
-  await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText("PIN errado. Mais um erro bloqueia o login desta pessoa.");
+  await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText("PIN errado. Mais um erro bloqueia o login desta pessoa neste aparelho.");
   await fillStaffLogin(attacker, restaurant.staffNames.waiter, "100005");
   await expect(attacker.getByText(/^PIN errado|^Muitos/)).toHaveText(
-    /^Muitos PINs errados para esta pessoa\. Espere \d+ (minutos?|horas?)( e \d+ minutos?)? e confira o seu PIN com o gerente\. Libera (amanhã )?às \d\d:\d\d\.$/,
+    /^Muitos PINs errados para esta pessoa neste aparelho\. Espere \d+ (minutos?|horas?)( e \d+ minutos?)? e confira o seu PIN com o gerente\. Libera (amanhã )?às \d\d:\d\d\.$/,
   );
   // o foco volta ao campo do PIN, que foi apagado
   await expect(attacker.getByLabel("PIN")).toBeFocused();
   await fillStaffLogin(attacker, restaurant.staffNames.waiter, restaurant.pins.waiter);
-  await expect(attacker.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
+  await expect(attacker.getByText("Muitos PINs errados para esta pessoa neste aparelho.", { exact: false })).toBeVisible();
 
   const kitchen = await (await browser.newContext()).newPage();
   await loginOnScreen(kitchen, restaurant.screen("cozinha"), restaurant.staffNames.kitchen, restaurant.pins.kitchen);
   await expect(kitchen.getByRole("heading", { name: /^Novos/ })).toBeVisible();
 });
 
-test("o gerente vê o PIN travado e destrava a pessoa, que entra com o PIN de sempre", async ({ browser, restaurant }) => {
+test("o gerente vê os PINs errados e destrava a pessoa, que entra com o PIN de sempre", async ({ browser, restaurant }) => {
   const waiterName = restaurant.staffNames.waiter;
   // Endereço próprio: o limite por endereço é dividido com os outros testes.
   const ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}-${Date.now() % 1e6}`;
@@ -145,16 +145,16 @@ test("o gerente vê o PIN travado e destrava a pessoa, que entra com o PIN de se
     await expect(device.getByText(/^PIN errado/)).toBeVisible();
   }
   await fillStaffLogin(device, waiterName, "200005");
-  await expect(device.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
+  await expect(device.getByText("Muitos PINs errados para esta pessoa neste aparelho.", { exact: false })).toBeVisible();
   await fillStaffLogin(device, waiterName, restaurant.pins.waiter);
-  await expect(device.getByText("Muitos PINs errados para esta pessoa.", { exact: false })).toBeVisible();
+  await expect(device.getByText("Muitos PINs errados para esta pessoa neste aparelho.", { exact: false })).toBeVisible();
 
   const manager = await (await browser.newContext()).newPage();
   await loginOnScreen(manager, restaurant.screen("gerente"), restaurant.ownerName, restaurant.pins.manager);
   await expect(manager.getByRole("heading", { level: 1, name: `Gerente · ${restaurant.ownerName}` })).toBeVisible();
   const errors = collectErrors(manager);
   await manager.getByRole("button", { name: "Equipe" }).click();
-  await expect(manager.getByText("Garçom · PIN travado")).toBeVisible();
+  await expect(manager.getByText("Garçom · 5 PINs errados")).toBeVisible();
   await manager.getByRole("button", { name: `Destravar PIN de ${waiterName}` }).click();
   await expect(manager.getByRole("status").filter({ hasText: `${waiterName} pode entrar de novo` })).toBeVisible();
   await expect(manager.getByRole("button", { name: `Destravar PIN de ${waiterName}` })).toHaveCount(0);

@@ -39,11 +39,11 @@ describe("cleanOptionalText", () => {
 });
 
 describe("isJoinCode", () => {
-  it("aceita só quatro dígitos", () => {
-    expect(isJoinCode("0427")).toBe(true);
-    expect(isJoinCode("427")).toBe(false);
-    expect(isJoinCode("04270")).toBe(false);
-    expect(isJoinCode("04a7")).toBe(false);
-    expect(isJoinCode(427)).toBe(false);
+  it("aceita só seis dígitos", () => {
+    expect(isJoinCode("042713")).toBe(true);
+    expect(isJoinCode("0427")).toBe(false);
+    expect(isJoinCode("0427130")).toBe(false);
+    expect(isJoinCode("04a713")).toBe(false);
+    expect(isJoinCode(427130)).toBe(false);
   });
 });

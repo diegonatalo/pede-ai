@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { sendEmail } from "@/lib/email";
 import { existingAccountMessage, resetPasswordMessage, verifyEmailMessage } from "@/lib/email-templates";
 import { SITE_URL } from "@/lib/site";
@@ -8,6 +9,12 @@ import { SITE_URL } from "@/lib/site";
  * (standard-kit/templates/db/lib/): confirmação de e-mail obrigatória e "esqueci
  * minha senha". O lib/auth.ts espalha `emailAndPassword` e `emailVerification` e
  * junta ACCOUNT_EMAIL_RATE_LIMITS ao `rateLimit.customRules`.
+ *
+ * Os limites do Better Auth contam por IP; com vários IPs, alguém ainda mandaria e-mail
+ * sem parar para um endereço (ou gastaria a cota do Resend, que é a mesma para os apps
+ * do domínio). Por isso cada envio passa também por `allow` (ACCOUNT_EMAIL_LIMITS): por
+ * destinatário e um teto diário do app. Passando do limite, o e-mail não sai, sem erro:
+ * a tela responde igual, para não revelar o limite nem quem tem conta.
  *
  * As telas ficam em /recuperar-senha, /redefinir-senha e /confirmar-email.
  */
@@ -24,16 +31,53 @@ const siteUrl = () => (process.env.BETTER_AUTH_URL || SITE_URL).replace(/\/+$/, 
 
 type User = { id: string; name: string; email: string; emailVerified: boolean };
 
+/** Quantos pedidos (`max`) cabem em cada janela de `windowMs` milissegundos. */
+type Limit = { windowMs: number; max: number };
+
+/** Os limites de envio: por destinatário e o teto do app por dia. */
+export const ACCOUNT_EMAIL_LIMITS = {
+  perRecipient: { windowMs: 60 * 60_000, max: 3 },
+  daily: { windowMs: 24 * 60 * 60_000, max: 50 },
+} satisfies Record<string, Limit>;
+
+/** Chave do limite de um destinatário: o e-mail não fica no banco, só o hash dele. */
+export const recipientLimitKey = (email: string) =>
+  `email:to:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
+
+/** Chave do teto diário de envios do app. */
+export const DAILY_EMAIL_LIMIT_KEY = "email:daily";
+
+/** Diz se um e-mail para `to` ainda pode sair; conta o envio quando pode. */
+export type EmailAllowance = (to: string) => Promise<boolean>;
+
+/**
+ * O `allow` de accountEmails a partir de um contador (o `consumeRateLimit` de
+ * lib/account-rate-limit.ts). O destinatário vem antes: quem já passou do limite dele
+ * não gasta o teto do dia.
+ */
+export const accountEmailAllowance =
+  (consume: (key: string, limit: Limit) => Promise<boolean>): EmailAllowance =>
+  async (to) =>
+    (await consume(recipientLimitKey(to), ACCOUNT_EMAIL_LIMITS.perRecipient)) &&
+    (await consume(DAILY_EMAIL_LIMIT_KEY, ACCOUNT_EMAIL_LIMITS.daily));
+
 /** O pedaço do contexto do Better Auth usado aqui (`auth.$context`). */
 type AuthContext = {
   internalAdapter: { updateUser: (id: string, data: { emailVerified: boolean }) => Promise<unknown> };
 };
 
 /**
- * Opções do Better Auth. `getContext` devolve o `auth.$context` (ex.:
- * `accountEmails(() => auth.$context)`), para confirmar o e-mail de quem trocou a senha.
+ * Opções do Better Auth. `getContext` devolve o `auth.$context`, para confirmar o e-mail
+ * de quem trocou a senha; `allow` limita os envios (ex.:
+ * `accountEmails(() => auth.$context, accountEmailAllowance(consumeRateLimit))`).
  */
-export const accountEmails = (getContext: () => Promise<AuthContext>) => ({
+export const accountEmails = (getContext: () => Promise<AuthContext>, allow: EmailAllowance) => {
+  const send = async (to: string, content: Parameters<typeof sendEmail>[1]) => {
+    // sem o endereço no log: o limite é o que importa saber
+    if (!(await allow(to))) return console.warn("E-mail da conta não enviado: limite de envios.");
+    await sendEmail(to, content);
+  };
+  return {
   emailAndPassword: {
     // sem confirmar o e-mail, não entra: o cadastro não abre sessão e o login responde
     // EMAIL_NOT_VERIFIED (e manda um link novo, em emailVerification.sendOnSignIn)
@@ -42,7 +86,7 @@ export const accountEmails = (getContext: () => Promise<AuthContext>) => ({
     // trocar a senha tira da conta os outros aparelhos (quem tinha a senha antiga)
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }: { user: User; url: string }) => {
-      await sendEmail(user.email, resetPasswordMessage({ name: user.name, url }));
+      await send(user.email, resetPasswordMessage({ url }));
     },
     // quem trocou a senha pelo link do e-mail provou que lê esse e-mail
     onPasswordReset: async ({ user }: { user: User }) => {
@@ -53,7 +97,7 @@ export const accountEmails = (getContext: () => Promise<AuthContext>) => ({
     // quem tem conta); o aviso vai para o e-mail
     onExistingUserSignUp: async ({ user }: { user: User }) => {
       const url = `${siteUrl()}${FORGOT_PASSWORD_PATH}`;
-      await sendEmail(user.email, existingAccountMessage({ name: user.name, url }));
+      await send(user.email, existingAccountMessage({ url }));
     },
   },
   emailVerification: {
@@ -64,10 +108,11 @@ export const accountEmails = (getContext: () => Promise<AuthContext>) => ({
     autoSignInAfterVerification: true,
     expiresIn: VERIFY_EMAIL_EXPIRES_IN,
     sendVerificationEmail: async ({ user, url }: { user: User; url: string }) => {
-      await sendEmail(user.email, verifyEmailMessage({ name: user.name, url }));
+      await send(user.email, verifyEmailMessage({ url }));
     },
   },
-});
+  };
+};
 
 /**
  * Os pedidos que mandam e-mail ficam mais apertados que o padrão do Better Auth (3 por

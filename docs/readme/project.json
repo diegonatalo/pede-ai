@@ -61,7 +61,7 @@
     },
     {
       "title": "Acesso protegido",
-      "desc": "PIN pessoal guardado só como HMAC, bloqueio por pessoa com tempo que dobra e limite de tentativas por endereço de internet."
+      "desc": "PIN pessoal guardado só como HMAC e limite de tentativas por endereço de internet, que nunca barra quem acerta."
     },
     {
       "title": "Testes de ponta a ponta",

@@ -2,7 +2,6 @@ import type { SharesError } from "@/lib/billing";
 import type { Floor, FloorChange } from "@/lib/floor-editor";
 import type { MenuChange } from "@/lib/menu-editor";
 import type { RestaurantData } from "@/lib/restaurant-template";
-import type { StaffPinPolicy } from "@/lib/staff-pin";
 import type {
   Actor,
   CallReason,
@@ -27,8 +26,8 @@ import type {
   WaiterCall,
 } from "@/types/domain";
 
-/** Situação do PIN de uma pessoa: erros seguidos e até quando o login dela fica parado (ms). */
-export type StaffPinGuard = { staffId: string; failedAttempts: number; lockedUntil?: number };
+/** PINs errados de uma pessoa desde o último acerto (só para o gerente ver; não trava o login dela). */
+export type StaffPinGuard = { staffId: string; failedAttempts: number };
 
 export type StoreError =
   | "not_found"
@@ -65,16 +64,13 @@ export type StoreError =
   | "call_too_soon"
   /** Comanda no teto de chamados na janela (conta também os já resolvidos). */
   | "too_many_recent_calls"
+  | "too_many_recent_orders"
   /** Mesa no teto de chamados na janela, somando todas as comandas. */
   | "table_calls_limit"
   | SharesError;
 
-/**
- * Falha de uma operação. Nos bloqueios (PIN da equipe, código da mesa), `retryAt` diz quando
- * dá para tentar de novo (ms) e `wrong` diz que este erro foi conferido e estava errado (o que
- * acabou de bloquear conta como erro); no PIN errado, `lockAfterNext` avisa que o próximo erro bloqueia.
- */
-export type Failure = { ok: false; error: StoreError; retryAt?: number; wrong?: boolean; lockAfterNext?: boolean };
+/** Falha de uma operação. Nos bloqueios, `retryAt` diz quando dá para tentar de novo (ms). */
+export type Failure = { ok: false; error: StoreError; retryAt?: number };
 
 export type Result<T> = { ok: true; value: T } | Failure;
 
@@ -150,7 +146,7 @@ export type Store = {
   getJoinCode(sessionId: string, actor: Actor): Promise<Result<string>>;
   /** Códigos de todas as mesas abertas (id da sessão → código), numa leitura só. */
   listJoinCodes(actor: Actor): Promise<Result<Record<string, string>>>;
-  /** Confere o código digitado; bloqueia a sessão por alguns minutos depois de muitos erros. */
+  /** Confere o código digitado. Os erros contam por endereço, fora do store (lib/rate-limit.ts). */
   verifyJoinCode(sessionId: string, code: string): Promise<Result<true>>;
   getOpenSessionByTable(tableId: string): Promise<TableSession | null>;
   getSessionSnapshot(sessionId: string): Promise<Result<SessionSnapshot>>;
@@ -195,13 +191,14 @@ export type Store = {
    */
   removeStaff(staffId: string, actor: Actor): Promise<Result<{ id: string }>>;
   /**
-   * Zera os PINs errados e o bloqueio da pessoa (só o gerente). É a saída quando alguém trava o
-   * login de outra pessoa de propósito; gerar um PIN novo também destrava.
+   * Zera os PINs errados da pessoa (só o gerente). A API também apaga as contagens de cada
+   * endereço contra ela (o aparelho que errou demais volta a entrar); gerar um PIN novo também.
    */
   unlockStaff(staffId: string, actor: Actor): Promise<Result<StaffMember>>;
   /**
-   * Confere o PIN da pessoa escolhida. Erros seguidos bloqueiam só o login dela, por um tempo
-   * que cresce a cada bloqueio (`STAFF_PIN_POLICY` em lib/staff-pin.ts).
+   * Confere o PIN da pessoa escolhida. O erro só é anotado (para o gerente ver): a trava é por
+   * endereço e pessoa, fora do store (`STAFF_PIN_PERSON_LIMIT` em lib/rate-limit.ts). Uma trava
+   * só por pessoa deixava qualquer um bloquear o login de outra, até do dono, e o PIN certo não entrava.
    */
   verifyStaffPin(staffId: string, pin: string): Promise<Result<StaffMember>>;
   /** Quem pode entrar nas telas da equipe (pessoas ativas), só id, nome e papel: aparece antes do login. */
@@ -215,8 +212,8 @@ export type Store = {
   getEvents(afterSeq: number, sessionId?: string): Promise<{ events: StoreEvent[]; lastSeq: number }>;
 };
 
-/** Dados secretos da mesa: só o garçom vê o código; erros seguidos bloqueiam por alguns minutos. */
-export type SessionSecret = { joinCode: string; failedAttempts: number; lockedUntil?: number };
+/** Dados secretos da mesa: só a equipe vê o código. */
+export type SessionSecret = { joinCode: string };
 
 /** Tudo de uma mesa, como o repositório guarda. `version` sobe a cada gravação. */
 export type SessionRecord = {
@@ -241,8 +238,8 @@ export type SessionChanges = {
 
 export type NewEvent = Omit<StoreEvent, "seq">;
 
-/** Erros seguidos de PIN de uma pessoa, para bloquear tentativas em série. */
-export type StaffGuard = { failedAttempts: number; lockedUntil?: number };
+/** PINs errados de uma pessoa desde o último acerto, para a lista do gerente. */
+export type StaffGuard = { failedAttempts: number };
 
 /** O que a tela de entrada mostra de cada pessoa. */
 export type StaffLoginOption = Pick<StaffMember, "id" | "name" | "role">;
@@ -298,16 +295,11 @@ export type Repository = {
   updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
   /** Apaga a pessoa (nome, papel, chave do PIN e erros). Os eventos guardam só o id dela. */
   deleteStaff(staffId: string, event: NewEvent): Promise<void>;
-  /**
-   * Reserva uma tentativa de PIN da pessoa, numa operação só: `false` se o login dela está
-   * bloqueado (ou ela não existe). A tentativa que completa um bloco de `policy.every` ainda é
-   * conferida e bloqueia pelo tempo de `staffPinLockMs`. Reservar antes de conferir é o que
-   * limita as tentativas mesmo quando muitas chegam ao mesmo tempo.
-   */
-  claimStaffPinAttempt(staffId: string, nowMs: number, policy: StaffPinPolicy): Promise<boolean>;
-  /** Zera a contagem e o bloqueio da pessoa (PIN certo ou gerente destravando). */
+  /** Soma um PIN errado da pessoa, numa operação só (não trava nada). */
+  recordStaffPinFailure(staffId: string): Promise<void>;
+  /** Zera a contagem da pessoa (PIN certo ou gerente destravando). */
   resetStaffPinAttempts(staffId: string): Promise<void>;
-  /** Erros seguidos e bloqueio de cada pessoa que tem algum (para a lista do gerente). */
+  /** PINs errados de cada pessoa que tem algum (para a lista do gerente). */
   listStaffPinGuards(): Promise<StaffPinGuard[]>;
 };
 

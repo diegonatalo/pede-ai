@@ -172,7 +172,7 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
     const setup = async () => {
       const repo = createPostgresRepository(SAMPLE());
       const store = createStore(repo);
-      const opened = await store.openSession("mesa-2", "1234", "waiter");
+      const opened = await store.openSession("mesa-2", "123456", "waiter");
       if (!opened.ok) throw new Error(opened.error);
       return { repo, store, sessionId: opened.value.id };
     };
@@ -219,8 +219,8 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
     it("deixa só um garçom abrir a mesma mesa", async () => {
       const store = createStore(createPostgresRepository(SAMPLE()));
       const results = await Promise.all([
-        store.openSession("mesa-5", "1111", "waiter"),
-        store.openSession("mesa-5", "2222", "waiter"),
+        store.openSession("mesa-5", "111111", "waiter"),
+        store.openSession("mesa-5", "222222", "waiter"),
       ]);
       expect(results.filter((result) => result.ok)).toHaveLength(1);
       expect(results.filter((result) => !result.ok && result.error === "already_open")).toHaveLength(1);

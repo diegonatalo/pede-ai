@@ -18,9 +18,9 @@ test("quem erra o código em várias mesas é barrado; quem sabe o código, na m
   const attacker = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": fakeIp() } });
   const join = (device: typeof attacker, label: string, code: string) =>
     device.post(restaurant.api(`/api/tables/${restaurant.table(label)}/join`), json({ code }));
-  const wrong = (code: string) => (code === "0000" ? "1111" : "0000");
+  const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
 
-  // 3 erros em cada uma de 5 mesas: fica abaixo do limite de cada mesa (5), mas soma 15 no endereço.
+  // 3 erros em cada uma de 5 mesas: somam 15 no endereço.
   for (const [index, label] of ["Mesa 1", "Mesa 2", "Mesa 3", "Mesa 4", "Mesa 5"].entries()) {
     for (let attempt = 0; attempt < 3; attempt++) {
       expect((await join(attacker, label, wrong(codes[index]))).status()).toBe(401);
@@ -36,4 +36,32 @@ test("quem erra o código em várias mesas é barrado; quem sabe o código, na m
   // Outro aparelho, em outro endereço, entra normalmente.
   const customer = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": fakeIp() } });
   expect((await join(customer, "Mesa 6", codes[5])).ok()).toBe(true);
+});
+
+// SEG-PED-02: 5 códigos errados de 5 endereços travavam a mesa, e o código certo recebia `locked`.
+test("erros de vários endereços não travam a mesa: o código certo entra", async ({ playwright, baseURL, restaurant }) => {
+  const staff = await playwright.request.newContext({ baseURL });
+  await staffLogin(staff, restaurant, "waiter");
+  const { joinCode } = await openTable(staff, restaurant, "Mesa 7");
+  const wrong = joinCode === "000000" ? "111111" : "000000";
+  const join = async (code: string) => {
+    const device = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": fakeIp() } });
+    return device.post(restaurant.api(`/api/tables/${restaurant.table("Mesa 7")}/join`), json({ code }));
+  };
+  for (let attempt = 0; attempt < 5; attempt++) expect((await join(wrong)).status()).toBe(401);
+  expect((await join(joinCode)).ok()).toBe(true);
+});
+
+// SEG-PED-03: 5 PINs errados de 5 endereços travavam a pessoa (até o dono), e o PIN certo recebia `locked`.
+test("PINs errados de vários endereços não travam a pessoa: o PIN certo entra", async ({ playwright, baseURL, restaurant }) => {
+  const login = async (pin: string) => {
+    const device = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": fakeIp() } });
+    return device.post(
+      restaurant.api("/api/staff/login"),
+      json({ role: "manager", staffId: restaurant.staffIds.manager, pin }),
+    );
+  };
+  const wrong = restaurant.pins.manager === "000000" ? "111111" : "000000";
+  for (let attempt = 0; attempt < 5; attempt++) expect((await login(wrong)).status()).toBe(401);
+  expect((await login(restaurant.pins.manager)).ok()).toBe(true);
 });

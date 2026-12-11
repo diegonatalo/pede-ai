@@ -14,7 +14,6 @@ const member = (id: string, name: string, role: TeamMember["role"], extra: Parti
   pinVersion: 0,
   createdAt: "2026-11-19T00:00:00.000Z",
   failedPinAttempts: 0,
-  pinLocked: false,
   ...extra,
 });
 
@@ -36,7 +35,7 @@ const mockApi = () =>
     if (url.includes("/active")) return Response.json({});
     if (url.includes("/unlock")) {
       const id = url.split("/")[4];
-      team = team.map((entry) => (entry.id === id ? { ...entry, failedPinAttempts: 0, pinLocked: false } : entry));
+      team = team.map((entry) => (entry.id === id ? { ...entry, failedPinAttempts: 0 } : entry));
       return Response.json(team.find((entry) => entry.id === id));
     }
     throw new Error(`rota não simulada: ${method} ${url}`);
@@ -83,16 +82,16 @@ describe("TeamPanel", () => {
     expect(screen.queryByRole("button", { name: "Desativar Dona" })).not.toBeInTheDocument();
   });
 
-  it("mostra quem está com o PIN travado e destrava sem trocar o PIN", async () => {
+  it("mostra quem errou o PIN e destrava sem trocar o PIN", async () => {
     team = [
-      member("ana", "Ana", "waiter", { failedPinAttempts: 5, pinLocked: true }),
+      member("ana", "Ana", "waiter", { failedPinAttempts: 5 }),
       member("bia", "Bia", "kitchen", { failedPinAttempts: 2 }),
       member("caio", "Caio", "waiter"),
-      member("demo-g", "Garçom da demo", "waiter", { system: true, failedPinAttempts: 5, pinLocked: true }),
+      member("demo-g", "Garçom da demo", "waiter", { system: true, failedPinAttempts: 5 }),
     ];
     const spy = mockApi();
     render(<TeamPanel meId="eu" />);
-    expect(await screen.findByText("Garçom · PIN travado", { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText("Garçom · 5 PINs errados", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("2 PINs errados", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Destravar PIN de Bia" })).toBeInTheDocument();
     // Pessoas fixas também podem ser destravadas; quem não errou não tem o botão.
