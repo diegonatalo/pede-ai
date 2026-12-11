@@ -3,7 +3,7 @@ import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { waitUntil } from "@vercel/functions";
-import { ACCOUNT_EMAIL_RATE_LIMITS, accountEmails } from "@/lib/account-emails";
+import { ACCOUNT_EMAIL_RATE_LIMITS, accountEmailAllowance, accountEmails } from "@/lib/account-emails";
 import { deleteOwnedRestaurants } from "@/lib/api/account";
 import {
   authBaseURL,
@@ -17,9 +17,11 @@ import { guardAccountRoutes, limitUser } from "@/lib/auth-guard";
 import { deleteAccountLeftovers, scheduleAuthCleanup } from "@/lib/auth-cleanup";
 import { AUTH_SCHEMA, withAuthModelsOnly } from "@/lib/auth/cleanup";
 import { createAuthRateLimit } from "@/lib/auth/rate-limit";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { getRegistry, storeKind } from "@/lib/store";
+import { createMemoryAttemptCounter } from "@/lib/store/memory";
 import { createPostgresAttemptCounter } from "@/lib/store/postgres";
 import { termsAcceptance } from "@/lib/terms";
 
@@ -52,8 +54,15 @@ export const createAuth = (env: Env = process.env) => {
   if (missingSecretOnVercel(env)) {
     console.warn("pede-ai: defina SESSION_SECRET (ou BETTER_AUTH_SECRET) na Vercel; sem ela, as sessões caem entre instâncias.");
   }
+  // Os e-mails da conta têm limite por destinatário e um teto diário (lib/account-emails.ts),
+  // contados na mesma tabela das outras contagens (no Postgres, valem em todas as instâncias).
+  // Ligados junto com o limite de tentativas: o E2E desliga os dois com AUTH_RATE_LIMIT=off.
+  const counter = storeKind(env) === "postgres" ? createPostgresAttemptCounter(db) : createMemoryAttemptCounter();
+  const allow = authRateLimitEnabled(env)
+    ? accountEmailAllowance((key, limit) => consumeRateLimit(counter, key, limit))
+    : async () => true;
   // referência adiada: o auth.$context só é lido quando alguém troca a senha
-  const emails = accountEmails(() => auth.$context);
+  const emails = accountEmails(() => auth.$context, allow);
   const auth = betterAuth({
     appName: SITE_NAME,
     baseURL: authBaseURL(env, SITE_URL),
@@ -116,7 +125,15 @@ export const createAuth = (env: Env = process.env) => {
     },
     // Os e-mails saem depois da resposta: com conta ou sem, "esqueci minha senha" responde no
     // mesmo tempo, sem revelar quem tem conta, e uma falha do Resend vai só para o log.
-    advanced: { backgroundTasks: { handler: waitUntil } },
+    advanced: {
+      backgroundTasks: { handler: waitUntil },
+      // o IP do limite de tentativas: na Vercel, o cabeçalho que ela mesma escreve (um
+      // x-forwarded-for com vários IPs juntaria todo mundo num balde só)
+      ipAddress: { ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for"] },
+    },
+    // a senha só muda pelo link do e-mail, que tira os outros aparelhos da conta; a troca
+    // pela API (sem tela no app) não tiraria
+    disabledPaths: ["/change-password"],
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD_MIN,

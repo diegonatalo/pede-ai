@@ -58,6 +58,15 @@ describe("handleCustomer", () => {
     expect(response.status).toBe(415);
   });
 
+  // SEG-PED-04: `includes("application/json")` aceitava um tipo que outro site manda sem CORS.
+  it("recusa text/plain com application/json escondido num parâmetro", async () => {
+    const response = await handleCustomer(post("{}", { "content-type": "text/plain; x=application/json" }), () =>
+      success({}),
+    );
+    expect(response.status).toBe(415);
+    expect((await handleCustomer(post("{}", { "content-type": "Application/JSON; charset=utf-8" }), () => success({}))).status).toBe(200);
+  });
+
   it("recusa JSON quebrado e aceita corpo vazio", async () => {
     expect((await handleCustomer(post("{"), () => success({}))).status).toBe(400);
     const response = await handleCustomer(post(""), (_identity, body) => success({ body }));

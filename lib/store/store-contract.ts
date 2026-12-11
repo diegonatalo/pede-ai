@@ -36,7 +36,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
   const openTable = async () => {
     const context = setup();
     const { store } = context;
-    const session = unwrap(await store.openSession("mesa-3", "1234", "waiter"));
+    const session = unwrap(await store.openSession("mesa-3", "123456", "waiter"));
     const couple = unwrap(
       await store.createTab({ sessionId: session.id, customerName: "Ana e Rui", peopleCount: 2 }, "customer"),
     );
@@ -112,13 +112,13 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect((await store.listMapSpots()).find((spot) => spot.tableId === "mesa-2")?.label).toBe("20");
 
       // Mesa aberta não sai do salão; fechada, sai, mas a sessão antiga continua no histórico.
-      const session = unwrap(await store.openSession("mesa-3", "1234", "waiter"));
+      const session = unwrap(await store.openSession("mesa-3", "123456", "waiter"));
       expect(errorOf(await store.editFloor({ type: "archive_table", id: "mesa-3" }, "manager"))).toBe("table_in_use");
       unwrap(await store.closeSession(session.id, "waiter"));
       unwrap(await store.editFloor({ type: "archive_table", id: "mesa-3" }, "manager"));
       expect((await store.listTables()).some((table) => table.id === "mesa-3")).toBe(false);
       expect((await store.listMapSpots()).some((spot) => spot.tableId === "mesa-3")).toBe(false);
-      expect(errorOf(await store.openSession("mesa-3", "1234", "waiter"))).toBe("not_found");
+      expect(errorOf(await store.openSession("mesa-3", "123456", "waiter"))).toBe("not_found");
       const history = unwrap(await store.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"));
       expect(history.find((entry) => entry.session.id === session.id)?.table.label).toBe("Mesa 3");
 
@@ -151,11 +151,11 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
   describe("sessão da mesa", () => {
     it("é aberta só pela equipe, com código de 4 dígitos, uma por mesa", async () => {
       const { store } = setup();
-      expect(errorOf(await store.openSession("mesa-1", "1234", "customer"))).toBe("forbidden");
+      expect(errorOf(await store.openSession("mesa-1", "123456", "customer"))).toBe("forbidden");
       expect(errorOf(await store.openSession("mesa-1", "12", "waiter"))).toBe("invalid_input");
-      expect(errorOf(await store.openSession("mesa-99", "1234", "waiter"))).toBe("not_found");
-      unwrap(await store.openSession("mesa-1", "1234", "waiter"));
-      expect(errorOf(await store.openSession("mesa-1", "5678", "waiter"))).toBe("already_open");
+      expect(errorOf(await store.openSession("mesa-99", "123456", "waiter"))).toBe("not_found");
+      unwrap(await store.openSession("mesa-1", "123456", "waiter"));
+      expect(errorOf(await store.openSession("mesa-1", "567890", "waiter"))).toBe("already_open");
       expect((await store.getOpenSessionByTable("mesa-1"))?.tableId).toBe("mesa-1");
       expect(await store.getOpenSessionByTable("mesa-2")).toBeNull();
     });
@@ -163,35 +163,26 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
     it("mostra o código só para a equipe", async () => {
       const { store, session } = await openTable();
       expect(errorOf(await store.getJoinCode(session.id, "customer"))).toBe("forbidden");
-      expect(unwrap(await store.getJoinCode(session.id, "waiter"))).toBe("1234");
+      expect(unwrap(await store.getJoinCode(session.id, "waiter"))).toBe("123456");
     });
 
     it("lista os códigos das mesas abertas numa leitura só, só para a equipe", async () => {
       const { store, session } = await openTable();
-      const other = unwrap(await store.openSession("mesa-1", "5678", "waiter"));
+      const other = unwrap(await store.openSession("mesa-1", "567890", "waiter"));
       expect(errorOf(await store.listJoinCodes("customer"))).toBe("forbidden");
-      expect(unwrap(await store.listJoinCodes("waiter"))).toEqual({ [session.id]: "1234", [other.id]: "5678" });
+      expect(unwrap(await store.listJoinCodes("waiter"))).toEqual({ [session.id]: "123456", [other.id]: "567890" });
       // Mesa fechada sai da lista.
       unwrap(await store.closeSession(other.id, "waiter"));
-      expect(unwrap(await store.listJoinCodes("manager"))).toEqual({ [session.id]: "1234" });
+      expect(unwrap(await store.listJoinCodes("manager"))).toEqual({ [session.id]: "123456" });
     });
 
-    it("bloqueia o código depois de 5 erros e libera depois de 5 minutos", async () => {
-      const { store, session, advance } = await openTable();
-      for (let attempt = 1; attempt < 5; attempt += 1) {
-        expect(errorOf(await store.verifyJoinCode(session.id, "0000"))).toBe("wrong_code");
-      }
-      expect(errorOf(await store.verifyJoinCode(session.id, "0000"))).toBe("locked");
-      expect(errorOf(await store.verifyJoinCode(session.id, "1234"))).toBe("locked");
-      advance(5);
-      expect(unwrap(await store.verifyJoinCode(session.id, "1234"))).toBe(true);
-    });
-
-    it("acerto zera os erros", async () => {
+    // SEG-PED-02: a mesa travava com 5 erros de qualquer lugar e recusava até o código certo.
+    it("erros não travam a mesa: o código certo sempre entra", async () => {
       const { store, session } = await openTable();
-      for (let attempt = 1; attempt < 5; attempt += 1) await store.verifyJoinCode(session.id, "0000");
-      unwrap(await store.verifyJoinCode(session.id, "1234"));
-      expect(errorOf(await store.verifyJoinCode(session.id, "0000"))).toBe("wrong_code");
+      for (let attempt = 1; attempt <= 20; attempt += 1) {
+        expect(errorOf(await store.verifyJoinCode(session.id, "000000"))).toBe("wrong_code");
+      }
+      expect(unwrap(await store.verifyJoinCode(session.id, "123456"))).toBe(true);
     });
 
     it("só fecha com todas as comandas pagas ou canceladas, e depois recusa tudo", async () => {
@@ -202,13 +193,13 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.closeSession(session.id, "customer"))).toBe("forbidden");
       expect(unwrap(await store.closeSession(session.id, "waiter")).status).toBe("closed");
 
-      expect(errorOf(await store.verifyJoinCode(session.id, "1234"))).toBe("session_closed");
+      expect(errorOf(await store.verifyJoinCode(session.id, "123456"))).toBe("session_closed");
       expect(
         errorOf(await store.createTab({ sessionId: session.id, customerName: "Zé", peopleCount: 1 }, "customer")),
       ).toBe("session_closed");
       expect(await store.listOpenSessions()).toEqual([]);
       // A mesa pode ser aberta de novo.
-      unwrap(await store.openSession("mesa-3", "9999", "waiter"));
+      unwrap(await store.openSession("mesa-3", "999999", "waiter"));
     });
   });
 
@@ -272,7 +263,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
     it("manda direto quando a regra de confirmação está desligada", async () => {
       const { store } = setup();
       unwrap(await store.updateRestaurant({ requireFirstOrderApproval: false }, "manager"));
-      const session = unwrap(await store.openSession("mesa-1", "1234", "waiter"));
+      const session = unwrap(await store.openSession("mesa-1", "123456", "waiter"));
       const tab = unwrap(
         await store.createTab({ sessionId: session.id, customerName: "Ana", peopleCount: 1 }, "customer"),
       );
@@ -299,6 +290,20 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
 
       unwrap(await store.setTabStatus(couple.id, "bill_requested", "customer"));
       expect(errorOf(await order([{ menuItemId: "chope", quantity: 1 }]))).toBe("tab_closed");
+    });
+
+    // SEG-PED-07: sem limite, quem está na mesa enchia a fila da cozinha de pedidos.
+    it("limita os pedidos do cliente por comanda numa janela; a equipe continua lançando", async () => {
+      const { store, couple, friend, advance } = await openTable();
+      const order = (tabId: string, actor: "customer" | "waiter" = "customer") =>
+        store.placeOrder({ tabId, lines: [{ menuItemId: "agua", quantity: 1 }] }, actor);
+      for (let index = 0; index < LIMITS.ordersPerTabWindow; index += 1) unwrap(await order(couple.id));
+      expect(errorOf(await order(couple.id))).toBe("too_many_recent_orders");
+      // Outra comanda e a equipe não são afetadas.
+      unwrap(await order(friend.id));
+      unwrap(await order(couple.id, "waiter"));
+      advance(LIMITS.orderWindowMinutes);
+      unwrap(await order(couple.id));
     });
 
     it("não grava nada quando uma linha do pedido é inválida", async () => {
@@ -440,7 +445,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
       unwrap(await store.closeSession(session.id, "waiter"));
       advance(60);
-      unwrap(await store.openSession("mesa-1", "1111", "waiter"));
+      unwrap(await store.openSession("mesa-1", "111111", "waiter"));
 
       const today = unwrap(await store.listSessionsSince("2026-11-18T03:00:00.000Z", "manager"));
       expect(today.map((entry) => [entry.table.id, entry.session.status])).toEqual([
@@ -475,7 +480,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
 
     it("recusa motivo inválido, mensagem longa e comanda de outra mesa", async () => {
       const { store, session } = await openTable();
-      const other = unwrap(await store.openSession("mesa-5", "4321", "waiter"));
+      const other = unwrap(await store.openSession("mesa-5", "432165", "waiter"));
       const stranger = unwrap(
         await store.createTab({ sessionId: other.id, customerName: "Zé", peopleCount: 1 }, "customer"),
       );
@@ -616,94 +621,48 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       ]);
     });
 
-    it("bloqueia só a pessoa depois de 5 erros seguidos, por um tempo que dobra a cada bloqueio", async () => {
-      const { store, advance } = setup();
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
+    // SEG-PED-03: a trava era por pessoa, e 5 PINs errados de qualquer lugar barravam o PIN certo.
+    it("PINs errados não travam a pessoa: o PIN certo sempre entra, e o erro fica anotado", async () => {
+      const { store } = setup();
+      for (let attempt = 1; attempt <= 40; attempt += 1) {
         expect(await store.verifyStaffPin(WAITER, "9999")).toEqual({ ok: false, error: "wrong_pin" });
       }
-      // O 4º avisa que o próximo erro bloqueia; o 5º já responde com o bloqueio e até quando.
-      expect(await store.verifyStaffPin(WAITER, "9999")).toEqual({ ok: false, error: "wrong_pin", lockAfterNext: true });
-      const fifth = await store.verifyStaffPin(WAITER, "9999");
-      expect(errorOf(fifth)).toBe("locked");
-      const lockedAt = !fifth.ok ? fifth.retryAt : undefined;
-      expect(typeof lockedAt).toBe("number");
-      const again = await store.verifyStaffPin(WAITER, "2222");
-      expect(errorOf(again)).toBe("locked");
-      expect(!again.ok && again.retryAt).toBe(lockedAt);
-      // O resto da equipe continua entrando.
+      expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
       expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
-      advance(1);
-      for (let attempt = 1; attempt <= 4; attempt += 1) {
-        expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
-      }
-      // Segundo bloqueio, de 2 minutos, avisado já no erro que bloqueia.
-      const second = await store.verifyStaffPin(WAITER, "9999");
-      expect(errorOf(second)).toBe("locked");
-      expect(!second.ok && second.retryAt! - lockedAt!).toBe(2 * 60_000);
-      // Segundo bloqueio: 2 minutos.
-      advance(1);
-      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
-      advance(1);
-      expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
     });
 
-    it("um PIN certo zera a contagem de erros da pessoa", async () => {
-      const { store } = setup();
-      for (let attempt = 1; attempt <= 4; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
-      expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
-      for (let attempt = 1; attempt <= 4; attempt += 1) {
-        expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("wrong_pin");
-      }
-      expect(errorOf(await store.verifyStaffPin(WAITER, "9999"))).toBe("locked");
-    });
+    const attemptsOf = async (store: Store, staffId: string) =>
+      unwrap(await store.listStaff("manager")).find((member) => member.id === staffId)?.failedPinAttempts;
 
-    it("muitas tentativas ao mesmo tempo na mesma pessoa não passam do limite", async () => {
+    it("conta os PINs errados de cada pessoa, inclusive ao mesmo tempo, e um PIN certo zera", async () => {
       const { store } = setup();
-      const pins = Array.from({ length: 200 }, (_, i) => String(900000 + i));
+      const pins = Array.from({ length: 50 }, (_, i) => String(900000 + i));
       const results = await Promise.all(pins.map((pin) => store.verifyStaffPin(WAITER, pin)));
-      // só 5 PINs chegam a ser conferidos; as outras tentativas encontram o login dela bloqueado
-      // (e os conferidos depois do 5º erro já respondem com o bloqueio)
-      const wrong = results.filter((result) => errorOf(result) === "wrong_pin").length;
-      expect(wrong).toBeLessThanOrEqual(4);
-      expect(results.filter((result) => errorOf(result) === "locked")).toHaveLength(200 - wrong);
-      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
-      expect(unwrap(await store.verifyStaffPin(KITCHEN, "1111")).role).toBe("kitchen");
+      expect(results.every((result) => errorOf(result) === "wrong_pin")).toBe(true);
+      expect(await attemptsOf(store, WAITER)).toBe(50);
+      expect(await attemptsOf(store, KITCHEN)).toBe(0);
+      unwrap(await store.verifyStaffPin(WAITER, "2222"));
+      expect(await attemptsOf(store, WAITER)).toBe(0);
     });
 
-    it("o gerente vê quem está travado e destrava a pessoa sem trocar o PIN", async () => {
-      const { store, advance } = setup();
-      const lockOf = async (staffId: string) => {
-        const found = unwrap(await store.listStaff("manager")).find((member) => member.id === staffId);
-        return found && { failedPinAttempts: found.failedPinAttempts, pinLocked: found.pinLocked };
-      };
-      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 0, pinLocked: false });
+    it("o gerente vê quem errou o PIN e zera a contagem sem trocar o PIN", async () => {
+      const { store } = setup();
       for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
-      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 5, pinLocked: true });
-      expect(await lockOf(KITCHEN)).toEqual({ failedPinAttempts: 0, pinLocked: false });
-      // Passado o bloqueio, a lista mostra os erros, mas não mais o bloqueio.
-      advance(1);
-      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 5, pinLocked: false });
-      for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
-      expect(errorOf(await store.verifyStaffPin(WAITER, "2222"))).toBe("locked");
-
+      expect(await attemptsOf(store, WAITER)).toBe(5);
       expect(errorOf(await store.unlockStaff(WAITER, "waiter"))).toBe("forbidden");
       expect(errorOf(await store.unlockStaff("ninguem", manager))).toBe("not_found");
       expect(unwrap(await store.unlockStaff(WAITER, manager)).id).toBe(WAITER);
-      expect(await lockOf(WAITER)).toEqual({ failedPinAttempts: 0, pinLocked: false });
-      // O PIN de sempre volta a funcionar, e a contagem recomeça do primeiro bloqueio (1 minuto).
-      for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(WAITER, "9999");
-      advance(1);
+      expect(await attemptsOf(store, WAITER)).toBe(0);
       expect(unwrap(await store.verifyStaffPin(WAITER, "2222")).role).toBe("waiter");
     });
 
-    it("gerar um PIN novo também destrava a pessoa", async () => {
+    it("gerar um PIN novo também zera a contagem", async () => {
       const { store } = setup(["111222", "333444"]);
       const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
       for (let attempt = 1; attempt <= 5; attempt += 1) await store.verifyStaffPin(member.id, "999999");
-      expect(errorOf(await store.verifyStaffPin(member.id, "111222"))).toBe("locked");
+      expect(await attemptsOf(store, member.id)).toBe(5);
       unwrap(await store.resetStaffPin(member.id, manager));
-      const listed = unwrap(await store.listStaff("manager")).find((entry) => entry.id === member.id);
-      expect(listed).toMatchObject({ failedPinAttempts: 0, pinLocked: false });
+      expect(await attemptsOf(store, member.id)).toBe(0);
       expect(unwrap(await store.verifyStaffPin(member.id, "333444")).id).toBe(member.id);
     });
 
@@ -785,7 +744,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
     it("grava quem da equipe fez cada ação", async () => {
       const { store } = setup();
       const waiter = { role: "waiter" as const, staffId: "staff-demo-waiter" };
-      const session = unwrap(await store.openSession("mesa-2", "1234", waiter));
+      const session = unwrap(await store.openSession("mesa-2", "123456", waiter));
       unwrap(await store.createTab({ sessionId: session.id, customerName: "Ana", peopleCount: 1 }, "customer"));
       const { events } = await store.getEvents(0);
       expect(events.map((entry) => [entry.type, entry.actor, entry.actorStaffId])).toEqual([
@@ -798,7 +757,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
   describe("eventos", () => {
     it("registra cada mudança em ordem e filtra por sessão", async () => {
       const { store, session, couple } = await openTable();
-      const other = unwrap(await store.openSession("mesa-5", "4321", "waiter"));
+      const other = unwrap(await store.openSession("mesa-5", "432165", "waiter"));
       unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "cafe", quantity: 1 }] }, "customer"));
 
       const all = await store.getEvents(0);

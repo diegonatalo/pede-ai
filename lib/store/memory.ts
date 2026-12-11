@@ -1,9 +1,16 @@
 import { sampleRestaurantData, type RestaurantData } from "@/lib/restaurant-template";
 import { ANONYMOUS_NAME } from "@/lib/privacy";
 import type { PushStore, PushSubscriptionRecord } from "@/lib/push";
-import { JOIN_LIMIT, windowActive, windowStatus, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
+import {
+  JOIN_LIMIT,
+  windowActive,
+  windowStatus,
+  type CountAttempt,
+  type RateLimitConfig,
+  type RateLimiter,
+} from "@/lib/rate-limit";
 import { RESTAURANT } from "@/lib/seed-data";
-import { defaultStaffPinKey, staffPinLockMs, type StaffPinKey } from "@/lib/staff-pin";
+import { defaultStaffPinKey, type StaffPinKey } from "@/lib/staff-pin";
 import { createStore, type EngineOptions } from "@/lib/store/engine";
 import type { MapSpot, MenuCategory, MenuItem, Restaurant, StaffMember, Table } from "@/types/domain";
 import type {
@@ -258,16 +265,9 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       push(event);
     },
 
-    // Sem `await` entre ler e gravar: no processo, cada reserva acontece inteira, uma de cada vez.
-    async claimStaffPinAttempt(staffId, nowMs, policy) {
+    async recordStaffPinFailure(staffId) {
       const entry = state().staff.find((candidate) => candidate.member.id === staffId);
-      if (!entry) return false;
-      const { guard } = entry;
-      if (guard.lockedUntil !== undefined && guard.lockedUntil > nowMs) return false;
-      const attempts = guard.failedAttempts + 1;
-      const lockMs = staffPinLockMs(attempts, policy);
-      entry.guard = lockMs === null ? { failedAttempts: attempts } : { failedAttempts: attempts, lockedUntil: nowMs + lockMs };
-      return true;
+      if (entry) entry.guard = { failedAttempts: entry.guard.failedAttempts + 1 };
     },
 
     async resetStaffPinAttempts(staffId) {
@@ -277,7 +277,7 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
 
     async listStaffPinGuards() {
       return state()
-        .staff.filter(({ guard }) => guard.failedAttempts > 0 || guard.lockedUntil !== undefined)
+        .staff.filter(({ guard }) => guard.failedAttempts > 0)
         .map(({ member, guard }) => ({ staffId: member.id, ...guard }));
     },
   };
@@ -336,6 +336,20 @@ export const createMemoryRegistry = (world: MemoryWorld): RestaurantRegistry => 
 /** Store do restaurante de exemplo num mundo novo (testes). */
 export const createMemoryStore = (options: EngineOptions = {}): Store =>
   createStore(createMemoryRepository(createMemoryWorld({ pinKey: options.pinKey, sample: true }), RESTAURANT.id), options);
+
+/** Contador de pedidos por janela em memória (um processo), como o do Postgres. */
+export const createMemoryAttemptCounter = (): CountAttempt => {
+  const counts = new Map<string, { count: number; windowStart: number }>();
+  return async ({ key, nowMs, windowMs, max }) => {
+    const entry = counts.get(key);
+    const next =
+      entry && windowActive(entry.windowStart, nowMs, windowMs)
+        ? { count: Math.min(entry.count + 1, max + 1), windowStart: entry.windowStart }
+        : { count: 1, windowStart: nowMs };
+    counts.set(key, next);
+    return next;
+  };
+};
 
 /** Limitador em memória (um processo: `pnpm dev`, E2E, testes). */
 export const createMemoryRateLimiter = ({ failures, windowMs }: RateLimitConfig = JOIN_LIMIT): RateLimiter => {

@@ -32,12 +32,19 @@ const readStaff = async (request: NextRequest) =>
   parseStaffIdentity(await verifyToken(request.cookies.get(STAFF_COOKIE)?.value, secret()), Date.now());
 
 /**
+ * Diz se o corpo é JSON pelo tipo em si (o que vem antes do `;`). Procurar `application/json`
+ * em qualquer lugar aceitava `text/plain; x=application/json`, que o navegador manda de outro
+ * site sem perguntar ao servidor (CORS "simples").
+ */
+export const isJsonContentType = (value: string | null) =>
+  value?.split(";")[0]?.trim().toLowerCase() === "application/json";
+
+/**
  * Lê o corpo em JSON. Exigir `application/json` impede que um formulário de outro site
  * faça a requisição com os cookies da pessoa (o navegador não manda JSON sem CORS).
  */
 const readJson = async (request: Request): Promise<{ ok: true; body: unknown } | { ok: false; result: ApiResult }> => {
-  if (!request.headers.get("content-type")?.includes("application/json"))
-    return { ok: false, result: error("unsupported_media_type") };
+  if (!isJsonContentType(request.headers.get("content-type"))) return { ok: false, result: error("unsupported_media_type") };
   const text = await request.text();
   if (!text) return { ok: true, body: {} };
   try {

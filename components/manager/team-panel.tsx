@@ -20,9 +20,8 @@ type NewPin = { id: string; name: string; pin: string };
 
 const ROLES: StaffRole[] = ["waiter", "kitchen", "manager"];
 
-/** Situação do PIN na lista: travado agora, ou quantos erros seguidos já tem. */
+/** Situação do PIN na lista: quantos erros seguidos já tem. */
 const pinStatus = (member: TeamMember) => {
-  if (member.pinLocked) return " · PIN travado";
   if (member.failedPinAttempts === 1) return " · 1 PIN errado";
   if (member.failedPinAttempts > 1) return ` · ${member.failedPinAttempts} PINs errados`;
   return "";
@@ -254,7 +253,7 @@ export const TeamPanel = ({ meId }: Props) => {
                   {pinStatus(member)}
                 </p>
               </div>
-              {(member.pinLocked || member.failedPinAttempts > 0) && (
+              {member.failedPinAttempts > 0 && (
                 <button
                   type="button"
                   className={`${BUTTON.small} self-start`}

@@ -47,7 +47,7 @@ const canUseScreen = (member: StaffMember, screen: StaffRole) => member.role ===
 
 /** O texto padrão do bloqueio fala com o cliente da mesa; aqui quem lê é a equipe. */
 export const staffLockedMessage = (wait: string) =>
-  `Muitos PINs errados para esta pessoa. Espere ${wait} e confira o seu PIN com o gerente.`;
+  `Muitos PINs errados para esta pessoa neste aparelho. Espere ${wait} e confira o seu PIN com o gerente.`;
 /** Sem saber até quando (não deveria acontecer): o texto sem o tempo. */
 export const STAFF_LOCKED_MESSAGE = staffLockedMessage("alguns minutos");
 
@@ -58,7 +58,7 @@ const staffLocked = (now: number, ...retryAt: (number | null | undefined)[]) => 
 };
 
 /** O próximo PIN errado bloqueia: a tela avisa antes, e não só depois. */
-export const STAFF_LAST_TRY_MESSAGE = "PIN errado. Mais um erro bloqueia o login desta pessoa.";
+export const STAFF_LAST_TRY_MESSAGE = "PIN errado. Mais um erro bloqueia o login desta pessoa neste aparelho.";
 
 /**
  * Quem aparece na tela de entrada de uma tela da equipe: as pessoas ativas que podem usá-la
@@ -76,11 +76,11 @@ export const staffLoginOptions = async (store: Store, role: string | null): Prom
 
 /**
  * Entra numa tela da equipe com a pessoa escolhida e o PIN dela. O cookie guarda quem entrou
- * em cada tela. Os erros contam por pessoa (ver `verifyStaffPin`); `guard` ainda limita os
- * PINs errados de um mesmo endereço, em todas as pessoas e restaurantes (passou do limite, o PIN
- * certo ainda entra e só o errado responde `locked`; no teto, nem confere), e `personGuard`, os
- * de um mesmo endereço contra cada pessoa (`STAFF_PIN_PERSON_LIMIT`): sem ele, um endereço só
- * mantinha a equipe inteira travada.
+ * em cada tela. Os erros contam por endereço: `guard` limita os PINs errados de um mesmo endereço,
+ * em todas as pessoas e restaurantes (passou do limite, o PIN certo ainda entra e só o errado
+ * responde `locked`; no teto, nem confere), e `personGuard`, os de um mesmo endereço contra cada
+ * pessoa (`STAFF_PIN_PERSON_LIMIT`). Nada trava a pessoa para todos: erros de outros endereços
+ * nunca impedem o PIN certo de entrar.
  */
 export const staffLogin = async (
   store: Store,
@@ -102,24 +102,21 @@ export const staffLogin = async (
     return staffLocked(now, (await person.peek?.())?.until);
   }
   const result = await store.verifyStaffPin(input.staffId, input.pin.trim());
-  // Só PIN errado conta contra o endereço (também o que acabou de bloquear a pessoa): o resto
-  // devolve as tentativas reservadas.
-  const wrongPin = !result.ok && (result.error === "wrong_pin" || result.wrong === true);
+  // Só PIN errado conta contra o endereço: o resto devolve as tentativas reservadas.
+  const wrongPin = !result.ok && result.error === "wrong_pin";
   if (!wrongPin) {
     await guard?.refund();
     await person?.refund();
   }
   if (!result.ok) {
-    if (result.error !== "locked" && result.error !== "wrong_pin") return error(result.error);
-    // Este erro pode ter acabado de bloquear (a pessoa, ou esta pessoa a partir deste endereço):
-    // a resposta já diz que bloqueou e até quando, em vez de "PIN errado".
-    const personWindow = wrongPin ? await person?.peek?.() : null;
+    if (!wrongPin) return error(result.error);
+    // Este erro pode ter acabado de bloquear esta pessoa a partir deste endereço: a resposta já
+    // diz que bloqueou e até quando, em vez de "PIN errado".
+    const personWindow = await person?.peek?.();
     const personUntil = personWindow && personWindow.remaining <= 0 ? personWindow.until : null;
     const addressUntil = level === "over" ? ((await guard?.overUntil?.()) ?? null) : null;
-    if (result.error === "locked" || personUntil !== null || level === "over") {
-      return staffLocked(now, result.retryAt, personUntil, addressUntil);
-    }
-    const lastTry = result.lockAfterNext || personWindow?.remaining === 1;
+    if (personUntil !== null || level === "over") return staffLocked(now, personUntil, addressUntil);
+    const lastTry = personWindow?.remaining === 1;
     return lastTry ? error("wrong_pin", { body: { error: "wrong_pin", message: STAFF_LAST_TRY_MESSAGE } }) : error("wrong_pin");
   }
   const member = result.value;

@@ -1,27 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { STAFF_PIN_POLICY, generateStaffPin, isStaffPin, staffPinKeyFor, staffPinLockMs } from "@/lib/staff-pin";
-
-describe("staffPinLockMs", () => {
-  const policy = { every: 5, baseMs: 60_000, maxMs: 60 * 60_000 };
-
-  it("só bloqueia a cada 5 erros seguidos", () => {
-    for (const attempts of [0, 1, 4, 6, 9]) expect(staffPinLockMs(attempts, policy)).toBeNull();
-    expect(staffPinLockMs(5, policy)).toBe(60_000);
-  });
-
-  it("dobra o tempo a cada bloqueio, até 1 hora", () => {
-    expect(staffPinLockMs(10, policy)).toBe(2 * 60_000);
-    expect(staffPinLockMs(15, policy)).toBe(4 * 60_000);
-    expect(staffPinLockMs(30, policy)).toBe(32 * 60_000);
-    expect(staffPinLockMs(35, policy)).toBe(60 * 60_000);
-    expect(staffPinLockMs(5_000, policy)).toBe(60 * 60_000);
-  });
-
-  it("usa a política padrão", () => {
-    expect(staffPinLockMs(STAFF_PIN_POLICY.every)).toBe(STAFF_PIN_POLICY.baseMs);
-  });
-});
+import { generateStaffPin, isStaffPin, staffPinKeyFor } from "@/lib/staff-pin";
 
 describe("isStaffPin", () => {
   it("aceita de 4 a 8 dígitos", () => {

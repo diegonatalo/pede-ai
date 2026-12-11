@@ -38,7 +38,9 @@ export const staffMembers = pgTable(
     active: boolean("active").notNull(),
     system: boolean("system").notNull().default(false),
     createdAt: text("created_at").notNull(),
-    // Erros seguidos de PIN desta pessoa e até quando o login dela fica parado (ver lib/staff-pin.ts).
+    // PINs errados desta pessoa desde o último acerto, só para o gerente ver: o login não trava por
+    // pessoa (a trava é por endereço e pessoa, lib/rate-limit.ts). `locked_until` ficou sem uso e
+    // sai numa migração futura.
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: bigint("locked_until", { mode: "number" }),
     // Sobe a cada PIN novo; o cookie da equipe guarda a versão com que a pessoa entrou.
@@ -113,6 +115,8 @@ export const tableSessions = pgTable(
     openedAt: text("opened_at").notNull(),
     closedAt: text("closed_at"),
     joinCode: text("join_code").notNull(),
+    // Sem uso desde que a mesa deixou de travar (os erros contam por endereço, lib/rate-limit.ts).
+    // Ficam com o padrão até uma migração que as apague.
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: bigint("locked_until", { mode: "number" }),
     version: integer("version").notNull().default(1),

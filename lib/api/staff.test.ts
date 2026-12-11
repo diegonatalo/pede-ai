@@ -85,7 +85,7 @@ describe("login da equipe", () => {
     ).toBe("ok");
   });
 
-  it("um endereço só soma 5 PINs errados por dia contra a mesma pessoa, e o gerente apaga a contagem", async () => {
+  it("um endereço só soma 5 PINs errados contra a mesma pessoa, e o gerente apaga a contagem", async () => {
     const store = createMemoryStore();
     const boss = { role: "manager" as const, staffId: ID.manager, name: "Gerente da demo" };
     const network = createMemoryRateLimiter({ failures: 1000, windowMs: 60_000 });
@@ -98,41 +98,46 @@ describe("login da equipe", () => {
       const { guard, person } = from(ip);
       return staffLogin(store, null, { role: "waiter", staffId, pin }, NOW, "demo", guard, person);
     };
-    for (let attempt = 1; attempt <= 4; attempt += 1) expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("wrong_pin");
-    // O 5º erro já responde com o bloqueio: deste endereço, até o fim da janela do dia.
+    for (let attempt = 1; attempt <= 3; attempt += 1) expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("wrong_pin");
+    // O 4º avisa que o próximo bloqueia; o 5º já responde com o bloqueio deste endereço e quanto esperar.
+    expect((await login("x", ID.waiter, "9999")).body).toEqual({ error: "wrong_pin", message: STAFF_LAST_TRY_MESSAGE });
     const fifth = await login("x", ID.waiter, "9999");
-    expect(errorOf(fifth)).toBe("locked");
-    expect((fifth.body as { retryAfter: number }).retryAfter).toBeGreaterThanOrEqual(23 * 3600);
-    // A pessoa ficou travada (no store); o gerente destrava só a pessoa, sem apagar as contagens do endereço.
-    expect((await store.unlockStaff(ID.waiter, boss)).ok).toBe(true);
-    // Do mesmo endereço, nem o PIN certo é conferido: o bloqueio por pessoa não cresce mais por ele.
-    expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("locked");
+    expect(fifth.body).toEqual({ error: "locked", message: staffLockedMessage("15 minutos"), retryAfter: 15 * 60 });
+    // Deste endereço, nem o PIN certo é conferido para ela.
     expect(errorOf(await login("x", ID.waiter, SAMPLE_PINS.waiter))).toBe("locked");
+    // O gerente vê os erros na lista da equipe.
     const team = (await getTeam(store, boss)).body as { id: string; failedPinAttempts: number }[];
-    expect(team.find((member) => member.id === ID.waiter)?.failedPinAttempts).toBe(0);
+    expect(team.find((member) => member.id === ID.waiter)?.failedPinAttempts).toBe(5);
     // As outras pessoas e os outros endereços continuam.
     expect(errorOf(await login("x", ID.manager, SAMPLE_PINS.manager))).toBe("ok");
     expect(errorOf(await login("y", ID.waiter, SAMPLE_PINS.waiter))).toBe("ok");
-    // Destravar pela API também apaga a contagem de cada endereço contra a pessoa.
+    // Destravar pela API apaga a contagem de cada endereço contra a pessoa.
+    expect(errorOf(await login("x", ID.waiter, "9999"))).toBe("locked");
     expect(errorOf(await unlockTeamMember(store, "waiter", ID.waiter, perPerson))).toBe("forbidden");
     expect(errorOf(await unlockTeamMember(store, boss, ID.waiter, perPerson))).toBe("ok");
     expect(errorOf(await login("x", ID.waiter, SAMPLE_PINS.waiter))).toBe("ok");
   });
 
-  it("avisa antes do último erro e, no 5º, diz quanto esperar", async () => {
+  // SEG-PED-03: 5 PINs errados de 5 endereços travavam a pessoa, e o PIN certo recebia `locked`.
+  it("PINs errados de outros endereços nunca impedem o PIN certo de entrar, nem o do dono", async () => {
     const store = createMemoryStore({ now: () => new Date(NOW) });
-    const login = (pin: string, now = NOW) => staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin }, now, "demo");
-    for (let attempt = 1; attempt <= 3; attempt += 1) expect((await login("9999")).body).toEqual(expect.objectContaining({ error: "wrong_pin", message: "PIN errado." }));
-    expect((await login("9999")).body).toEqual({ error: "wrong_pin", message: STAFF_LAST_TRY_MESSAGE });
-    const fifth = await login("9999");
-    expect(fifth.status).toBe(429);
-    expect(fifth.body).toEqual({ error: "locked", message: staffLockedMessage("1 minuto"), retryAfter: 60 });
-    // O PIN certo logo depois ouve o mesmo bloqueio, com o tempo que falta.
-    expect((await login(SAMPLE_PINS.waiter, NOW + 20_000)).body).toEqual({
-      error: "locked",
-      message: staffLockedMessage("40 segundos"),
-      retryAfter: 40,
-    });
+    const network = createMemoryRateLimiter({ failures: 15, windowMs: 600_000 });
+    const hard = createMemoryRateLimiter({ failures: 30, windowMs: 600_000 });
+    const perPerson = createMemoryRateLimiter(STAFF_PIN_PERSON_LIMIT);
+    const login = (ip: string, pin: string) =>
+      staffLogin(
+        store,
+        null,
+        { role: "manager", staffId: ID.manager, pin },
+        NOW,
+        "demo",
+        addressGuardFor(guardFor(network, `staff-pin:${ip}`, () => NOW), guardFor(hard, `staff-pin-hard:${ip}`, () => NOW)),
+        (staffId) => guardFor(perPerson, `${staffPinPersonScope(staffId)}:${ip}`, () => NOW),
+      );
+    for (let ip = 1; ip <= 5; ip += 1) expect(errorOf(await login(`ip-${ip}`, "999999"))).toBe("wrong_pin");
+    // Uma onda maior, de muitos endereços, também não trava.
+    for (let ip = 0; ip < 50; ip += 1) await login(`onda-${ip}`, "999999");
+    expect(errorOf(await login("gerente", SAMPLE_PINS.manager))).toBe("ok");
   });
 
   it("PIN certo não gasta a contagem do endereço contra a pessoa", async () => {
@@ -300,7 +305,7 @@ describe("mesas", () => {
     const store = createMemoryStore();
     const opened = await openTable(store, "waiter", { tableId: "mesa-2" });
     const { session, joinCode } = opened.body as { session: TableSession; joinCode: string };
-    expect(joinCode).toMatch(/^\d{4}$/);
+    expect(joinCode).toMatch(/^\d{6}$/);
 
     const forWaiter = (await getStaffOverview(store, "waiter")).body as { joinCodes: Record<string, string> };
     expect(forWaiter.joinCodes[session.id]).toBe(joinCode);

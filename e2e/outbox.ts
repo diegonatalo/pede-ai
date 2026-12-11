@@ -10,7 +10,7 @@ import { existingAccountMessage, resetPasswordMessage, verifyEmailMessage } from
 export const OUTBOX_DIR = join(__dirname, "..", ".e2e-outbox");
 
 /** Assuntos dos e-mails da conta, tirados dos próprios modelos (lib/email-templates.ts). */
-const subjectOf = (message: typeof verifyEmailMessage) => message({ name: "", url: "" }).subject;
+const subjectOf = (message: typeof verifyEmailMessage) => message({ url: "" }).subject;
 export const SUBJECTS = {
   confirm: subjectOf(verifyEmailMessage),
   reset: subjectOf(resetPasswordMessage),

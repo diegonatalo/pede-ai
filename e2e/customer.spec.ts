@@ -71,7 +71,7 @@ test("código errado não entra na mesa", async ({ page, playwright, baseURL, re
   const staff = await playwright.request.newContext({ baseURL });
   await staffLogin(staff, restaurant, "waiter");
   const { joinCode } = await openTable(staff, restaurant, "Mesa 8");
-  const wrong = joinCode === "0000" ? "1111" : "0000";
+  const wrong = joinCode === "000000" ? "111111" : "000000";
 
   await page.goto(restaurant.screen(`mesa/${restaurant.table("Mesa 8")}`));
   await page.getByRole("textbox", { name: "Código da mesa" }).fill(wrong);

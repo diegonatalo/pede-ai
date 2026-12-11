@@ -63,12 +63,10 @@ export const joinTable = async (
     return error("session_closed");
   }
   const verified = await store.verifyJoinCode(session.id, input.code.trim());
-  // Só código errado conta contra o endereço: o resto devolve a tentativa reservada.
-  // (o código que acabou de bloquear a mesa também conta)
-  if (verified.ok || (verified.error !== "wrong_code" && !verified.wrong)) await guard?.refund();
+  // Só código errado conta contra o endereço: o resto devolve a tentativa reservada. A mesa não
+  // trava: erros de outros endereços nunca impedem quem sabe o código de entrar.
+  if (verified.ok || verified.error !== "wrong_code") await guard?.refund();
   if (!verified.ok) {
-    // O bloqueio diz até quando: o da mesa (o erro que bloqueia já responde com ele) ou o do endereço.
-    if (verified.error === "locked") return lockedError(verified.retryAt, now);
     if (level === "over" && verified.error === "wrong_code") return lockedError(await guard?.overUntil?.(), now);
     return error(verified.error);
   }

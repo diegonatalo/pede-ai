@@ -9,7 +9,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  lte,
   max,
   ne,
   notInArray,
@@ -138,11 +137,7 @@ const toSession = (row: typeof tableSessions.$inferSelect): TableSession => ({
   ...(row.closedAt !== null && { closedAt: row.closedAt }),
 });
 
-const toSecret = (row: typeof tableSessions.$inferSelect): SessionSecret => ({
-  joinCode: row.joinCode,
-  failedAttempts: row.failedAttempts,
-  ...(row.lockedUntil !== null && { lockedUntil: row.lockedUntil }),
-});
+const toSecret = (row: typeof tableSessions.$inferSelect): SessionSecret => ({ joinCode: row.joinCode });
 
 const toTab = (row: typeof tabs.$inferSelect): Tab => ({
   id: row.id,
@@ -454,8 +449,6 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
             ...session,
             closedAt: session.closedAt ?? null,
             joinCode: secret.joinCode,
-            failedAttempts: secret.failedAttempts,
-            lockedUntil: secret.lockedUntil ?? null,
             version: 1,
           }),
           tx.insert(events).values(eventRow(event, restaurantId)),
@@ -479,11 +472,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
               .update(tableSessions)
               .set({
                 ...(changes.session && { status: changes.session.status, closedAt: changes.session.closedAt ?? null }),
-                ...(changes.secret && {
-                  joinCode: changes.secret.joinCode,
-                  failedAttempts: changes.secret.failedAttempts,
-                  lockedUntil: changes.secret.lockedUntil ?? null,
-                }),
+                ...(changes.secret && { joinCode: changes.secret.joinCode }),
               })
               .where(eq(tableSessions.id, sessionId)),
           );
@@ -613,27 +602,12 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       ] as const);
     },
 
-    // Um UPDATE só: a linha da pessoa fica travada durante ele, então duas tentativas ao mesmo
-    // tempo nunca leem a mesma contagem. Sem linha de volta, o login dela está bloqueado.
-    // O tempo do bloqueio é a conta de `staffPinLockMs` (lib/staff-pin.ts), feita no banco.
-    async claimStaffPinAttempt(staffId, nowMs, { every, baseMs, maxMs }) {
-      const next = sql`(${staffMembers.failedAttempts} + 1)`;
-      const lockMs = sql`least((${baseMs}::bigint * power(2, least(${next} / ${every}::int - 1, 30)))::bigint, ${maxMs}::bigint)`;
-      const rows = await db
+    // Um UPDATE só: duas tentativas ao mesmo tempo nunca perdem uma contagem.
+    async recordStaffPinFailure(staffId) {
+      await db
         .update(staffMembers)
-        .set({
-          failedAttempts: next,
-          lockedUntil: sql`case when ${next} % ${every}::int = 0 then ${nowMs}::bigint + ${lockMs} else ${staffMembers.lockedUntil} end`,
-        })
-        .where(
-          and(
-            eq(staffMembers.id, staffId),
-            eq(staffMembers.restaurantId, restaurantId),
-            or(isNull(staffMembers.lockedUntil), lte(staffMembers.lockedUntil, nowMs)),
-          ),
-        )
-        .returning({ id: staffMembers.id });
-      return rows.length > 0;
+        .set({ failedAttempts: sql`${staffMembers.failedAttempts} + 1` })
+        .where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId)));
     },
 
     async resetStaffPinAttempts(staffId) {
@@ -650,20 +624,10 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
     },
 
     async listStaffPinGuards() {
-      const rows = await db
-        .select({ staffId: staffMembers.id, failedAttempts: staffMembers.failedAttempts, lockedUntil: staffMembers.lockedUntil })
+      return db
+        .select({ staffId: staffMembers.id, failedAttempts: staffMembers.failedAttempts })
         .from(staffMembers)
-        .where(
-          and(
-            eq(staffMembers.restaurantId, restaurantId),
-            or(gt(staffMembers.failedAttempts, 0), isNotNull(staffMembers.lockedUntil)),
-          ),
-        );
-      return rows.map(({ staffId, failedAttempts, lockedUntil }) => ({
-        staffId,
-        failedAttempts,
-        ...(lockedUntil !== null && { lockedUntil }),
-      }));
+        .where(and(eq(staffMembers.restaurantId, restaurantId), gt(staffMembers.failedAttempts, 0)));
     },
   };
 };
