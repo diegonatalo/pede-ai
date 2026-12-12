@@ -4,10 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import { useFeed } from "@/hooks/use-feed";
 import { useApi } from "@/hooks/use-restaurant";
 import type { Api } from "@/lib/api-client";
+import type { OrderEta } from "@/lib/kitchen-eta";
 import type { CustomerView } from "@/lib/views";
 import type { Menu } from "@/types/store";
 
-export type CustomerData = { view: CustomerView & { lastSeq: number }; menu: Menu };
+export type CustomerData = {
+  /** `etas`: previsão de saída de cada pedido com itens na cozinha, em minutos a partir de `receivedAt`. */
+  view: CustomerView & { lastSeq: number; etas?: Record<string, OrderEta> };
+  menu: Menu;
+  /** Quando a leitura chegou (relógio do aparelho): a previsão conta a partir daqui. */
+  receivedAt: number;
+};
 
 type ViewResponse = { state: "guest" } | { state: "closed" } | ({ state: "ready" } & CustomerData["view"]);
 
@@ -27,7 +34,8 @@ const load = async (apiRequest: Api): Promise<(current: CustomerState) => Custom
   if (view.ok && view.data.state === "closed") return () => ({ status: "closed" });
   if (view.ok && view.data.state === "ready" && menu.ok) {
     const ready = view.data;
-    return () => ({ status: "ready", data: { view: ready, menu: menu.data } });
+    const receivedAt = Date.now();
+    return () => ({ status: "ready", data: { view: ready, menu: menu.data, receivedAt } });
   }
   const message = (!view.ok ? view.message : !menu.ok ? menu.message : "") || "";
   // Falha momentânea com dados na tela: mantém o que já tem e tenta no próximo ciclo.

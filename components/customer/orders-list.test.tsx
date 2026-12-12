@@ -50,6 +50,39 @@ describe("OrdersList", () => {
     expect(screen.getByRole("status")).toHaveTextContent("O garçom vai confirmar");
   });
 
+  it("mostra a previsão de saída do pedido, para quem vê e para o leitor de tela", () => {
+    render(
+      <OrdersList
+        view={view([item("b", "Risoto", "preparing")])}
+        onCancel={vi.fn()}
+        busyItemId={null}
+        onBrowse={vi.fn()}
+        etas={{ o1: { minMinutes: 12, maxMinutes: 18 } }}
+        etaReceivedAt={Date.now()}
+      />,
+    );
+    expect(screen.getByText("Sai em ~15–20 min")).toBeInTheDocument();
+    expect(screen.getByText("Sai em cerca de 15 a 20 min")).toHaveClass("sr-only");
+  });
+
+  it("sem previsão ou com ela vencida, não mostra nada", () => {
+    const { rerender } = render(
+      <OrdersList view={view([item("b", "Risoto", "sent")])} onCancel={vi.fn()} busyItemId={null} onBrowse={vi.fn()} />,
+    );
+    expect(screen.queryByText(/Sai em/)).not.toBeInTheDocument();
+    rerender(
+      <OrdersList
+        view={view([item("b", "Risoto", "sent")])}
+        onCancel={vi.fn()}
+        busyItemId={null}
+        onBrowse={vi.fn()}
+        etas={{ o1: { minMinutes: 5, maxMinutes: 8 } }}
+        etaReceivedAt={Date.now() - 9 * 60_000}
+      />,
+    );
+    expect(screen.queryByText(/Sai em/)).not.toBeInTheDocument();
+  });
+
   it("convida a ver o cardápio quando não há pedidos", async () => {
     const onBrowse = vi.fn();
     render(<OrdersList view={{ ...view([]), orders: [] }} onCancel={vi.fn()} busyItemId={null} onBrowse={onBrowse} />);

@@ -3,6 +3,9 @@
 import { useId } from "react";
 import { ItemStatusBadge } from "@/components/customer/item-status-badge";
 import { BUTTON, CARD } from "@/components/ui/styles";
+import { ClockIcon } from "@/components/ui/icons";
+import { useNow } from "@/hooks/use-now";
+import { etaLabel, etaSpeech, type OrderEta } from "@/lib/kitchen-eta";
 import { checkItemTransition } from "@/lib/transitions";
 import type { CustomerView } from "@/lib/views";
 
@@ -11,12 +14,31 @@ type Props = {
   onCancel: (itemId: string) => void;
   busyItemId: string | null;
   onBrowse: () => void;
+  /** Previsão de saída por pedido (só os que têm item na cozinha e dados do restaurante). */
+  etas?: Record<string, OrderEta>;
+  /** Quando a previsão chegou ao aparelho, em ms. */
+  etaReceivedAt?: number;
+};
+
+/** "Sai em ~N min", descontando o tempo desde a leitura; some sem previsão ou depois do limite. */
+const EtaLine = ({ eta, receivedAt }: { eta: OrderEta; receivedAt: number }) => {
+  const now = useNow();
+  if (!now) return null;
+  const label = etaLabel(eta, Math.max(0, now - receivedAt) / 60_000);
+  if (!label) return null;
+  return (
+    <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-sm font-semibold text-accent-strong">
+      <ClockIcon className="size-4" aria-hidden="true" />
+      <span aria-hidden="true">{label}</span>
+      <span className="sr-only">{etaSpeech(label)}</span>
+    </p>
+  );
 };
 
 const timeFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
 /** Pedidos das comandas do aparelho, do mais novo para o mais antigo, com o estado de cada item. */
-export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
+export const OrdersList = ({ view, onCancel, busyItemId, onBrowse, etas = {}, etaReceivedAt = 0 }: Props) => {
   const titleId = useId();
   const tabName = new Map(view.tabs.map((tab) => [tab.id, tab.customerName]));
   const orders = [...view.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -53,6 +75,7 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse }: Props) => {
             {/* Hora formatada só no navegador: o componente é cliente e carrega depois da hidratação. */}
             <time dateTime={order.createdAt}>{timeFormat.format(new Date(order.createdAt))}</time>
           </header>
+          {etas[order.id] && <EtaLine eta={etas[order.id]} receivedAt={etaReceivedAt} />}
           <ul className="flex flex-col gap-3">
             {view.items
               .filter((item) => item.orderId === order.id)

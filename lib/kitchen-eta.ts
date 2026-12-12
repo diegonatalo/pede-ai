@@ -134,6 +134,9 @@ export const etaLabel = (eta: OrderEta, elapsedMinutes = 0): string | null => {
   return from === to ? `Sai em ~${from} min` : `Sai em ~${from}–${to} min`;
 };
 
+/** The label as a screen reader should say it: "Sai em cerca de 10 a 15 min". */
+export const etaSpeech = (label: string) => label.replace("~", "cerca de ").replace("–", " a ");
+
 /**
  * The ticket is late when it has been in prep for longer than its p90 (9 in 10 preps of it were
  * done by then). Never late on the default times: the restaurant has no data to compare yet.

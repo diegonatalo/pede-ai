@@ -4,6 +4,7 @@ import {
   DEFAULT_PREP,
   estimateOrder,
   etaLabel,
+  etaSpeech,
   formatMinutes,
   hourLabel,
   kitchenBottlenecks,
@@ -186,6 +187,13 @@ describe("etaLabel", () => {
     expect(etaLabel({ minMinutes: 6, maxMinutes: 9 }, 2.5)).toBe("Sai em ~4–7 min");
     expect(etaLabel({ minMinutes: 6, maxMinutes: 9 }, 8)).toBe("Sai em ~1 min");
     expect(etaLabel({ minMinutes: 6, maxMinutes: 9 }, 9)).toBeNull();
+  });
+});
+
+describe("etaSpeech", () => {
+  it("troca os sinais por palavras", () => {
+    expect(etaSpeech("Sai em ~6–9 min")).toBe("Sai em cerca de 6 a 9 min");
+    expect(etaSpeech("Sai em ~6 min")).toBe("Sai em cerca de 6 min");
   });
 });
 
