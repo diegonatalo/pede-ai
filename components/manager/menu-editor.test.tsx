@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MenuEditor } from "@/components/manager/menu-editor";
@@ -118,6 +118,8 @@ describe("MenuEditor", () => {
     await userEvent.type(within(rename).getByLabelText("Nome da categoria"), "Bebidas e sucos");
     await userEvent.click(within(rename).getByRole("button", { name: "Salvar" }));
     expect(bodyOf(run)).toEqual({ type: "save_category", id: "c2", name: "Bebidas e sucos" });
+    // O foco volta ao botão que abriu o formulário um quadro depois; digitar antes perde letras.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Renomear a categoria Bebidas" })).toHaveFocus());
 
     const create = screen.getByRole("form", { name: "Nova categoria" });
     await userEvent.type(within(create).getByLabelText("Nova categoria"), "Petiscos");
