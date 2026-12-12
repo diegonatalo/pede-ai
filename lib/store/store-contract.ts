@@ -467,6 +467,68 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
     });
   });
 
+  describe("tempos de preparo", () => {
+    it("sem itens prontos, não há números", async () => {
+      const { store } = setup();
+      expect(await store.getPrepStats()).toEqual({ overall: null, items: [], stations: [], hours: [] });
+    });
+
+    it("agrega p50 e p90 por item, estação e hora, só com preparos que terminaram, dentro da janela", async () => {
+      const { store, advance, couple } = await openTable();
+      const order = (menuItemIds: string[]) =>
+        store.placeOrder({ tabId: couple.id, lines: menuItemIds.map((menuItemId) => ({ menuItemId, quantity: 1 })) }, "waiter");
+      const cook = async (itemId: string, minutes: number) => {
+        unwrap(await store.setItemStatus(itemId, "preparing", "kitchen"));
+        advance(minutes);
+        unwrap(await store.setItemStatus(itemId, "ready", "kitchen"));
+      };
+
+      // 20:00 UTC = 17h em São Paulo
+      const [lasanha1, lasanha2, chope, risoto, nhoque] = unwrap(
+        await order(["lasanha", "lasanha", "chope", "risoto", "nhoque"]),
+      ).items;
+      await cook(lasanha1.id, 10);
+      await cook(lasanha2.id, 20);
+      await cook(chope.id, 2);
+      unwrap(await store.setItemStatus(chope.id, "picked_up", "waiter"));
+      unwrap(await store.setItemStatus(chope.id, "delivered", "waiter"));
+      // Cancelado no preparo e "não estava pronto" não contam.
+      unwrap(await store.setItemStatus(risoto.id, "preparing", "kitchen"));
+      advance(5);
+      unwrap(await store.setItemStatus(risoto.id, "canceled", "waiter"));
+      await cook(nhoque.id, 5);
+      unwrap(await store.setItemStatus(nhoque.id, "preparing", "kitchen"));
+      // 21:42 UTC = 18h
+      advance(60);
+      const [bruschetta] = unwrap(await order(["bruschetta"])).items;
+      await cook(bruschetta.id, 8);
+
+      const stats = await store.getPrepStats();
+      expect(stats).toEqual({
+        overall: { count: 4, p50: 9, p90: 17 },
+        items: [
+          { menuItemId: "bruschetta", name: "Bruschetta", station: "kitchen", count: 1, p50: 8, p90: 8 },
+          { menuItemId: "chope", name: "Chope", station: "bar", count: 1, p50: 2, p90: 2 },
+          { menuItemId: "lasanha", name: "Lasanha à bolonhesa", station: "kitchen", count: 2, p50: 15, p90: 19 },
+        ],
+        stations: [
+          { station: "bar", count: 1, p50: 2, p90: 2 },
+          { station: "kitchen", count: 3, p50: 10, p90: 18 },
+        ],
+        hours: [
+          { hour: 17, count: 3, p50: 10, p90: 18 },
+          { hour: 18, count: 1, p50: 8, p90: 8 },
+        ],
+      });
+
+      // 30 dias depois, só o que ficou pronto no limite da janela ainda conta; um minuto depois, nada.
+      advance(30 * 24 * 60);
+      expect((await store.getPrepStats()).items.map((entry) => entry.menuItemId)).toEqual(["bruschetta"]);
+      advance(1);
+      expect((await store.getPrepStats()).overall).toBeNull();
+    });
+  });
+
   describe("chamados", () => {
     it("cria e resolve um chamado da comanda", async () => {
       const { store, session, couple } = await openTable();

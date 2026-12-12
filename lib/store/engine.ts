@@ -3,6 +3,7 @@ import { isStaffRole } from "@/lib/api/identity";
 import { validateShares } from "@/lib/billing";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
+import { KITCHEN_TIME_ZONE, prepWindow } from "@/lib/prep-stats";
 import { defaultStaffPinKey, generateStaffPin, isStaffPin, type StaffPinKey } from "@/lib/staff-pin";
 import {
   LIMITS,
@@ -251,6 +252,8 @@ export const createStore = (
       const [records, tables] = await Promise.all([repo.listSessions({ since, until: until && new Date(until).toISOString() }), repo.listTables()]);
       return ok(records.map((record) => snapshot(record, tables)));
     },
+
+    getPrepStats: () => repo.prepStats({ ...prepWindow(now().getTime()), timeZone: KITCHEN_TIME_ZONE }),
 
     async closeSession(sessionId, actor) {
       if (!can(actor, STAFF)) return fail("forbidden");

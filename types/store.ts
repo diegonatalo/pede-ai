@@ -1,6 +1,7 @@
 import type { SharesError } from "@/lib/billing";
 import type { Floor, FloorChange } from "@/lib/floor-editor";
 import type { MenuChange } from "@/lib/menu-editor";
+import type { PrepStats } from "@/lib/prep-stats";
 import type { RestaurantData } from "@/lib/restaurant-template";
 import type {
   Actor,
@@ -158,6 +159,11 @@ export type Store = {
    * Com `until`, só as abertas antes dele (as abertas agora vêm sempre).
    */
   listSessionsSince(since: IsoDateTime, actor: Actor, until?: IsoDateTime): Promise<Result<SessionSnapshot[]>>;
+  /**
+   * Tempos de preparo (p50/p90) por item, estação e hora do dia, dos últimos `PREP_WINDOW_DAYS`
+   * dias (lib/prep-stats.ts). Só números agregados, sem dados de ninguém: quem chama decide quem vê.
+   */
+  getPrepStats(): Promise<PrepStats>;
 
   createTab(
     input: { sessionId: string; customerName: string; peopleCount: number },
@@ -267,6 +273,11 @@ export type Repository = {
   loadSession(sessionId: string): Promise<SessionRecord | null>;
   /** Mesas abertas, ou abertas e as criadas a partir de `since` e antes de `until` (ISO). */
   listSessions(filter: { since?: IsoDateTime; until?: IsoDateTime }): Promise<SessionRecord[]>;
+  /**
+   * Tempos de preparo dos itens que ficaram prontos desde `since`, nas mesas abertas desde
+   * `sessionsSince`, agregados sem carregar as mesas (no Postgres, a conta é feita no banco).
+   */
+  prepStats(filter: { since: IsoDateTime; sessionsSince: IsoDateTime; timeZone: string }): Promise<PrepStats>;
   /** Id e código de cada mesa aberta, sem carregar comandas e itens. */
   listOpenJoinCodes(): Promise<{ sessionId: string; joinCode: string }[]>;
   /** Cria a mesa. `false` se a mesa já tem uma sessão aberta. */

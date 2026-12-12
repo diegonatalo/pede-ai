@@ -20,6 +20,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { ANONYMOUS_NAME } from "@/lib/privacy";
+import { DONE_STATUSES, MAX_PREP_MINUTES, normalizePrepStats, roundStat, type PrepGroup, type PrepStats } from "@/lib/prep-stats";
 import type { PushStore } from "@/lib/push";
 import { JOIN_LIMIT, windowStatus, type CountAttempt, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import type { RestaurantData } from "@/lib/restaurant-template";
@@ -431,6 +432,82 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
           : gte(tableSessions.openedAt, since)
         : undefined;
       return loadRecords(period ? (or(open, period) as SQL) : open);
+    },
+
+    async prepStats({ since, sessionsSince, timeZone }) {
+      // Same rules as `prepSample` and `summarizePrepSamples` (lib/prep-stats.ts), computed in the
+      // database: one pass with GROUPING SETS gives item, station, hour and overall percentiles.
+      // The sessions filter uses the `table_sessions_opened_at` index; items come by `order_items_session`.
+      const preparing = sql`(${orderItems.timeline}->>'preparing')`;
+      const ready = sql`(${orderItems.timeline}->>'ready')`;
+      const done = sql.join(
+        DONE_STATUSES.map((status) => sql`${status}`),
+        sql`, `,
+      );
+      const result = await db.execute<{
+        level: number;
+        menu_item_id: string | null;
+        station: string | null;
+        hour: number | null;
+        name: string | null;
+        item_station: string | null;
+        count: number;
+        p50: number;
+        p90: number;
+      }>(sql`
+        with samples as (
+          select
+            ${orderItems.menuItemId} as menu_item_id,
+            ${orderItems.nameSnapshot} as name,
+            ${orderItems.station} as station,
+            ${orderItems.n} as n,
+            ${ready} as ended_at,
+            extract(hour from (${preparing}::timestamptz at time zone ${timeZone}))::int as hour,
+            (extract(epoch from (${ready}::timestamptz - ${preparing}::timestamptz)) / 60)::float8 as minutes
+          from ${orderItems}
+          join ${tableSessions} on ${tableSessions.id} = ${orderItems.sessionId}
+          where ${tableSessions.restaurantId} = ${restaurantId}
+            and ${tableSessions.openedAt} >= ${sessionsSince}
+            and ${orderItems.status} in (${done})
+            and ${preparing} is not null
+            and ${ready} >= ${since}
+        )
+        select
+          grouping(menu_item_id, station, hour)::int as level,
+          menu_item_id,
+          station,
+          hour,
+          (array_agg(name order by ended_at desc, n desc))[1] as name,
+          (array_agg(station order by ended_at desc, n desc))[1] as item_station,
+          count(*)::int as count,
+          percentile_cont(0.5) within group (order by minutes)::float8 as p50,
+          percentile_cont(0.9) within group (order by minutes)::float8 as p90
+        from samples
+        where minutes > 0 and minutes <= ${MAX_PREP_MINUTES}
+        group by grouping sets ((menu_item_id), (station), (hour), ())
+      `);
+      const stats: PrepStats = { overall: null, items: [], stations: [], hours: [] };
+      for (const row of result.rows) {
+        // The empty grouping set answers even without samples, with count 0.
+        if (Number(row.count) === 0) continue;
+        const group: PrepGroup = { count: Number(row.count), p50: roundStat(Number(row.p50)), p90: roundStat(Number(row.p90)) };
+        // grouping() bits, left to right: menu_item_id, station, hour (1 = not in this set).
+        if (row.level === 0b011 && row.menu_item_id !== null) {
+          stats.items.push({
+            menuItemId: row.menu_item_id,
+            name: row.name ?? "",
+            station: row.item_station as MenuItem["station"],
+            ...group,
+          });
+        } else if (row.level === 0b101 && row.station !== null) {
+          stats.stations.push({ station: row.station as MenuItem["station"], ...group });
+        } else if (row.level === 0b110 && row.hour !== null) {
+          stats.hours.push({ hour: Number(row.hour), ...group });
+        } else if (row.level === 0b111) {
+          stats.overall = group;
+        }
+      }
+      return normalizePrepStats(stats);
     },
 
     async listOpenJoinCodes() {

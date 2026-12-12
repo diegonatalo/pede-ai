@@ -35,6 +35,7 @@ const sample = (menuItemId: string, minutes: number, startedAt = at(0), override
   name: menuItemId,
   station: "kitchen",
   startedAt,
+  endedAt: new Date(Date.parse(startedAt) + minutes * 60_000).toISOString(),
   minutes,
   ...overrides,
 });
@@ -57,7 +58,7 @@ describe("prepSample", () => {
 
   it("mede do início do preparo até ficar pronto", () => {
     const value = prepSample(item("delivered", { sent: at(0), preparing: at(5), ready: at(17), delivered: at(20) }), since);
-    expect(value).toEqual({ menuItemId: "lasanha", name: "Lasanha", station: "kitchen", startedAt: at(5), minutes: 12 });
+    expect(value).toEqual({ menuItemId: "lasanha", name: "Lasanha", station: "kitchen", startedAt: at(5), endedAt: at(17), minutes: 12 });
   });
 
   it("ignora item que ainda não ficou pronto, cancelado ou que voltou para o preparo", () => {
@@ -116,6 +117,14 @@ describe("summarizePrepSamples", () => {
       { hour: 17, count: 3, p50: 3, p90: 8.6 },
       { hour: 18, count: 1, p50: 20, p90: 20 },
     ]);
+  });
+
+  it("o nome vem do preparo que terminou por último, não do último criado", () => {
+    const stats = summarizePrepSamples([
+      sample("lasanha", 10, at(30), { name: "Nova" }),
+      sample("lasanha", 10, at(0), { name: "Antiga" }),
+    ]);
+    expect(stats.items[0].name).toBe("Nova");
   });
 
   it("arredonda em duas casas", () => {

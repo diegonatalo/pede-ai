@@ -72,6 +72,16 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect(unwrap(await a.listStaff("manager")).some((member) => member.id === "dono-b")).toBe(false);
     });
 
+    it("os tempos de preparo de um restaurante não entram nos do outro", async () => {
+      const { a, b, item } = await setup();
+      unwrap(await a.setItemStatus(item.id, "preparing", "kitchen"));
+      // relógio de verdade aqui: um preparo de 0 ms não conta
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      unwrap(await a.setItemStatus(item.id, "ready", "kitchen"));
+      expect((await a.getPrepStats()).overall?.count).toBe(1);
+      expect(await b.getPrepStats()).toEqual({ overall: null, items: [], stations: [], hours: [] });
+    });
+
     it("não acha nem mexe na mesa, comanda, item e chamado de outro restaurante", async () => {
       const { b, session, tab, item, call } = await setup();
       expect(await b.getOpenSessionByTable("mesa-3")).toBeNull();

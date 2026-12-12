@@ -29,9 +29,9 @@ export type PrepGroup = { count: number; p50: number; p90: number };
 
 export type ItemPrepStats = PrepGroup & {
   menuItemId: string;
-  /** Name in the most recent order (the menu may have renamed it since). */
+  /** Name in the most recent prep (the menu may have renamed it since). */
   name: string;
-  /** Station in the most recent order. */
+  /** Station in the most recent prep. */
   station: Station;
 };
 
@@ -53,6 +53,7 @@ export type PrepSample = {
   name: string;
   station: Station;
   startedAt: IsoDateTime;
+  endedAt: IsoDateTime;
   minutes: number;
 };
 
@@ -71,7 +72,7 @@ export const prepSample = (item: OrderItem, since: IsoDateTime): PrepSample | nu
   if (!preparing || !ready || ready < since) return null;
   const minutes = (Date.parse(ready) - Date.parse(preparing)) / 60_000;
   if (!(minutes > 0 && minutes <= MAX_PREP_MINUTES)) return null;
-  return { menuItemId: item.menuItemId, name: item.nameSnapshot, station: item.station, startedAt: preparing, minutes };
+  return { menuItemId: item.menuItemId, name: item.nameSnapshot, station: item.station, startedAt: preparing, endedAt: ready, minutes };
 };
 
 /** Percentile with linear interpolation between the closest ranks, like Postgres' `percentile_cont`. */
@@ -118,12 +119,16 @@ export const normalizePrepStats = (stats: PrepStats): PrepStats => ({
   hours: [...stats.hours].sort(byKey((entry) => entry.hour)),
 });
 
-/** Percentiles per item, station and hour, from samples in creation order (the last one names the item). */
+/**
+ * Percentiles per item, station and hour. The prep that ended last names the item (ties: the one
+ * created last, so samples go in creation order), like the Postgres query.
+ */
 export const summarizePrepSamples = (samples: readonly PrepSample[], timeZone = KITCHEN_TIME_ZONE): PrepStats => {
   const items = new Map<string, { name: string; station: Station; minutes: number[] }>();
   const stations = new Map<Station, number[]>();
   const hours = new Map<number, number[]>();
-  for (const sample of samples) {
+  // stable sort: equal end times keep the creation order
+  for (const sample of [...samples].sort(byKey((entry) => entry.endedAt))) {
     const item = items.get(sample.menuItemId) ?? { name: sample.name, station: sample.station, minutes: [] };
     item.name = sample.name;
     item.station = sample.station;
