@@ -82,6 +82,10 @@
       "desc": "Cada estação vê a própria fila e avisa quando o item fica pronto."
     },
     {
+      "title": "Tempo de espera",
+      "desc": "O cliente vê quando o pedido deve sair, a cozinha vê o que atrasou e o gerente vê os gargalos, pelos tempos reais de preparo."
+    },
+    {
       "title": "Garçom avisado",
       "desc": "Itens prontos para retirar e chamados da mesa (dúvida ou conta) num só lugar."
     },
