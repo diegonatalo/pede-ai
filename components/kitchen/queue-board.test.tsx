@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { QueueBoard } from "@/components/kitchen/queue-board";
 import { TABLES } from "@/lib/seed-data";
+import type { PrepStats } from "@/lib/prep-stats";
 import type { KitchenQueue } from "@/lib/selectors";
 import type { ItemStatus, OrderItem } from "@/types/domain";
 
@@ -51,6 +52,49 @@ describe("QueueBoard", () => {
     expect(run).toHaveBeenLastCalledWith("i2", "/api/staff/items/i2/status", { to: "sent" });
     await userEvent.click(screen.getByRole("button", { name: "Não estava pronto: Chope da Mesa 3" }));
     expect(run).toHaveBeenLastCalledWith("i3", "/api/staff/items/i3/status", { to: "preparing" });
+  });
+
+  it("marca como atrasado o item em preparo há mais que o p90 dele", () => {
+    const stats: PrepStats = {
+      overall: { count: 20, p50: 3, p90: 6 },
+      items: [],
+      stations: [{ station: "bar", count: 20, p50: 3, p90: 6 }],
+      hours: [],
+    };
+    const startedAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const late = ticket("i4", "Negroni", "preparing");
+    late.item.timeline = { preparing: startedAgo(30) };
+    const onTime = ticket("i5", "Mojito", "preparing");
+    onTime.item.timeline = { preparing: startedAgo(1) };
+    render(
+      <QueueBoard
+        queue={{ sent: [], preparing: [late, onTime], ready: [] }}
+        showStation={false}
+        busy={null}
+        run={vi.fn()}
+        prepStats={stats}
+      />,
+    );
+    const lateCard = screen.getByRole("heading", { name: "2× Negroni" }).closest("li") as HTMLElement;
+    expect(within(lateCard).getByText("Atrasado")).toBeInTheDocument();
+    expect(within(lateCard).getByText(/Passou de 6 min/)).toBeInTheDocument();
+    const onTimeCard = screen.getByRole("heading", { name: "2× Mojito" }).closest("li") as HTMLElement;
+    expect(within(onTimeCard).queryByText("Atrasado")).not.toBeInTheDocument();
+  });
+
+  it("sem dados do restaurante, não marca atraso", () => {
+    const late = ticket("i4", "Negroni", "preparing");
+    late.item.timeline = { preparing: new Date(Date.now() - 60 * 60_000).toISOString() };
+    render(
+      <QueueBoard
+        queue={{ sent: [], preparing: [late], ready: [] }}
+        showStation={false}
+        busy={null}
+        run={vi.fn()}
+        prepStats={{ overall: null, items: [], stations: [], hours: [] }}
+      />,
+    );
+    expect(screen.queryByText("Atrasado")).not.toBeInTheDocument();
   });
 
   it("avisa as colunas vazias", () => {
