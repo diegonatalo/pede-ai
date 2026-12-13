@@ -125,7 +125,13 @@ export const KitchenApp = () => {
           </p>
         )}
         {section === "queue" ? (
-          <QueueBoard queue={queue} showStation={station === "all"} busy={busy} run={handleRun} />
+          <QueueBoard
+            queue={queue}
+            showStation={station === "all"}
+            busy={busy}
+            run={handleRun}
+            prepStats={data.prepStats}
+          />
         ) : (
           <AvailabilityList menu={data.menu} station={station} busy={busy} run={handleRun} />
         )}

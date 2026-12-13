@@ -8,6 +8,7 @@ import {
   type StaffIdentity,
   type StaffRole,
 } from "@/lib/api/identity";
+import { prepStatsFor } from "@/lib/api/kitchen";
 import { error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
 import {
   activeBody,
@@ -152,8 +153,11 @@ export const resolveStaffActor = (
   return { role, staffId: seat.id, name: seat.name };
 };
 
-/** Tudo que as telas da equipe precisam: mesas, sessões abertas, cardápio e configuração. */
-export const getStaffOverview = async (store: Store, actor: StaffActor): Promise<ApiResult> => {
+/**
+ * Tudo que as telas da equipe precisam: mesas, sessões abertas, cardápio e configuração. A cozinha
+ * recebe também os tempos de preparo, para marcar o que passou do p90 (lib/kitchen-eta.ts).
+ */
+export const getStaffOverview = async (store: Store, actor: StaffActor, now = Date.now()): Promise<ApiResult> => {
   const [tables, mapSpots, sessions, menu, restaurant, { lastSeq }] = await Promise.all([
     store.listTables(),
     store.listMapSpots(),
@@ -173,7 +177,8 @@ export const getStaffOverview = async (store: Store, actor: StaffActor): Promise
   }
   // Quem está na tela, para o cabeçalho ("Garçom · Bruno").
   const me = typeof actor === "string" ? null : { name: actor.name, role: actor.role, staffId: actor.staffId };
-  return success({ tables, mapSpots, sessions, menu, restaurant, joinCodes, lastSeq, me });
+  const prepStats = roleOf(actor) === "kitchen" ? await prepStatsFor(store, now) : null;
+  return success({ tables, mapSpots, sessions, menu, restaurant, joinCodes, lastSeq, me, prepStats });
 };
 
 export const openTable = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {

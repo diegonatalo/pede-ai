@@ -1,5 +1,6 @@
 import { sampleRestaurantData, type RestaurantData } from "@/lib/restaurant-template";
 import { ANONYMOUS_NAME } from "@/lib/privacy";
+import { prepSample, summarizePrepSamples, type PrepSample } from "@/lib/prep-stats";
 import type { PushStore, PushSubscriptionRecord } from "@/lib/push";
 import {
   JOIN_LIMIT,
@@ -175,6 +176,18 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
           return record.session.status === "open" || (opened >= sinceMs && opened < untilMs);
         }),
       );
+    },
+
+    async prepStats({ since, sessionsSince, timeZone }) {
+      const samples: PrepSample[] = [];
+      for (const record of state().sessions.values()) {
+        if (record.session.openedAt < sessionsSince) continue;
+        for (const item of record.items) {
+          const sample = prepSample(item, since);
+          if (sample) samples.push(sample);
+        }
+      }
+      return summarizePrepSamples(samples, timeZone);
     },
 
     async listOpenJoinCodes() {

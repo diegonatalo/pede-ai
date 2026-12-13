@@ -5,6 +5,7 @@ import { useFeed } from "@/hooks/use-feed";
 import type { StaffRole } from "@/lib/api/identity";
 import { useApi } from "@/hooks/use-restaurant";
 import type { Api } from "@/lib/api-client";
+import type { PrepStats } from "@/lib/prep-stats";
 import type { MapSpot, Restaurant, Table } from "@/types/domain";
 import type { Menu, SessionSnapshot } from "@/types/store";
 
@@ -17,6 +18,8 @@ export type StaffOverview = {
   restaurant: Restaurant;
   joinCodes: Record<string, string>;
   lastSeq: number;
+  /** Tempos de preparo do restaurante, só na tela da cozinha (nulo nas outras). */
+  prepStats?: PrepStats | null;
   /** Quem está nesta tela (nulo só em testes antigos). */
   me: { name: string; role: StaffRole; staffId: string } | null;
 };

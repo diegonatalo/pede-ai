@@ -1,8 +1,10 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import { KitchenBottlenecks } from "@/components/manager/kitchen-bottlenecks";
 import { ReportPanel } from "@/components/manager/report-panel";
 import { BUTTON, INPUT, LABEL } from "@/components/ui/styles";
+import { useKitchenStats } from "@/hooks/use-kitchen-stats";
 import { useManagerReport } from "@/hooks/use-manager-report";
 import { useToday } from "@/hooks/use-today";
 import { cn } from "@/lib/cn";
@@ -39,6 +41,7 @@ export const ReportSection = ({ lastSeq }: { lastSeq: number }) => {
     return periodRange(preset, now, { from: from || today, to: to || today });
   }, [today, preset, from, to]);
   const { data, message } = useManagerReport(range, lastSeq);
+  const kitchen = useKitchenStats(lastSeq);
 
   const fileName = (kind: string) => {
     const start = range ? toDateInput(new Date(range.since)) : today;
@@ -129,6 +132,13 @@ export const ReportSection = ({ lastSeq }: { lastSeq: number }) => {
           {message || "Carregando os números…"}
         </p>
       )}
+
+      {/* Não depende do período escolhido: sempre a janela recente dos tempos de preparo. */}
+      {kitchen.data && <KitchenBottlenecks stats={kitchen.data.stats} windowDays={kitchen.data.windowDays} />}
+      {/* Região de aviso sempre no DOM, para o leitor de tela anunciar o erro quando ele aparece. */}
+      <p className="text-sm font-medium text-danger empty:hidden" role="alert">
+        {!kitchen.data && kitchen.message ? `Não deu para carregar os gargalos da cozinha: ${kitchen.message}` : ""}
+      </p>
     </div>
   );
 };

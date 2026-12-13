@@ -1,4 +1,5 @@
 import { IDENTITY_TTL_MS, type CustomerIdentity } from "@/lib/api/identity";
+import { customerEtas } from "@/lib/api/kitchen";
 import { error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
 import { callBody, joinBody, newTabBody, orderBody, parseWith, sharesBody, statusBody } from "@/lib/api/schema";
 import type { AddressGuard } from "@/lib/rate-limit";
@@ -78,8 +79,9 @@ export const joinTable = async (
 /**
  * Leitura da tela do cliente. Responde sempre 200 com `state` (`guest`, `closed` ou `ready`):
  * quem ainda não entrou não é um erro, e um 401 sujaria o console do navegador.
+ * `etas` traz a previsão de saída de cada pedido com itens na cozinha (lib/kitchen-eta.ts).
  */
-export const getCustomerView = async (store: Store, identity: Identity): Promise<ApiResult> => {
+export const getCustomerView = async (store: Store, identity: Identity, now = Date.now()): Promise<ApiResult> => {
   if (!identity) return success({ state: "guest" });
   const result = await store.getSessionSnapshot(identity.sessionId);
   if (!result.ok) return success({ state: "guest" }, { customer: null });
@@ -87,7 +89,8 @@ export const getCustomerView = async (store: Store, identity: Identity): Promise
   const { lastSeq } = await store.getEvents(Number.MAX_SAFE_INTEGER);
   const [restaurant, mapSpots] = await Promise.all([store.getRestaurant(), store.listMapSpots()]);
   const view = customerView(result.value, restaurant, identity.tabIds, mapSpots);
-  return success({ state: "ready", ...view, lastSeq });
+  const etas = await customerEtas(store, view, now);
+  return success({ state: "ready", ...view, etas, lastSeq });
 };
 
 export const createCustomerTab = async (

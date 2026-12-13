@@ -194,6 +194,8 @@ export const CustomerHome = ({ data, refresh }: Props) => {
         {section === "orders" && (
           <OrdersList
             view={view}
+            etas={view.etas}
+            etaReceivedAt={data.receivedAt}
             busyItemId={busyItemId}
             onCancel={(id) => void cancel(id)}
             onBrowse={() => go("menu", true)}
