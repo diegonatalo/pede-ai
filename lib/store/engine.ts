@@ -23,6 +23,7 @@ import {
 } from "@/lib/transitions";
 import type {
   Actor,
+  ItemStatus,
   MenuItem,
   Order,
   OrderItem,
@@ -65,6 +66,20 @@ const PIN_DRAWS = 8;
 const ok = <T>(value: T): Result<T> => ({ ok: true, value: structuredClone(value) });
 const fail = <T>(error: StoreError): Result<T> => ({ ok: false, error });
 const can = (actor: Actor, allowed: readonly Role[]) => allowed.includes(roleOf(actor));
+
+/**
+ * Horários do item no estado novo. "Não estava pronto" (pronto → em preparo) continua o mesmo
+ * preparo: vale o começo de antes, e o horário de pronto sai até ficar pronto de verdade. Contar de
+ * novo dali fazia um preparo de 20 minutos entrar na previsão como 1.
+ */
+const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["timeline"] => {
+  if (item.status === "ready" && to === "preparing") {
+    const timeline = { ...item.timeline, preparing: item.timeline.preparing ?? at };
+    delete timeline.ready;
+    return timeline;
+  }
+  return { ...item.timeline, [to]: at };
+};
 
 /** Resultado de um comando sobre a mesa: o que devolver e, se deu certo, o que gravar. */
 type Outcome<T> =
@@ -394,7 +409,7 @@ export const createStore = (
           return { result: fail("cancel_paid") };
         }
         const at = iso();
-        const updated: OrderItem = { ...item, status: to, updatedAt: at, timeline: { ...item.timeline, [to]: at } };
+        const updated: OrderItem = { ...item, status: to, updatedAt: at, timeline: nextTimeline(item, to, at) };
         return { result: ok(updated), changes: { items: [updated] }, event: event("item_status_changed", actor, itemId, record.session.id) };
       });
     },

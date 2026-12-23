@@ -166,7 +166,10 @@ export type OrderItem = {
   status: ItemStatus;
   shares: ItemShare[];
   updatedAt: IsoDateTime;
-  /** Quando o item entrou em cada estado (o último vale, se voltou atrás). Base dos tempos médios. */
+  /**
+   * Quando o item entrou em cada estado (o último vale, se voltou atrás; só "não estava pronto"
+   * mantém o começo do preparo). Base dos tempos médios.
+   */
   timeline: Partial<Record<ItemStatus, IsoDateTime>>;
 };
 

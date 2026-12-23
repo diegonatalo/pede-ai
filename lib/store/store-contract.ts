@@ -502,6 +502,34 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       });
     });
 
+    it("\"não estava pronto\" continua o mesmo preparo, contado desde o começo", async () => {
+      const { store, couple, advance } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const [{ id }] = items;
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(20);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      const undone = unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      // Voltou ao preparo: o horário de pronto anterior não vale mais.
+      expect(undone.timeline).toEqual({ sent: "2026-11-18T20:00:00.000Z", preparing: "2026-11-18T20:00:00.000Z" });
+      advance(1);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 21, p90: 21 });
+    });
+
+    it("voltar para a fila recomeça o preparo", async () => {
+      const { store, couple, advance } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const [{ id }] = items;
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(15);
+      unwrap(await store.setItemStatus(id, "sent", "kitchen"));
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(6);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 6, p90: 6 });
+    });
+
     it("lista para o gerente as mesas abertas e as fechadas desde o início do dia", async () => {
       const { store, session, couple, friend, advance } = await openTable();
       unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
