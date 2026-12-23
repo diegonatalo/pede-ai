@@ -441,6 +441,46 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
     });
   });
 
+  describe("conta paga", () => {
+    it("grava a taxa, o couvert e o total no pagamento, e nada muda depois", async () => {
+      const { store, session, couple, friend, advance } = await openTable();
+      unwrap(await store.updateRestaurant({ couvertCents: 500 }, "manager"));
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const requested = unwrap(await store.setTabStatus(couple.id, "bill_requested", "customer"));
+      expect(requested.paidBill).toBeUndefined();
+      advance(5);
+      const paid = unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
+      // 6400 + 10% + couvert de 2 pessoas.
+      const paidBill = {
+        at: "2026-11-18T20:05:00.000Z",
+        subtotalCents: 6400,
+        serviceFeePercent: 10,
+        serviceFeeCents: 640,
+        couvertCents: 1000,
+        totalCents: 8040,
+      };
+      expect(paid.paidBill).toEqual(paidBill);
+
+      unwrap(await store.updateRestaurant({ serviceFeePercent: 30, couvertCents: 2000 }, "manager"));
+      // Regravar a comanda por outro motivo não perde os valores.
+      unwrap(await store.approveTab(couple.id, "waiter"));
+      const tabs = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tabs.find((tab) => tab.id === couple.id)?.paidBill).toEqual(paidBill);
+      expect(tabs.find((tab) => tab.id === friend.id)).not.toHaveProperty("paidBill");
+      const [history] = unwrap(await store.listSessionsSince("2026-11-18T00:00:00.000Z", "manager"));
+      expect(history.tabs.find((tab) => tab.id === couple.id)?.paidBill).toEqual(paidBill);
+    });
+
+    it("comanda paga sem consumo também guarda a conta, zerada", async () => {
+      const { store, friend } = await openTable();
+      expect(unwrap(await store.setTabStatus(friend.id, "paid", "waiter")).paidBill).toMatchObject({
+        subtotalCents: 0,
+        serviceFeePercent: 10,
+        totalCents: 0,
+      });
+    });
+  });
+
   describe("linha do tempo e relatório", () => {
     it("guarda quando o item entrou em cada estado", async () => {
       const { store, couple, advance } = await openTable();

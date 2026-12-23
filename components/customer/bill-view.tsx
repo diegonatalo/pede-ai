@@ -156,7 +156,7 @@ export const BillView = ({ view, refresh }: Props) => {
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
               <dt className="text-muted">Itens</dt>
               <dd className="text-right">{formatCents(bill.subtotalCents)}</dd>
-              <dt className="text-muted">Taxa de serviço ({view.restaurant.serviceFeePercent}%)</dt>
+              <dt className="text-muted">Taxa de serviço ({bill.serviceFeePercent}%)</dt>
               <dd className="text-right">{formatCents(bill.serviceFeeCents)}</dd>
               {bill.couvertCents > 0 && (
                 <>

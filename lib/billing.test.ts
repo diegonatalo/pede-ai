@@ -7,6 +7,7 @@ import {
   computeTabBill,
   isPartlyPaid,
   itemTotal,
+  payBill,
   validateShares,
 } from "@/lib/billing";
 import type { ItemShare, ItemStatus, OrderItem, Tab } from "@/types/domain";
@@ -165,6 +166,51 @@ describe("computeTabBill", () => {
   it("devolve conta zerada para comanda sem itens", () => {
     const bill = computeTabBill({ id: "ana", peopleCount: 1 }, [], withFees);
     expect(bill).toMatchObject({ lines: [], subtotalCents: 0, serviceFeeCents: 0, totalCents: 1500 });
+  });
+});
+
+describe("conta paga", () => {
+  const paidBill = {
+    at: "2026-11-18T21:00:00.000Z",
+    subtotalCents: 3200,
+    serviceFeePercent: 10,
+    serviceFeeCents: 320,
+    couvertCents: 0,
+    totalCents: 3520,
+  };
+  const ana = { id: "ana", peopleCount: 1, paidBill };
+
+  it("usa os valores gravados, e não a taxa e o couvert de agora", () => {
+    const items = [makeItem("risoto", 6400, [{ tabId: "ana", parts: 1 }, { tabId: "bia", parts: 1 }])];
+    const bill = computeTabBill(ana, items, { serviceFeePercent: 30, couvertCents: 1500 });
+    expect(bill).toMatchObject({ subtotalCents: 3200, serviceFeePercent: 10, serviceFeeCents: 320, couvertCents: 0, totalCents: 3520 });
+    expect(bill.lines.map((line) => line.amountCents)).toEqual([3200]);
+    // Paga antes de os valores serem gravados: segue o cálculo com a configuração atual.
+    expect(computeTabBill({ id: "ana", peopleCount: 1 }, items, withFees).totalCents).toBe(3200 + 320 + 1500);
+  });
+
+  it("mostra o item cancelado depois do pagamento, e não o cancelado antes", () => {
+    const canceled = (id: string, at: string): OrderItem => ({
+      ...makeItem(id, 3200, [{ tabId: "ana", parts: 1 }], { status: "canceled" }),
+      timeline: { canceled: at },
+    });
+    const items = [canceled("antes", "2026-11-18T20:59:00.000Z"), canceled("depois", "2026-11-18T21:01:00.000Z")];
+    const bill = computeTabBill(ana, items, noFees);
+    expect(bill.lines.map((line) => line.itemId)).toEqual(["depois"]);
+    expect(bill).toMatchObject({ totalCents: 3520, pendingCount: 0 });
+  });
+
+  it("payBill grava a conta do momento", () => {
+    const tab: Tab = { id: "casal", sessionId: "s", customerName: "Casal", peopleCount: 2, status: "open", approved: true, createdAt: paidBill.at };
+    const items = [makeItem("massa", 5900, [{ tabId: "casal", parts: 1 }])];
+    expect(payBill(tab, items, withFees, paidBill.at)).toEqual({
+      at: paidBill.at,
+      subtotalCents: 5900,
+      serviceFeePercent: 10,
+      serviceFeeCents: 590,
+      couvertCents: 3000,
+      totalCents: 9490,
+    });
   });
 });
 

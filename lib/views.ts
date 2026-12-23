@@ -3,6 +3,8 @@ import type { SessionSnapshot } from "@/types/store";
 
 export type CustomerTab = Pick<Tab, "id" | "customerName" | "peopleCount" | "status" | "approved"> & {
   mine: boolean;
+  /** Só nas próprias comandas: o resto da mesa vê que foi paga, não quanto. */
+  paidBill?: Tab["paidBill"];
 };
 
 /** O que o celular do cliente recebe: os nomes das comandas da mesa e só os próprios pedidos. */
@@ -39,13 +41,14 @@ export const customerView = (
       serviceFeePercent: restaurant.serviceFeePercent,
       couvertCents: restaurant.couvertCents,
     },
-    tabs: snapshot.tabs.map(({ id, customerName, peopleCount, status, approved }) => ({
+    tabs: snapshot.tabs.map(({ id, customerName, peopleCount, status, approved, paidBill }) => ({
       id,
       customerName,
       peopleCount,
       status,
       approved,
       mine: mine.has(id),
+      ...(mine.has(id) && paidBill && { paidBill }),
     })),
     orders: snapshot.orders.filter((order) => mine.has(order.tabId)),
     items: snapshot.items.filter(

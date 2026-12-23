@@ -141,6 +141,14 @@ export const tabs = pgTable(
     status: text("status").notNull(),
     approved: boolean("approved").notNull(),
     createdAt: text("created_at").notNull(),
+    // A conta como foi paga (`PaidBill`), gravada junto com o status `paid`. Nulas nas comandas em
+    // aberto e nas pagas antes de as colunas existirem, que não foram preenchidas.
+    paidAt: text("paid_at"),
+    paidSubtotalCents: integer("paid_subtotal_cents"),
+    paidServiceFeePercent: integer("paid_service_fee_percent"),
+    paidServiceFeeCents: integer("paid_service_fee_cents"),
+    paidCouvertCents: integer("paid_couvert_cents"),
+    paidTotalCents: integer("paid_total_cents"),
   },
   (table) => [index("tabs_session").on(table.sessionId)],
 );

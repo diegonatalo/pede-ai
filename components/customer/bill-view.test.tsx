@@ -100,6 +100,16 @@ describe("BillView", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Comanda de Ana e Rui aberta de novo");
   });
 
+  it("na conta paga, mostra a taxa, o couvert e o total do pagamento", () => {
+    const paid = view("paid");
+    paid.restaurant = { ...paid.restaurant, serviceFeePercent: 30, couvertCents: 9900 };
+    paid.tabs[0].paidBill = { at: AT, subtotalCents: 15250, serviceFeePercent: 10, serviceFeeCents: 1525, couvertCents: 1000, totalCents: 17775 };
+    render(<BillView view={paid} refresh={vi.fn(async () => {})} />);
+    expect(screen.getByText("Taxa de serviço (10%)").nextSibling).toHaveTextContent(/15,25/);
+    expect(screen.getByText("Couvert (2×)").nextSibling).toHaveTextContent(/10,00/);
+    expect(screen.getByText("Total").nextSibling).toHaveTextContent(/177,75/);
+  });
+
   it("agradece quando a conta está paga e não deixa dividir", () => {
     render(<BillView view={view("paid")} refresh={vi.fn(async () => {})} />);
     expect(screen.getByText("Conta paga. Obrigado!")).toBeInTheDocument();

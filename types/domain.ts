@@ -101,6 +101,20 @@ export type TableSession = {
 
 export type TabStatus = "open" | "bill_requested" | "paid" | "canceled";
 
+/**
+ * A conta como foi paga: mudar a taxa, o couvert ou cancelar um item depois não muda estes valores.
+ * O detalhe dos itens continua neles (preço e divisão não mudam depois do pagamento).
+ */
+export type PaidBill = {
+  at: IsoDateTime;
+  subtotalCents: Cents;
+  serviceFeePercent: number;
+  serviceFeeCents: Cents;
+  /** Couvert da comanda inteira (já vezes as pessoas). */
+  couvertCents: Cents;
+  totalCents: Cents;
+};
+
 /** Comanda: a conta de uma pessoa (ou de um casal) dentro da sessão da mesa. */
 export type Tab = {
   id: string;
@@ -112,6 +126,8 @@ export type Tab = {
   /** O garçom já confirmou o primeiro pedido desta comanda. */
   approved: boolean;
   createdAt: IsoDateTime;
+  /** Só nas comandas pagas; ausente nas pagas antes de o app guardar estes valores. */
+  paidBill?: PaidBill;
 };
 
 /** Uma rodada de itens enviada de uma vez por uma comanda. O status é derivado dos itens. */

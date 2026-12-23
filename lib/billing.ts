@@ -1,5 +1,5 @@
 import { percentOf, sumCents } from "@/lib/money";
-import type { Cents, ItemShare, OrderItem, Restaurant, Tab } from "@/types/domain";
+import type { Cents, ItemShare, OrderItem, PaidBill, Restaurant, Tab } from "@/types/domain";
 
 /**
  * Divide um valor em centavos conforme os pesos, sem perder nem criar centavos.
@@ -74,6 +74,7 @@ export type TabBill = {
   tabId: string;
   lines: BillLine[];
   subtotalCents: Cents;
+  serviceFeePercent: number;
   serviceFeeCents: Cents;
   couvertCents: Cents;
   totalCents: Cents;
@@ -82,19 +83,25 @@ export type TabBill = {
 
 type BillConfig = Pick<Restaurant, "serviceFeePercent" | "couvertCents">;
 
+/** Cancelado depois do pagamento: fez parte da conta que a pessoa pagou. */
+const canceledAfterPayment = (item: OrderItem, paidBill: PaidBill | undefined) =>
+  paidBill !== undefined && item.timeline.canceled !== undefined && item.timeline.canceled > paidBill.at;
+
 /**
  * Conta de uma comanda: itens próprios e partes de itens divididos (cancelados ficam de fora),
- * taxa de serviço sobre os itens e couvert por pessoa (sem taxa).
+ * taxa de serviço sobre os itens e couvert por pessoa (sem taxa). Comanda paga usa os valores
+ * gravados no pagamento; as pagas antes de eles existirem seguem calculadas com `config`.
  */
 export const computeTabBill = (
-  tab: Pick<Tab, "id" | "peopleCount">,
+  tab: Pick<Tab, "id" | "peopleCount" | "paidBill">,
   items: OrderItem[],
   config: BillConfig,
 ): TabBill => {
   const lines: BillLine[] = [];
 
   for (const item of items) {
-    if (item.status === "canceled") continue;
+    const canceled = item.status === "canceled";
+    if (canceled && !canceledAfterPayment(item, tab.paidBill)) continue;
     const share = item.shares.find((entry) => entry.tabId === tab.id);
     if (!share) continue;
     const allocation = allocateItem(item).find((entry) => entry.tabId === tab.id);
@@ -105,8 +112,15 @@ export const computeTabBill = (
       parts: share.parts,
       totalParts: item.shares.reduce((sum, entry) => sum + entry.parts, 0),
       amountCents: allocation?.amountCents ?? 0,
-      pending: item.status !== "delivered",
+      pending: item.status !== "delivered" && !canceled,
     });
+  }
+
+  const pendingCount = lines.filter((line) => line.pending).length;
+
+  if (tab.paidBill) {
+    const { subtotalCents, serviceFeePercent, serviceFeeCents, couvertCents, totalCents } = tab.paidBill;
+    return { tabId: tab.id, lines, subtotalCents, serviceFeePercent, serviceFeeCents, couvertCents, totalCents, pendingCount };
   }
 
   const subtotalCents = sumCents(lines.map((line) => line.amountCents));
@@ -117,16 +131,23 @@ export const computeTabBill = (
     tabId: tab.id,
     lines,
     subtotalCents,
+    serviceFeePercent: config.serviceFeePercent,
     serviceFeeCents,
     couvertCents,
     totalCents: subtotalCents + serviceFeeCents + couvertCents,
-    pendingCount: lines.filter((line) => line.pending).length,
+    pendingCount,
   };
+};
+
+/** A conta da comanda agora, para gravar junto com o pagamento. */
+export const payBill = (tab: Tab, items: OrderItem[], config: BillConfig, at: string): PaidBill => {
+  const { subtotalCents, serviceFeePercent, serviceFeeCents, couvertCents, totalCents } = computeTabBill(tab, items, config);
+  return { at, subtotalCents, serviceFeePercent, serviceFeeCents, couvertCents, totalCents };
 };
 
 /** Contas de todas as comandas da mesa, para o garçom e o gerente. */
 export const computeSessionBills = (
-  tabs: Pick<Tab, "id" | "peopleCount" | "status">[],
+  tabs: Pick<Tab, "id" | "peopleCount" | "status" | "paidBill">[],
   items: OrderItem[],
   config: BillConfig,
 ): { bills: TabBill[]; totalCents: Cents } => {
