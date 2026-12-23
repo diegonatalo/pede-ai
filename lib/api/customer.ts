@@ -83,10 +83,11 @@ export const joinTable = async (
  */
 export const getCustomerView = async (store: Store, identity: Identity, now = Date.now()): Promise<ApiResult> => {
   if (!identity) return success({ state: "guest" });
+  // Antes dos dados: o que for gravado durante a leitura fica depois deste `lastSeq`, e o feed avisa.
+  const { lastSeq } = await store.getEvents(Number.MAX_SAFE_INTEGER);
   const result = await store.getSessionSnapshot(identity.sessionId);
   if (!result.ok) return success({ state: "guest" }, { customer: null });
   if (result.value.session.status !== "open") return success({ state: "closed" }, { customer: null });
-  const { lastSeq } = await store.getEvents(Number.MAX_SAFE_INTEGER);
   const [restaurant, mapSpots] = await Promise.all([store.getRestaurant(), store.listMapSpots()]);
   const view = customerView(result.value, restaurant, identity.tabIds, mapSpots);
   const etas = await customerEtas(store, view, now);

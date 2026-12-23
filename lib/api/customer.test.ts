@@ -334,6 +334,27 @@ describe("chamados e feed", () => {
     expect(after.changed).toBe(true);
   });
 
+  it("não perde um pedido gravado enquanto a tela era lida", async () => {
+    const { store, couple } = await setup();
+    // Grava o pedido logo depois da leitura da mesa, antes do resto da resposta.
+    let written = false;
+    const racing: Store = {
+      ...store,
+      async getSessionSnapshot(sessionId) {
+        const snapshot = await store.getSessionSnapshot(sessionId);
+        if (!written) {
+          written = true;
+          await order(store, couple.identity, couple.tab.id);
+        }
+        return snapshot;
+      },
+    };
+    const view = (await getCustomerView(racing, couple.identity)).body as CustomerView & { lastSeq: number };
+    expect(view.items).toEqual([]);
+    const feed = (await getCustomerFeed(store, couple.identity, view.lastSeq)).body as { changed: boolean };
+    expect(feed.changed).toBe(true);
+  });
+
   it("acorda quando um item do cardápio esgota", async () => {
     const { store, couple } = await setup();
     const { lastSeq } = (await getCustomerFeed(store, couple.identity, 0)).body as { lastSeq: number };
