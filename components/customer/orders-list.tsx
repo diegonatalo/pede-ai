@@ -5,6 +5,7 @@ import { ItemStatusBadge } from "@/components/customer/item-status-badge";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { ClockIcon } from "@/components/ui/icons";
 import { useNow } from "@/hooks/use-now";
+import { isPartlyPaid } from "@/lib/billing";
 import { etaLabel, etaSpeech, type OrderEta } from "@/lib/kitchen-eta";
 import { checkItemTransition } from "@/lib/transitions";
 import type { CustomerView } from "@/lib/views";
@@ -89,7 +90,7 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse, etas = {}, et
                   </div>
                   <div className="flex items-center gap-2">
                     <ItemStatusBadge status={item.status} />
-                    {checkItemTransition(item.status, "canceled", "customer").ok && (
+                    {checkItemTransition(item.status, "canceled", "customer").ok && !isPartlyPaid(item, view.tabs) && (
                       <button
                         type="button"
                         className="text-sm font-semibold text-danger underline-offset-2 hover:underline aria-disabled:opacity-50"

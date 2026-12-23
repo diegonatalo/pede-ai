@@ -384,6 +384,10 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const check = checkItemTransition(item.status, to, roleOf(actor));
         if (!check.ok) return { result: fail(check.error) };
+        // Item pago só a equipe cancela: há dinheiro a devolver.
+        if (to === "canceled" && roleOf(actor) === "customer" && isPartlyPaid(item, record.tabs)) {
+          return { result: fail("cancel_paid") };
+        }
         const at = iso();
         const updated: OrderItem = { ...item, status: to, updatedAt: at, timeline: { ...item.timeline, [to]: at } };
         return { result: ok(updated), changes: { items: [updated] }, event: event("item_status_changed", actor, itemId, record.session.id) };

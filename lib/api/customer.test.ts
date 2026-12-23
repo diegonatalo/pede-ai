@@ -212,6 +212,17 @@ describe("pedidos e itens", () => {
     expect((await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" })).status).toBe(200);
   });
 
+  it("não cancela nem redivide o item depois de pago, com mensagem clara", async () => {
+    const { store, couple } = await setup();
+    const item = await order(store, couple.identity, couple.tab.id);
+    expect((await store.setTabStatus(couple.tab.id, "paid", "waiter")).ok).toBe(true);
+    const cancel = await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" });
+    expect(cancel).toMatchObject({ status: 409, body: { error: "cancel_paid", message: expect.stringContaining("garçom") } });
+    const shares = [{ tabId: couple.tab.id, parts: 2 }];
+    const split = await setCustomerItemShares(store, couple.identity, item.id, { shares });
+    expect(split).toMatchObject({ status: 409, body: { error: "split_paid", message: expect.stringContaining("já foi paga") } });
+  });
+
   it("não deixa o cliente avançar o preparo", async () => {
     const { store, couple } = await setup();
     const item = await order(store, couple.identity, couple.tab.id);

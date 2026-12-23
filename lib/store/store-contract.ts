@@ -406,6 +406,19 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].shares).toEqual(half);
     });
 
+    it("o cliente não cancela um item com parte já paga; a equipe cancela", async () => {
+      const { store, session, item, couple, friend } = await orderOne();
+      const half = [
+        { tabId: couple.id, parts: 1 },
+        { tabId: friend.id, parts: 1 },
+      ];
+      unwrap(await store.setItemShares(item.id, half, "customer"));
+      unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "customer"))).toBe("cancel_paid");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].status).toBe("sent");
+      expect(unwrap(await store.setItemStatus(item.id, "canceled", "waiter")).status).toBe("canceled");
+    });
+
     it("não divide com comanda paga nem item cancelado", async () => {
       const { store, item, couple, friend } = await orderOne();
       unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));

@@ -50,6 +50,18 @@ describe("OrdersList", () => {
     expect(screen.getByRole("status")).toHaveTextContent("O garçom vai confirmar");
   });
 
+  it("não oferece cancelar um item pago, nem o dividido com quem já pagou", () => {
+    const shared = { ...item("a", "Chope", "sent"), shares: [{ tabId: "t1", parts: 1 }, { tabId: "t2", parts: 1 }] };
+    const base = view([shared, item("b", "Risoto", "sent")]);
+    const friend = { id: "t2", customerName: "Lia", peopleCount: 1, status: "paid" as const, approved: true, mine: false };
+    const props = { onCancel: vi.fn(), busyItemId: null, onBrowse: vi.fn() };
+    const { rerender } = render(<OrdersList view={{ ...base, tabs: [base.tabs[0], friend] }} {...props} />);
+    expect(screen.queryByRole("button", { name: "Cancelar Chope" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancelar Risoto" })).toBeInTheDocument();
+    rerender(<OrdersList view={{ ...base, tabs: [{ ...base.tabs[0], status: "paid" }, friend] }} {...props} />);
+    expect(screen.queryByRole("button", { name: /^Cancelar/ })).not.toBeInTheDocument();
+  });
+
   it("mostra a previsão de saída do pedido, para quem vê e para o leitor de tela", () => {
     render(
       <OrdersList
