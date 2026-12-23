@@ -1,6 +1,6 @@
 import { roleOf, staffIdOf } from "@/lib/actor";
 import { isStaffRole } from "@/lib/api/identity";
-import { validateShares } from "@/lib/billing";
+import { isPartlyPaid, validateShares } from "@/lib/billing";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
 import { KITCHEN_TIME_ZONE, prepWindow } from "@/lib/prep-stats";
@@ -397,6 +397,8 @@ export const createStore = (
         if (!item) return { result: fail("not_found") };
         if (!requireOpen(record)) return { result: fail("session_closed") };
         if (item.status === "canceled") return { result: fail("invalid_transition") };
+        // Refazer a divisão mudaria o valor de uma conta que já foi paga.
+        if (isPartlyPaid(item, record.tabs)) return { result: fail("split_paid") };
         const openTabIds = record.tabs
           .filter((tab) => tab.status === "open" || tab.status === "bill_requested")
           .map((tab) => tab.id);

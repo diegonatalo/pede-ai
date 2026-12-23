@@ -386,14 +386,24 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(unwrap(await store.setItemShares(item.id, [{ tabId: couple.id, parts: 1 }], "customer")).shares).toEqual([
         { tabId: couple.id, parts: 1 },
       ]);
-      // Depois de pagar, a comanda que pediu sai das abertas: o cliente não consegue mais mexer.
-      unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
-      expect(errorOf(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "customer"))).toBe(
-        "owner_required",
-      );
       expect(unwrap(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "waiter")).shares).toEqual([
         { tabId: friend.id, parts: 1 },
       ]);
+    });
+
+    it("não refaz a divisão de um item com parte já paga, de nenhum papel", async () => {
+      const { store, session, item, couple, friend } = await orderOne();
+      const half = [
+        { tabId: couple.id, parts: 1 },
+        { tabId: friend.id, parts: 1 },
+      ];
+      unwrap(await store.setItemShares(item.id, half, "customer"));
+      unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
+      const onlyCouple = [{ tabId: couple.id, parts: 1 }];
+      for (const actor of ["customer", "waiter", "manager"] as const) {
+        expect(errorOf(await store.setItemShares(item.id, onlyCouple, actor))).toBe("split_paid");
+      }
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].shares).toEqual(half);
     });
 
     it("não divide com comanda paga nem item cancelado", async () => {

@@ -70,6 +70,14 @@ describe("BillView", () => {
     expect(screen.queryByRole("button", { name: "Dividir Vinho" })).not.toBeInTheDocument();
   });
 
+  it("não oferece dividir um item com parte já paga por outra comanda", () => {
+    const paid = view();
+    paid.tabs[1].status = "paid";
+    render(<BillView view={paid} refresh={vi.fn(async () => {})} />);
+    expect(screen.getByRole("button", { name: "Dividir Carbonara" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dividir Burrata" })).not.toBeInTheDocument();
+  });
+
   it("pede a conta e avisa o garçom por um chamado", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     const refresh = vi.fn(async () => {});

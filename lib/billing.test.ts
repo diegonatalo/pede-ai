@@ -5,10 +5,11 @@ import {
   allocateItem,
   computeSessionBills,
   computeTabBill,
+  isPartlyPaid,
   itemTotal,
   validateShares,
 } from "@/lib/billing";
-import type { ItemShare, ItemStatus, OrderItem } from "@/types/domain";
+import type { ItemShare, ItemStatus, OrderItem, Tab } from "@/types/domain";
 
 const makeItem = (
   id: string,
@@ -98,6 +99,19 @@ describe("itemTotal e allocateItem", () => {
       { tabId: "bia", amountCents: 4300 },
       { tabId: "caio", amountCents: 4300 },
     ]);
+  });
+});
+
+describe("isPartlyPaid", () => {
+  it("só quando uma comanda da divisão já pagou", () => {
+    const wine = { shares: [{ tabId: "ana", parts: 1 }, { tabId: "bia", parts: 1 }] };
+    const tabs = (ana: Tab["status"], caio: Tab["status"]) => [
+      { id: "ana", status: ana },
+      { id: "bia", status: "open" as const },
+      { id: "caio", status: caio },
+    ];
+    expect(isPartlyPaid(wine, tabs("paid", "open"))).toBe(true);
+    expect(isPartlyPaid(wine, tabs("bill_requested", "paid"))).toBe(false);
   });
 });
 

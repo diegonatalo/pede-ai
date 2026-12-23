@@ -42,6 +42,10 @@ export const validateShares = (shares: ItemShare[], tabIds: string[]): SharesErr
   return null;
 };
 
+/** Alguma comanda da divisão já pagou a parte dela neste item. */
+export const isPartlyPaid = (item: Pick<OrderItem, "shares">, tabs: Pick<Tab, "id" | "status">[]) =>
+  item.shares.some((share) => tabs.some((tab) => tab.id === share.tabId && tab.status === "paid"));
+
 export const itemTotal = (item: Pick<OrderItem, "unitPriceCents" | "quantity">): Cents =>
   item.unitPriceCents * item.quantity;
 
