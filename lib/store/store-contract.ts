@@ -526,6 +526,57 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(history.tabs.find((tab) => tab.id === couple.id)?.paidBill).toEqual(paidBill);
     });
 
+    it("recusa o pagamento quando a conta não é mais a que a pessoa viu", async () => {
+      const { store, session, couple } = await openTable();
+      const order = () => store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter");
+      unwrap(await order());
+      // 6400 + 10%; enquanto o garçom recebe, entra mais um item.
+      const seen = 7040;
+      unwrap(await order());
+      expect(errorOf(await store.setTabStatus(couple.id, "paid", "waiter", seen))).toBe("bill_changed");
+      const [tab] = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tab.status).toBe("open");
+      expect(tab).not.toHaveProperty("paidBill");
+      expect(unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 14080)).paidBill?.totalCents).toBe(14080);
+    });
+
+    it("mudar a taxa entre ver a conta e receber também recusa", async () => {
+      const { store, couple } = await openTable();
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.updateRestaurant({ serviceFeePercent: 12 }, "manager"));
+      expect(errorOf(await store.setTabStatus(couple.id, "paid", "waiter", 7040))).toBe("bill_changed");
+    });
+
+    it("só o gerente desfaz o pagamento: a comanda volta a esperar a conta, sem os valores gravados", async () => {
+      const { store, session, couple } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 7040));
+      const { lastSeq } = await store.getEvents(0);
+      expect(errorOf(await store.setTabStatus(couple.id, "bill_requested", "waiter"))).toBe("forbidden");
+      expect(errorOf(await store.setTabStatus(couple.id, "bill_requested", "customer"))).toBe("forbidden");
+
+      const undone = unwrap(await store.setTabStatus(couple.id, "bill_requested", "manager"));
+      expect(undone.status).toBe("bill_requested");
+      expect(undone).not.toHaveProperty("paidBill");
+      const [tab] = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tab).toEqual(undone);
+      // O pagamento e o desfazer continuam no registro.
+      const events = (await store.getEvents(0)).events.filter((event) => event.entityId === couple.id);
+      expect(events.map((event) => event.type)).toEqual(["tab_created", "tab_status_changed", "tab_payment_undone"]);
+      expect(events[2]).toMatchObject({ seq: lastSeq + 1, actor: "manager" });
+
+      // Sem o pagamento, a conta volta a seguir os itens e a configuração.
+      unwrap(await store.setItemStatus(items[0].id, "canceled", "customer"));
+      expect(unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 0)).paidBill?.totalCents).toBe(0);
+    });
+
+    it("com a mesa fechada, o pagamento não se desfaz", async () => {
+      const { store, session, couple, friend } = await openTable();
+      for (const { id } of [couple, friend]) unwrap(await store.setTabStatus(id, "paid", "waiter"));
+      unwrap(await store.closeSession(session.id, "waiter"));
+      expect(errorOf(await store.setTabStatus(couple.id, "bill_requested", "manager"))).toBe("session_closed");
+    });
+
     it("comanda paga sem consumo também guarda a conta, zerada", async () => {
       const { store, friend } = await openTable();
       expect(unwrap(await store.setTabStatus(friend.id, "paid", "waiter")).paidBill).toMatchObject({

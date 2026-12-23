@@ -335,7 +335,7 @@ export const createStore = (
       });
     },
 
-    async setTabStatus(tabId, to, actor) {
+    async setTabStatus(tabId, to, actor, expectedTotalCents) {
       const restaurant = await repo.getRestaurant();
       return mutate(await repo.findSessionId({ tabId }), (record) => {
         const tab = record.tabs.find((entry) => entry.id === tabId);
@@ -343,12 +343,16 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const check = checkTabTransition(tab.status, to, roleOf(actor));
         if (!check.ok) return { result: fail(check.error) };
-        const updated: Tab = {
-          ...tab,
-          status: to,
-          ...(to === "paid" && { paidBill: payBill(tab, record.items, restaurant, iso()) }),
-        };
-        return { result: ok(updated), changes: { tabs: [updated] }, event: event("tab_status_changed", actor, tabId, record.session.id) };
+        const updated: Tab = { ...tab, status: to };
+        delete updated.paidBill;
+        if (to === "paid") {
+          updated.paidBill = payBill(tab, record.items, restaurant, iso());
+          if (expectedTotalCents !== undefined && expectedTotalCents !== updated.paidBill.totalCents) {
+            return { result: fail("bill_changed") };
+          }
+        }
+        const type = tab.status === "paid" ? "tab_payment_undone" : "tab_status_changed";
+        return { result: ok(updated), changes: { tabs: [updated] }, event: event(type, actor, tabId, record.session.id) };
       });
     },
 

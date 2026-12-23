@@ -51,6 +51,7 @@ const STATUS: Record<ApiError, number> = {
   session_closed: 409,
   tab_closed: 409,
   order_already_sent: 409,
+  bill_changed: 409,
   split_paid: 409,
   cancel_paid: 409,
   item_unavailable: 409,
@@ -102,6 +103,7 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   tab_closed: "Esta comanda não aceita novos pedidos.",
   order_already_sent:
     "O pedido que você tentou enviar antes já chegou. Veja em Pedidos o que já foi e deixe aqui só o que falta antes de enviar.",
+  bill_changed: "A conta mudou enquanto você recebia. Confira o total novo antes de marcar como paga.",
   split_paid: "Parte deste item já foi paga, então a divisão dele não muda mais.",
   cancel_paid: "Este item já foi pago, inteiro ou em parte. Para cancelar, fale com o garçom.",
   item_unavailable: "Um dos itens acabou de esgotar.",

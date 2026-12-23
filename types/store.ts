@@ -7,6 +7,7 @@ import type {
   Actor,
   CallReason,
   CallStatus,
+  Cents,
   IsoDateTime,
   ItemShare,
   ItemStatus,
@@ -70,6 +71,8 @@ export type StoreError =
   | "too_many_recent_orders"
   /** Mesa no teto de chamados na janela, somando todas as comandas. */
   | "table_calls_limit"
+  /** A conta mudou depois que a pessoa viu o total: confere de novo antes de receber. */
+  | "bill_changed"
   /** Item com parte já paga: a divisão não muda mais. */
   | "split_paid"
   /** Item com parte já paga: o cliente não cancela mais, só a equipe. */
@@ -87,6 +90,8 @@ export type EventType =
   | "tab_created"
   | "tab_approved"
   | "tab_status_changed"
+  /** O gerente desfez um pagamento. */
+  | "tab_payment_undone"
   | "order_placed"
   | "item_status_changed"
   | "item_shares_changed"
@@ -176,7 +181,13 @@ export type Store = {
     actor: Actor,
   ): Promise<Result<Tab>>;
   approveTab(tabId: string, actor: Actor): Promise<Result<Tab>>;
-  setTabStatus(tabId: string, to: TabStatus, actor: Actor): Promise<Result<Tab>>;
+  /**
+   * `paid` grava a conta (`paidBill`). Com `expectedTotalCents` (o total que a pessoa viu ao receber),
+   * recusa com `bill_changed` se a conta de agora é outra. O gerente desfaz o pagamento com
+   * `bill_requested`, enquanto a mesa está aberta: os valores gravados saem da comanda, e o registro
+   * guarda o pagamento e o desfazer.
+   */
+  setTabStatus(tabId: string, to: TabStatus, actor: Actor, expectedTotalCents?: Cents): Promise<Result<Tab>>;
 
   /**
    * Com `requestId` (sorteado no celular), reenviar o mesmo pedido devolve o que já foi gravado, com

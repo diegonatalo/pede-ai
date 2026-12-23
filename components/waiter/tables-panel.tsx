@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { BUTTON, CARD } from "@/components/ui/styles";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { TAB_STATUS_LABEL } from "@/lib/labels";
 import { formatCents } from "@/lib/money";
 import type { TableSummary } from "@/lib/selectors";
@@ -10,6 +12,44 @@ type Props = {
   board: TableSummary[];
   busy: string | null;
   run: (key: string, path: string, body?: unknown) => void;
+  /** Só na tela do gerente: desfazer o pagamento de uma comanda enquanto a mesa está aberta. */
+  canUndoPayment?: boolean;
+};
+
+/** Desfazer em dois passos: o botão fica onde estava o "Marcar como paga", e um toque a mais só pergunta. */
+const UndoPayment = ({ label, busy, onConfirm }: { label: string; busy: boolean; onConfirm: () => void }) => {
+  const [asking, setAsking] = useState(false);
+  const group = useRef<HTMLDivElement>(null);
+  const focusAfter = useFocusAfter();
+  const ask = (next: boolean) => {
+    setAsking(next);
+    focusAfter(() => group.current?.querySelector("button"));
+  };
+  return (
+    <div ref={group} className="flex flex-wrap gap-2">
+      {asking ? (
+        <>
+          <button
+            key="confirm"
+            type="button"
+            className={BUTTON.smallDanger}
+            aria-disabled={busy}
+            onClick={onConfirm}
+            aria-label={`Confirmar: desfazer ${label}`}
+          >
+            Confirmar
+          </button>
+          <button type="button" className={BUTTON.smallGhost} onClick={() => ask(false)}>
+            Cancelar
+          </button>
+        </>
+      ) : (
+        <button key="ask" type="button" className={BUTTON.smallGhost} onClick={() => ask(true)} aria-label={`Desfazer ${label}`}>
+          Desfazer pagamento
+        </button>
+      )}
+    </div>
+  );
 };
 
 /**
@@ -17,7 +57,7 @@ type Props = {
  * O título "Mesas" fica só para o leitor de tela: na navegação por títulos, cada mesa (`<h3>`)
  * fica debaixo dele.
  */
-export const TablesPanel = ({ board, busy, run }: Props) => (
+export const TablesPanel = ({ board, busy, run, canUndoPayment = false }: Props) => (
   <section aria-label="Mesas">
     <h2 className="sr-only">
       Mesas
@@ -93,11 +133,18 @@ export const TablesPanel = ({ board, busy, run }: Props) => (
                               type="button"
                               className={BUTTON.small}
                               aria-disabled={busy === tab.id}
-                              onClick={() => run(tab.id, `/api/staff/tabs/${tab.id}/status`, { to: "paid" })}
+                              onClick={() => run(tab.id, `/api/staff/tabs/${tab.id}/status`, { to: "paid", totalCents: bill?.totalCents })}
                               aria-label={`Marcar como paga a comanda de ${tab.customerName} (${table.label})`}
                             >
                               Marcar como paga
                             </button>
+                          )}
+                          {canUndoPayment && tab.status === "paid" && (
+                            <UndoPayment
+                              label={`o pagamento de ${tab.customerName} (${table.label})`}
+                              busy={busy === tab.id}
+                              onConfirm={() => run(tab.id, `/api/staff/tabs/${tab.id}/status`, { to: "bill_requested" })}
+                            />
                           )}
                         </li>
                       );

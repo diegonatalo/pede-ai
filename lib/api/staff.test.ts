@@ -413,6 +413,25 @@ describe("cardápio, configuração e feed", () => {
     expect(errorOf(await getManagerReport(store, "manager", "+275760-09-13T00:00:00.000Z"))).toBe("invalid_input");
   });
 
+  it("recebe só pelo total que a tela mostrava, e o gerente desfaz o pagamento", async () => {
+    const store = createMemoryStore();
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Ana", peopleCount: 1 })).body as Tab;
+    await placeStaffOrder(store, "waiter", { tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 2 }] });
+    const changed = await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: 1430 });
+    expect(changed.status).toBe(409);
+    expect(errorOf(changed)).toBe("bill_changed");
+    expect(errorOf(await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: "2860" }))).toBe("invalid_input");
+    expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: 2860 })).status).toBe(200);
+
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const revenue = async () => ((await getManagerReport(store, "manager", since)).body as { report: DayReport }).report.revenueCents;
+    expect(await revenue()).toBe(2860);
+    expect(errorOf(await setStaffTabStatus(store, "waiter", tab.id, { to: "bill_requested" }))).toBe("forbidden");
+    expect((await setStaffTabStatus(store, "manager", tab.id, { to: "bill_requested" })).status).toBe(200);
+    expect(await revenue()).toBe(0);
+  });
+
   it("mudar a taxa, o couvert ou cancelar um item não muda a conta paga, nas mesas, nos números e na planilha", async () => {
     let minute = 0;
     const store = createMemoryStore({ now: () => new Date(NOW + minute++ * 60_000) });

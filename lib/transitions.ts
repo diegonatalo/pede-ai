@@ -58,7 +58,10 @@ const TAB_RULES: Rules<TabStatus> = {
     paid: STAFF,
     canceled: ["manager"],
   },
-  paid: {},
+  paid: {
+    // Marcada como paga por engano. Volta para a conta pedida, e não para aberta: falta receber.
+    bill_requested: ["manager"],
+  },
   canceled: {},
 };
 
