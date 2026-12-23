@@ -10,8 +10,9 @@ export const parseTheme = (value: unknown): Theme | null =>
 
 /**
  * Script inline para o `<head>` do layout: aplica a classe `dark` antes da
- * primeira pintura (sem flash). Usa a escolha salva em `key`; sem escolha,
- * segue o sistema. Com `colors`, também ajusta o `<meta name="theme-color">`.
+ * primeira pintura (sem flash). Usa a escolha salva em `key`; sem escolha, ou
+ * com o armazenamento bloqueado, segue o sistema. Com `colors`, também ajusta
+ * o `<meta name="theme-color">`.
  */
 export const themeScript = (key: string, colors?: ThemeColors): string => {
   const meta = colors
@@ -19,7 +20,7 @@ export const themeScript = (key: string, colors?: ThemeColors): string => {
       `if(m)m.setAttribute("content",d?${JSON.stringify(colors.dark)}:${JSON.stringify(colors.light)});`
     : "";
   return (
-    `(function(){try{var t=localStorage.getItem(${JSON.stringify(key)});` +
+    `(function(){try{var t=null;try{t=localStorage.getItem(${JSON.stringify(key)})}catch(e){}` +
     `var d=t==="dark"||(t!=="light"&&window.matchMedia(${JSON.stringify(DARK_QUERY)}).matches);` +
     `document.documentElement.classList.toggle("dark",d);${meta}}catch(e){}})();`
   );
