@@ -72,11 +72,19 @@ const can = (actor: Actor, allowed: readonly Role[]) => allowed.includes(roleOf(
  * Horários do item no estado novo. "Não estava pronto" (pronto → em preparo) continua o mesmo
  * preparo: vale o começo de antes, e o horário de pronto sai até ficar pronto de verdade. Contar de
  * novo dali fazia um preparo de 20 minutos entrar na previsão como 1.
+ *
+ * Devolver ao balcão (retirado → pronto) também não é um preparo novo: o prato está pronto desde
+ * antes. Regravar o horário somava ao preparo o tempo com o garçom, e zerava a espera no balcão.
  */
 const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["timeline"] => {
   if (item.status === "ready" && to === "preparing") {
     const timeline = { ...item.timeline, preparing: item.timeline.preparing ?? at };
     delete timeline.ready;
+    return timeline;
+  }
+  if (item.status === "picked_up" && to === "ready") {
+    const timeline = { ...item.timeline, ready: item.timeline.ready ?? at };
+    delete timeline.picked_up;
     return timeline;
   }
   return { ...item.timeline, [to]: at };
