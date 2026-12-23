@@ -81,6 +81,13 @@ describe("computeDayReport", () => {
     expect(report.averagePerPersonCents).toBe(3777);
   });
 
+  it("soma o que foi pago de verdade, mesmo com a taxa e o couvert mudados depois", () => {
+    const paidBill = { at: at(30), subtotalCents: 1300, serviceFeePercent: 10, serviceFeeCents: 130, couvertCents: 0, totalCents: 1430 };
+    const lia = { ...tab("lia", "paid"), paidBill };
+    const day = [session(1, "open", [lia], [item("Chope", "lia", 1300, 1, "delivered")])];
+    expect(computeDayReport(day, { serviceFeePercent: 30, couvertCents: 2000 }).revenueCents).toBe(1430);
+  });
+
   it("conta mesas, itens vendidos e cancelados", () => {
     const report = computeDayReport(sessions, config);
     expect(report).toMatchObject({ openTables: 1, closedTables: 1, itemsSold: 5, canceledItems: 1 });

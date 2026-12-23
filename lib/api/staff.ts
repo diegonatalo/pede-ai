@@ -158,13 +158,14 @@ export const resolveStaffActor = (
  * recebe também os tempos de preparo, para marcar o que passou do p90 (lib/kitchen-eta.ts).
  */
 export const getStaffOverview = async (store: Store, actor: StaffActor, now = Date.now()): Promise<ApiResult> => {
-  const [tables, mapSpots, sessions, menu, restaurant, { lastSeq }] = await Promise.all([
+  // Antes dos dados, e não junto: o que for gravado durante a leitura fica depois deste `lastSeq`, e o feed avisa.
+  const { lastSeq } = await store.getEvents(Number.MAX_SAFE_INTEGER);
+  const [tables, mapSpots, sessions, menu, restaurant] = await Promise.all([
     store.listTables(),
     store.listMapSpots(),
     store.listOpenSessions(),
     store.getMenu(),
     store.getRestaurant(),
-    store.getEvents(Number.MAX_SAFE_INTEGER),
   ]);
   // O código da mesa aparece para quem atende, não para a cozinha. Uma leitura só, para todas as mesas.
   const joinCodes: Record<string, string> = {};

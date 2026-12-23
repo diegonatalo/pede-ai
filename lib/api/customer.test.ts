@@ -212,6 +212,17 @@ describe("pedidos e itens", () => {
     expect((await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" })).status).toBe(200);
   });
 
+  it("não cancela nem redivide o item depois de pago, com mensagem clara", async () => {
+    const { store, couple } = await setup();
+    const item = await order(store, couple.identity, couple.tab.id);
+    expect((await store.setTabStatus(couple.tab.id, "paid", "waiter")).ok).toBe(true);
+    const cancel = await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" });
+    expect(cancel).toMatchObject({ status: 409, body: { error: "cancel_paid", message: expect.stringContaining("garçom") } });
+    const shares = [{ tabId: couple.tab.id, parts: 2 }];
+    const split = await setCustomerItemShares(store, couple.identity, item.id, { shares });
+    expect(split).toMatchObject({ status: 409, body: { error: "split_paid", message: expect.stringContaining("já foi paga") } });
+  });
+
   it("não deixa o cliente avançar o preparo", async () => {
     const { store, couple } = await setup();
     const item = await order(store, couple.identity, couple.tab.id);
@@ -321,6 +332,27 @@ describe("chamados e feed", () => {
     await order(store, couple.identity, couple.tab.id);
     const after = (await getCustomerFeed(store, couple.identity, first.lastSeq)).body as { changed: boolean };
     expect(after.changed).toBe(true);
+  });
+
+  it("não perde um pedido gravado enquanto a tela era lida", async () => {
+    const { store, couple } = await setup();
+    // Grava o pedido logo depois da leitura da mesa, antes do resto da resposta.
+    let written = false;
+    const racing: Store = {
+      ...store,
+      async getSessionSnapshot(sessionId) {
+        const snapshot = await store.getSessionSnapshot(sessionId);
+        if (!written) {
+          written = true;
+          await order(store, couple.identity, couple.tab.id);
+        }
+        return snapshot;
+      },
+    };
+    const view = (await getCustomerView(racing, couple.identity)).body as CustomerView & { lastSeq: number };
+    expect(view.items).toEqual([]);
+    const feed = (await getCustomerFeed(store, couple.identity, view.lastSeq)).body as { changed: boolean };
+    expect(feed.changed).toBe(true);
   });
 
   it("acorda quando um item do cardápio esgota", async () => {

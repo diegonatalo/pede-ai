@@ -30,10 +30,13 @@ import {
   staffLockedMessage,
   updateSettings,
 } from "@/lib/api/staff";
+import type { DayReport } from "@/lib/metrics";
+import type { TabRow } from "@/lib/report-rows";
 import { SAMPLE_PINS } from "@/lib/seed-data";
+import { tableBoard } from "@/lib/selectors";
 import { createMemoryPushStore, createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
-import type { OrderItem, Tab, TableSession } from "@/types/domain";
-import type { SessionSnapshot } from "@/types/store";
+import type { OrderItem, Restaurant, Tab, TableSession } from "@/types/domain";
+import type { SessionSnapshot, Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-18T20:00:00.000Z");
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
@@ -410,6 +413,37 @@ describe("cardápio, configuração e feed", () => {
     expect(errorOf(await getManagerReport(store, "manager", "+275760-09-13T00:00:00.000Z"))).toBe("invalid_input");
   });
 
+  it("mudar a taxa, o couvert ou cancelar um item não muda a conta paga, nas mesas, nos números e na planilha", async () => {
+    let minute = 0;
+    const store = createMemoryStore({ now: () => new Date(NOW + minute++ * 60_000) });
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const newTab = async (customerName: string) =>
+      (await createStaffTab(store, "waiter", { sessionId: session.id, customerName, peopleCount: 2 })).body as Tab;
+    const ana = await newTab("Ana");
+    const bia = await newTab("Bia");
+    const placed = await placeStaffOrder(store, "waiter", { tabId: ana.id, lines: [{ menuItemId: "risoto", quantity: 1 }] });
+    const [risoto] = (placed.body as { items: OrderItem[] }).items;
+    const shares = [{ tabId: ana.id, parts: 1 }, { tabId: bia.id, parts: 1 }];
+    expect((await setStaffItemShares(store, "waiter", risoto.id, { shares })).status).toBe(200);
+    expect((await setStaffTabStatus(store, "waiter", ana.id, { to: "paid" })).status).toBe(200);
+    expect((await updateSettings(store, "manager", { serviceFeePercent: 30, couvertCents: 1500 })).status).toBe(200);
+    expect((await setStaffItemStatus(store, "waiter", risoto.id, { to: "canceled" })).status).toBe(200);
+
+    // 6400 / 2 + 10%, sem couvert; a Bia, em aberto, já segue a configuração nova.
+    const overview = (await getStaffOverview(store, "waiter")).body as { sessions: SessionSnapshot[]; restaurant: Restaurant };
+    const [summary] = tableBoard([overview.sessions[0].table], overview.sessions, overview.restaurant, {});
+    expect(summary.bills.map((bill) => bill.totalCents)).toEqual([3520, 3000]);
+    const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as {
+      report: DayReport;
+      rows: { tabs: TabRow[] };
+    };
+    expect(report.report.revenueCents).toBe(3520);
+    expect(report.rows.tabs.map((row) => [row.tab, row.serviceFeeCents, row.couvertCents, row.totalCents])).toEqual([
+      ["Ana", 320, 0, 3520],
+      ["Bia", 0, 3000, 3000],
+    ]);
+  });
+
   it("filtra o relatório pelo período e devolve as linhas das planilhas", async () => {
     let minute = 0;
     // Uma mesa aberta em 10/11 e outra em 20/11.
@@ -438,6 +472,30 @@ describe("cardápio, configuração e feed", () => {
     expect(errorOf(await getManagerReport(store, "manager", "2020-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"))).toBe(
       "invalid_input",
     );
+  });
+
+  it("não perde uma mesa aberta enquanto a tela era lida", async () => {
+    const store = createMemoryStore();
+    // A gravação chega logo depois da leitura das mesas; uma leitura do feed feita junto termina por último.
+    let sessionsRead: Promise<unknown> = Promise.resolve();
+    const racing: Store = {
+      ...store,
+      listOpenSessions() {
+        const read = store.listOpenSessions().then(async (sessions) => {
+          await openTable(store, "waiter", { tableId: "mesa-1" });
+          return sessions;
+        });
+        sessionsRead = read;
+        return read;
+      },
+      async getEvents(afterSeq, sessionId) {
+        await sessionsRead;
+        return store.getEvents(afterSeq, sessionId);
+      },
+    };
+    const overview = (await getStaffOverview(racing, "waiter")).body as { sessions: SessionSnapshot[]; lastSeq: number };
+    expect(overview.sessions).toEqual([]);
+    expect((await getStaffFeed(store, overview.lastSeq)).body).toMatchObject({ changed: true });
   });
 
   it("avisa quando algo mudou em qualquer mesa", async () => {

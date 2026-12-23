@@ -5,7 +5,7 @@ import { SplitItemForm } from "@/components/customer/split-item-form";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
-import { computeTabBill } from "@/lib/billing";
+import { computeTabBill, isPartlyPaid } from "@/lib/billing";
 import { cn } from "@/lib/cn";
 import { formatCents } from "@/lib/money";
 import { describeSplit } from "@/lib/split";
@@ -109,7 +109,10 @@ export const BillView = ({ view, refresh }: Props) => {
                 {bill.lines.map((line) => {
                   const item = view.items.find((entry) => entry.id === line.itemId);
                   if (!item) return null;
-                  const canSplit = ownerOf(item.orderId) === tab.id && (tab.status === "open" || tab.status === "bill_requested");
+                  const canSplit =
+                    ownerOf(item.orderId) === tab.id &&
+                    (tab.status === "open" || tab.status === "bill_requested") &&
+                    !isPartlyPaid(item, view.tabs);
                   return (
                     <li key={line.itemId} className="border-t border-border pt-3 first:border-t-0 first:pt-0">
                       <div className="flex items-start justify-between gap-3">
@@ -153,7 +156,7 @@ export const BillView = ({ view, refresh }: Props) => {
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
               <dt className="text-muted">Itens</dt>
               <dd className="text-right">{formatCents(bill.subtotalCents)}</dd>
-              <dt className="text-muted">Taxa de serviço ({view.restaurant.serviceFeePercent}%)</dt>
+              <dt className="text-muted">Taxa de serviço ({bill.serviceFeePercent}%)</dt>
               <dd className="text-right">{formatCents(bill.serviceFeeCents)}</dd>
               {bill.couvertCents > 0 && (
                 <>

@@ -61,6 +61,14 @@ describe("customerView", () => {
     expect(view.items).toEqual([]);
   });
 
+  it("mostra o valor pago só nas comandas do aparelho", () => {
+    const paidBill = { at: "2026-11-18T21:00:00.000Z", subtotalCents: 1000, serviceFeePercent: 10, serviceFeeCents: 100, couvertCents: 0, totalCents: 1100 };
+    const tabs = snapshot.tabs.map((entry) => ({ ...entry, status: "paid" as const, paidBill }));
+    const view = customerView({ ...snapshot, tabs }, RESTAURANT, ["ana"]);
+    expect(view.tabs.map((entry) => entry.paidBill)).toEqual([paidBill, undefined, undefined]);
+    expect(Object.keys(view.tabs[1])).not.toContain("paidBill");
+  });
+
   it("não expõe dados internos do restaurante", () => {
     const view = customerView(snapshot, RESTAURANT, ["ana"]);
     expect(Object.keys(view.restaurant).sort()).toEqual(["couvertCents", "name", "serviceFeePercent"]);

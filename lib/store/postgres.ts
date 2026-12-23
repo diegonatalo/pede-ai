@@ -30,6 +30,7 @@ import type {
   MenuItem,
   Order,
   OrderItem,
+  PaidBill,
   Restaurant,
   StaffMember,
   Tab,
@@ -140,15 +141,38 @@ const toSession = (row: typeof tableSessions.$inferSelect): TableSession => ({
 
 const toSecret = (row: typeof tableSessions.$inferSelect): SessionSecret => ({ joinCode: row.joinCode });
 
-const toTab = (row: typeof tabs.$inferSelect): Tab => ({
-  id: row.id,
-  sessionId: row.sessionId,
-  customerName: row.customerName,
-  peopleCount: row.peopleCount,
-  status: row.status as Tab["status"],
-  approved: row.approved,
-  createdAt: row.createdAt,
+const toPaidBill = (row: typeof tabs.$inferSelect): PaidBill | undefined => {
+  const { paidAt: at, paidSubtotalCents: subtotalCents, paidServiceFeePercent: serviceFeePercent } = row;
+  const { paidServiceFeeCents: serviceFeeCents, paidCouvertCents: couvertCents, paidTotalCents: totalCents } = row;
+  // As seis colunas são gravadas juntas: ou todas têm valor, ou nenhuma.
+  if (at === null || subtotalCents === null || serviceFeePercent === null) return undefined;
+  if (serviceFeeCents === null || couvertCents === null || totalCents === null) return undefined;
+  return { at, subtotalCents, serviceFeePercent, serviceFeeCents, couvertCents, totalCents };
+};
+
+const tabRow = ({ paidBill, ...tab }: Tab): typeof tabs.$inferInsert => ({
+  ...tab,
+  paidAt: paidBill?.at ?? null,
+  paidSubtotalCents: paidBill?.subtotalCents ?? null,
+  paidServiceFeePercent: paidBill?.serviceFeePercent ?? null,
+  paidServiceFeeCents: paidBill?.serviceFeeCents ?? null,
+  paidCouvertCents: paidBill?.couvertCents ?? null,
+  paidTotalCents: paidBill?.totalCents ?? null,
 });
+
+const toTab = (row: typeof tabs.$inferSelect): Tab => {
+  const paidBill = toPaidBill(row);
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    customerName: row.customerName,
+    peopleCount: row.peopleCount,
+    status: row.status as Tab["status"],
+    approved: row.approved,
+    createdAt: row.createdAt,
+    ...(paidBill && { paidBill }),
+  };
+};
 
 const toOrder = (row: typeof orders.$inferSelect): Order => ({
   id: row.id,
@@ -555,7 +579,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
           );
         }
         if (changes.tabs?.length) {
-          queries.push(tx.insert(tabs).values(changes.tabs).onConflictDoUpdate({ target: tabs.id, set: replaceAll(tabs) }));
+          queries.push(tx.insert(tabs).values(changes.tabs.map(tabRow)).onConflictDoUpdate({ target: tabs.id, set: replaceAll(tabs) }));
         }
         if (changes.orders?.length) {
           queries.push(

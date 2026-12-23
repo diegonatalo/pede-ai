@@ -1,6 +1,6 @@
 import { roleOf, staffIdOf } from "@/lib/actor";
 import { isStaffRole } from "@/lib/api/identity";
-import { validateShares } from "@/lib/billing";
+import { isPartlyPaid, payBill, validateShares } from "@/lib/billing";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
 import { KITCHEN_TIME_ZONE, prepWindow } from "@/lib/prep-stats";
@@ -312,13 +312,18 @@ export const createStore = (
     },
 
     async setTabStatus(tabId, to, actor) {
+      const restaurant = await repo.getRestaurant();
       return mutate(await repo.findSessionId({ tabId }), (record) => {
         const tab = record.tabs.find((entry) => entry.id === tabId);
         if (!tab) return { result: fail("not_found") };
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const check = checkTabTransition(tab.status, to, roleOf(actor));
         if (!check.ok) return { result: fail(check.error) };
-        const updated: Tab = { ...tab, status: to };
+        const updated: Tab = {
+          ...tab,
+          status: to,
+          ...(to === "paid" && { paidBill: payBill(tab, record.items, restaurant, iso()) }),
+        };
         return { result: ok(updated), changes: { tabs: [updated] }, event: event("tab_status_changed", actor, tabId, record.session.id) };
       });
     },
@@ -384,6 +389,10 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const check = checkItemTransition(item.status, to, roleOf(actor));
         if (!check.ok) return { result: fail(check.error) };
+        // Item pago só a equipe cancela: há dinheiro a devolver.
+        if (to === "canceled" && roleOf(actor) === "customer" && isPartlyPaid(item, record.tabs)) {
+          return { result: fail("cancel_paid") };
+        }
         const at = iso();
         const updated: OrderItem = { ...item, status: to, updatedAt: at, timeline: { ...item.timeline, [to]: at } };
         return { result: ok(updated), changes: { items: [updated] }, event: event("item_status_changed", actor, itemId, record.session.id) };
@@ -397,6 +406,8 @@ export const createStore = (
         if (!item) return { result: fail("not_found") };
         if (!requireOpen(record)) return { result: fail("session_closed") };
         if (item.status === "canceled") return { result: fail("invalid_transition") };
+        // Refazer a divisão mudaria o valor de uma conta que já foi paga.
+        if (isPartlyPaid(item, record.tabs)) return { result: fail("split_paid") };
         const openTabIds = record.tabs
           .filter((tab) => tab.status === "open" || tab.status === "bill_requested")
           .map((tab) => tab.id);

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { existsSync } from "node:fs";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
@@ -11,6 +12,7 @@ import { AUTH_SCHEMA, withAuthModelsOnly } from "@/lib/auth/cleanup";
 import type { Db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { assertDevDatabase } from "@/lib/dev-database";
+import { computeDayReport } from "@/lib/metrics";
 import { newRestaurantData, sampleRestaurantData } from "@/lib/restaurant-template";
 import { RESTAURANT } from "@/lib/seed-data";
 import { createStore } from "@/lib/store/engine";
@@ -166,6 +168,43 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       registry: createPostgresRegistry({ db }),
       storeFor: (restaurantId) => createStore(createPostgresRepository({ restaurantId, db })),
     };
+  });
+
+  describe("comanda paga pelo código anterior às colunas da conta paga", () => {
+    it("continua sem os valores gravados e é calculada com a configuração atual", async () => {
+      const store = createStore(createPostgresRepository(SAMPLE()));
+      const opened = await store.openSession("mesa-2", "123456", "waiter");
+      if (!opened.ok) throw new Error(opened.error);
+      const sessionId = opened.value.id;
+      // Um INSERT só com as colunas antigas, como o do código que ainda está no ar durante o deploy.
+      await db.execute(sql`insert into tabs (id, session_id, customer_name, people_count, status, approved, created_at)
+        values ('antiga', ${sessionId}, 'Ana', 2, 'paid', true, '2026-11-18T20:00:00.000Z')`);
+      const snapshot = async () => {
+        const result = await store.getSessionSnapshot(sessionId);
+        if (!result.ok) throw new Error(result.error);
+        return result.value;
+      };
+      const [tab] = (await snapshot()).tabs;
+      expect(tab.status).toBe("paid");
+      expect(tab).not.toHaveProperty("paidBill");
+      expect(computeDayReport([await snapshot()], { serviceFeePercent: 10, couvertCents: 700 }).revenueCents).toBe(1400);
+    });
+
+    it("o upsert do código anterior não apaga os valores já gravados", async () => {
+      const store = createStore(createPostgresRepository(SAMPLE()));
+      const opened = await store.openSession("mesa-2", "123456", "waiter");
+      if (!opened.ok) throw new Error(opened.error);
+      const created = await store.createTab({ sessionId: opened.value.id, customerName: "Ana", peopleCount: 1 }, "waiter");
+      if (!created.ok) throw new Error(created.error);
+      const paid = await store.setTabStatus(created.value.id, "paid", "waiter");
+      if (!paid.ok) throw new Error(paid.error);
+      expect(paid.value.paidBill).toBeDefined();
+      await db.execute(sql`insert into tabs (id, session_id, customer_name, people_count, status, approved, created_at)
+        values (${created.value.id}, ${opened.value.id}, 'Ana', 1, 'paid', true, ${created.value.createdAt})
+        on conflict (id) do update set status = excluded.status, approved = excluded.approved`);
+      const after = await store.getSessionSnapshot(opened.value.id);
+      expect(after.ok && after.value.tabs[0].paidBill).toEqual(paid.value.paidBill);
+    });
   });
 
   describe("gravações ao mesmo tempo", () => {

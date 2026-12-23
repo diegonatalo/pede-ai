@@ -386,14 +386,37 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(unwrap(await store.setItemShares(item.id, [{ tabId: couple.id, parts: 1 }], "customer")).shares).toEqual([
         { tabId: couple.id, parts: 1 },
       ]);
-      // Depois de pagar, a comanda que pediu sai das abertas: o cliente não consegue mais mexer.
-      unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
-      expect(errorOf(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "customer"))).toBe(
-        "owner_required",
-      );
       expect(unwrap(await store.setItemShares(item.id, [{ tabId: friend.id, parts: 1 }], "waiter")).shares).toEqual([
         { tabId: friend.id, parts: 1 },
       ]);
+    });
+
+    it("não refaz a divisão de um item com parte já paga, de nenhum papel", async () => {
+      const { store, session, item, couple, friend } = await orderOne();
+      const half = [
+        { tabId: couple.id, parts: 1 },
+        { tabId: friend.id, parts: 1 },
+      ];
+      unwrap(await store.setItemShares(item.id, half, "customer"));
+      unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
+      const onlyCouple = [{ tabId: couple.id, parts: 1 }];
+      for (const actor of ["customer", "waiter", "manager"] as const) {
+        expect(errorOf(await store.setItemShares(item.id, onlyCouple, actor))).toBe("split_paid");
+      }
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].shares).toEqual(half);
+    });
+
+    it("o cliente não cancela um item com parte já paga; a equipe cancela", async () => {
+      const { store, session, item, couple, friend } = await orderOne();
+      const half = [
+        { tabId: couple.id, parts: 1 },
+        { tabId: friend.id, parts: 1 },
+      ];
+      unwrap(await store.setItemShares(item.id, half, "customer"));
+      unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "customer"))).toBe("cancel_paid");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].status).toBe("sent");
+      expect(unwrap(await store.setItemStatus(item.id, "canceled", "waiter")).status).toBe("canceled");
     });
 
     it("não divide com comanda paga nem item cancelado", async () => {
@@ -415,6 +438,46 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.setItemShares(item.id, [{ tabId: couple.id, parts: 1 }], "waiter"))).toBe(
         "invalid_transition",
       );
+    });
+  });
+
+  describe("conta paga", () => {
+    it("grava a taxa, o couvert e o total no pagamento, e nada muda depois", async () => {
+      const { store, session, couple, friend, advance } = await openTable();
+      unwrap(await store.updateRestaurant({ couvertCents: 500 }, "manager"));
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const requested = unwrap(await store.setTabStatus(couple.id, "bill_requested", "customer"));
+      expect(requested.paidBill).toBeUndefined();
+      advance(5);
+      const paid = unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
+      // 6400 + 10% + couvert de 2 pessoas.
+      const paidBill = {
+        at: "2026-11-18T20:05:00.000Z",
+        subtotalCents: 6400,
+        serviceFeePercent: 10,
+        serviceFeeCents: 640,
+        couvertCents: 1000,
+        totalCents: 8040,
+      };
+      expect(paid.paidBill).toEqual(paidBill);
+
+      unwrap(await store.updateRestaurant({ serviceFeePercent: 30, couvertCents: 2000 }, "manager"));
+      // Regravar a comanda por outro motivo não perde os valores.
+      unwrap(await store.approveTab(couple.id, "waiter"));
+      const tabs = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tabs.find((tab) => tab.id === couple.id)?.paidBill).toEqual(paidBill);
+      expect(tabs.find((tab) => tab.id === friend.id)).not.toHaveProperty("paidBill");
+      const [history] = unwrap(await store.listSessionsSince("2026-11-18T00:00:00.000Z", "manager"));
+      expect(history.tabs.find((tab) => tab.id === couple.id)?.paidBill).toEqual(paidBill);
+    });
+
+    it("comanda paga sem consumo também guarda a conta, zerada", async () => {
+      const { store, friend } = await openTable();
+      expect(unwrap(await store.setTabStatus(friend.id, "paid", "waiter")).paidBill).toMatchObject({
+        subtotalCents: 0,
+        serviceFeePercent: 10,
+        totalCents: 0,
+      });
     });
   });
 

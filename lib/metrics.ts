@@ -32,7 +32,8 @@ const average = (values: number[]) =>
 
 /**
  * Números do dia a partir das mesas abertas e fechadas no período.
- * O faturamento usa a taxa e o couvert atuais do restaurante (a demo não guarda o histórico deles).
+ * O faturamento usa os valores gravados no pagamento. Só as comandas pagas antes de eles existirem
+ * são calculadas com a taxa e o couvert atuais (`restaurant`).
  */
 export const computeDayReport = (
   sessions: SessionSnapshot[],

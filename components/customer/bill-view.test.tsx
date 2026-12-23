@@ -70,6 +70,14 @@ describe("BillView", () => {
     expect(screen.queryByRole("button", { name: "Dividir Vinho" })).not.toBeInTheDocument();
   });
 
+  it("não oferece dividir um item com parte já paga por outra comanda", () => {
+    const paid = view();
+    paid.tabs[1].status = "paid";
+    render(<BillView view={paid} refresh={vi.fn(async () => {})} />);
+    expect(screen.getByRole("button", { name: "Dividir Carbonara" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dividir Burrata" })).not.toBeInTheDocument();
+  });
+
   it("pede a conta e avisa o garçom por um chamado", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     const refresh = vi.fn(async () => {});
@@ -90,6 +98,16 @@ describe("BillView", () => {
     expect(spy.mock.calls[0][1]?.body).toBe(JSON.stringify({ to: "open" }));
     // a região que já existia anuncia a mudança
     expect(screen.getByRole("status")).toHaveTextContent("Comanda de Ana e Rui aberta de novo");
+  });
+
+  it("na conta paga, mostra a taxa, o couvert e o total do pagamento", () => {
+    const paid = view("paid");
+    paid.restaurant = { ...paid.restaurant, serviceFeePercent: 30, couvertCents: 9900 };
+    paid.tabs[0].paidBill = { at: AT, subtotalCents: 15250, serviceFeePercent: 10, serviceFeeCents: 1525, couvertCents: 1000, totalCents: 17775 };
+    render(<BillView view={paid} refresh={vi.fn(async () => {})} />);
+    expect(screen.getByText("Taxa de serviço (10%)").nextSibling).toHaveTextContent(/15,25/);
+    expect(screen.getByText("Couvert (2×)").nextSibling).toHaveTextContent(/10,00/);
+    expect(screen.getByText("Total").nextSibling).toHaveTextContent(/177,75/);
   });
 
   it("agradece quando a conta está paga e não deixa dividir", () => {

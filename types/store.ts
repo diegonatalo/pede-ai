@@ -68,6 +68,10 @@ export type StoreError =
   | "too_many_recent_orders"
   /** Mesa no teto de chamados na janela, somando todas as comandas. */
   | "table_calls_limit"
+  /** Item com parte já paga: a divisão não muda mais. */
+  | "split_paid"
+  /** Item com parte já paga: o cliente não cancela mais, só a equipe. */
+  | "cancel_paid"
   | SharesError;
 
 /** Falha de uma operação. Nos bloqueios, `retryAt` diz quando dá para tentar de novo (ms). */
