@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-12-22";
+const UPDATED_AT = "2026-12-23";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -251,7 +251,7 @@ export const PrivacyPage = () => (
             </li>
             <li>
               <strong>Resend</strong>: entrega os e-mails da conta do dono (o link para confirmar o e-mail e o de trocar
-              a senha). Recebe só o <strong>nome e o e-mail do dono</strong> e o conteúdo dessas mensagens, e trata esses
+              a senha). Recebe só o <strong>e-mail do dono</strong> e o conteúdo dessas mensagens, e trata esses
               dados nos <strong>Estados Unidos</strong> (transferência internacional, LGPD, art. 33). O Pede Aí não
               manda propaganda nem newsletter, e clientes e equipe não recebem e-mail.
             </li>
