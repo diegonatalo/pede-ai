@@ -48,10 +48,12 @@ describe("themeScript", () => {
     expect(document.querySelector("meta")).toHaveAttribute("content", "#000000");
   });
 
-  it("não quebra a página se o armazenamento estiver bloqueado", () => {
+  it("com o armazenamento bloqueado, segue o sistema", () => {
+    mockSystem(true);
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("bloqueado", "SecurityError");
     });
-    expect(() => run(themeScript(KEY))).not.toThrow();
+    run(themeScript(KEY));
+    expect(isDark()).toBe(true);
   });
 });

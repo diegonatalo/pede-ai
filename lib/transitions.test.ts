@@ -111,7 +111,10 @@ describe("checkTabTransition", () => {
     expect(checkTabTransition("open", "canceled", "manager")).toEqual(ok);
   });
 
-  it("não reabre comanda paga", () => {
+  it("deixa só o gerente desfazer o pagamento, que volta para a conta pedida", () => {
+    expect(checkTabTransition("paid", "bill_requested", "manager")).toEqual(ok);
+    expect(checkTabTransition("paid", "bill_requested", "waiter")).toEqual(forbidden);
+    expect(checkTabTransition("paid", "bill_requested", "customer")).toEqual(forbidden);
     expect(checkTabTransition("paid", "open", "manager")).toEqual(invalid);
   });
 });

@@ -90,6 +90,21 @@ describe("BillView", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("não diz que avisou o garçom quando o chamado falha", async () => {
+    const reason = "Você já tem chamados esperando o garçom. Aguarde ele chegar.";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).includes("/calls") ? Response.json({ error: "too_many_calls", message: reason }, { status: 409 }) : Response.json({}),
+    );
+    const { rerender } = render(<BillView view={view()} refresh={vi.fn(async () => {})} />);
+    await userEvent.click(screen.getByRole("button", { name: "Pedir a conta de Ana e Rui" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(`A conta de Ana e Rui foi pedida, mas o aviso ao garçom não saiu. ${reason}`);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    // com a comanda já em "conta pedida", o cartão também não promete que ele vem
+    rerender(<BillView view={view("bill_requested")} refresh={vi.fn(async () => {})} />);
+    expect(screen.getByText("Conta pedida.")).toBeInTheDocument();
+    expect(screen.queryByText(/O garçom já vem/)).not.toBeInTheDocument();
+  });
+
   it("mostra a conta pedida e deixa voltar a pedir", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
     render(<BillView view={view("bill_requested")} refresh={vi.fn(async () => {})} />);

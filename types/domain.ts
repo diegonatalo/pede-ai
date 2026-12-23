@@ -136,6 +136,8 @@ export type Order = {
   sessionId: string;
   tabId: string;
   createdAt: IsoDateTime;
+  /** Id que o celular deu ao pedido: um reenvio com o mesmo id não cria outro. Único na mesa. */
+  requestId?: string;
 };
 
 export type ItemStatus =
@@ -166,7 +168,10 @@ export type OrderItem = {
   status: ItemStatus;
   shares: ItemShare[];
   updatedAt: IsoDateTime;
-  /** Quando o item entrou em cada estado (o último vale, se voltou atrás). Base dos tempos médios. */
+  /**
+   * Quando o item entrou em cada estado (o último vale, se voltou atrás; só "não estava pronto"
+   * mantém o começo do preparo). Base dos tempos médios.
+   */
   timeline: Partial<Record<ItemStatus, IsoDateTime>>;
 };
 

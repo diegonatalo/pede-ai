@@ -5,8 +5,9 @@ import { afterEach } from "vitest";
 // Sem `globals`, o Testing Library não registra o cleanup sozinho.
 afterEach(cleanup);
 
-// O jsdom não implementa matchMedia (usado pelo alternador de tema).
-if (typeof window !== "undefined" && !window.matchMedia) {
+// Nos testes nenhuma media query casa, tenha o jsdom o próprio matchMedia (que responde
+// como uma janela de desktop) ou não. O teste que precisa de outra resposta troca a dele.
+if (typeof window !== "undefined") {
   window.matchMedia = (query: string) =>
     ({
       matches: false,

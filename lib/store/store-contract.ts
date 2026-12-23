@@ -306,6 +306,61 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       unwrap(await order(couple.id));
     });
 
+    describe("pedido reenviado pelo celular", () => {
+      const requestId = "0123456789abcdef0123456789abcdef";
+      const lines = [{ menuItemId: "chope", quantity: 2 }, { menuItemId: "carbonara", quantity: 1, note: " sem pimenta " }];
+
+      it("devolve o mesmo pedido, sem gravar outro nem registrar evento", async () => {
+        const { store, session, couple } = await openTable();
+        const first = unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        expect(first).not.toHaveProperty("repeated");
+        const { lastSeq } = await store.getEvents(0);
+        const again = unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        expect(again).toEqual({ ...first, repeated: true });
+        const snapshot = unwrap(await store.getSessionSnapshot(session.id));
+        expect(snapshot.orders).toEqual([first.order]);
+        expect(snapshot.items).toEqual(first.items);
+        expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
+      });
+
+      it("duas chamadas ao mesmo tempo gravam um pedido só", async () => {
+        const { store, session, couple } = await openTable();
+        const send = () => store.placeOrder({ tabId: couple.id, lines, requestId }, "customer");
+        const results = (await Promise.all([send(), send()])).map(unwrap);
+        expect(results[0].order).toEqual(results[1].order);
+        expect(results.filter((result) => result.repeated)).toHaveLength(1);
+        expect(unwrap(await store.getSessionSnapshot(session.id)).orders).toHaveLength(1);
+      });
+
+      it("ainda responde com o pedido quando a comanda já não aceita outro", async () => {
+        const { store, couple } = await openTable();
+        const first = unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        unwrap(await store.setItemAvailability("chope", false, "kitchen"));
+        unwrap(await store.setTabStatus(couple.id, "bill_requested", "customer"));
+        expect(unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer")).order).toEqual(first.order);
+      });
+
+      it("recusa o mesmo id com outros itens ou em outra comanda, sem descartar nem duplicar em silêncio", async () => {
+        const { store, session, couple, friend } = await openTable();
+        unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        const send = (tabId: string, changed: typeof lines) => store.placeOrder({ tabId, lines: changed, requestId }, "customer");
+        expect(errorOf(await send(couple.id, [...lines, { menuItemId: "agua", quantity: 1 }]))).toBe("order_already_sent");
+        expect(errorOf(await send(couple.id, [{ ...lines[0], quantity: 3 }, lines[1]]))).toBe("order_already_sent");
+        expect(errorOf(await send(couple.id, [lines[0], { menuItemId: "carbonara", quantity: 1 }]))).toBe("order_already_sent");
+        expect(errorOf(await send(friend.id, lines))).toBe("order_already_sent");
+        expect(unwrap(await store.getSessionSnapshot(session.id)).orders).toHaveLength(1);
+      });
+
+      it("ids diferentes, ou sem id, são pedidos diferentes", async () => {
+        const { store, session, couple } = await openTable();
+        unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId: requestId.replace("0", "f") }, "customer"));
+        unwrap(await store.placeOrder({ tabId: couple.id, lines }, "customer"));
+        unwrap(await store.placeOrder({ tabId: couple.id, lines }, "customer"));
+        expect(unwrap(await store.getSessionSnapshot(session.id)).orders).toHaveLength(4);
+      });
+    });
+
     it("não grava nada quando uma linha do pedido é inválida", async () => {
       const { store, session, couple } = await openTable();
       await store.placeOrder(
@@ -471,6 +526,57 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(history.tabs.find((tab) => tab.id === couple.id)?.paidBill).toEqual(paidBill);
     });
 
+    it("recusa o pagamento quando a conta não é mais a que a pessoa viu", async () => {
+      const { store, session, couple } = await openTable();
+      const order = () => store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter");
+      unwrap(await order());
+      // 6400 + 10%; enquanto o garçom recebe, entra mais um item.
+      const seen = 7040;
+      unwrap(await order());
+      expect(errorOf(await store.setTabStatus(couple.id, "paid", "waiter", seen))).toBe("bill_changed");
+      const [tab] = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tab.status).toBe("open");
+      expect(tab).not.toHaveProperty("paidBill");
+      expect(unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 14080)).paidBill?.totalCents).toBe(14080);
+    });
+
+    it("mudar a taxa entre ver a conta e receber também recusa", async () => {
+      const { store, couple } = await openTable();
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.updateRestaurant({ serviceFeePercent: 12 }, "manager"));
+      expect(errorOf(await store.setTabStatus(couple.id, "paid", "waiter", 7040))).toBe("bill_changed");
+    });
+
+    it("só o gerente desfaz o pagamento: a comanda volta a esperar a conta, sem os valores gravados", async () => {
+      const { store, session, couple } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 7040));
+      const { lastSeq } = await store.getEvents(0);
+      expect(errorOf(await store.setTabStatus(couple.id, "bill_requested", "waiter"))).toBe("forbidden");
+      expect(errorOf(await store.setTabStatus(couple.id, "bill_requested", "customer"))).toBe("forbidden");
+
+      const undone = unwrap(await store.setTabStatus(couple.id, "bill_requested", "manager"));
+      expect(undone.status).toBe("bill_requested");
+      expect(undone).not.toHaveProperty("paidBill");
+      const [tab] = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tab).toEqual(undone);
+      // O pagamento e o desfazer continuam no registro.
+      const events = (await store.getEvents(0)).events.filter((event) => event.entityId === couple.id);
+      expect(events.map((event) => event.type)).toEqual(["tab_created", "tab_status_changed", "tab_payment_undone"]);
+      expect(events[2]).toMatchObject({ seq: lastSeq + 1, actor: "manager" });
+
+      // Sem o pagamento, a conta volta a seguir os itens e a configuração.
+      unwrap(await store.setItemStatus(items[0].id, "canceled", "customer"));
+      expect(unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 0)).paidBill?.totalCents).toBe(0);
+    });
+
+    it("com a mesa fechada, o pagamento não se desfaz", async () => {
+      const { store, session, couple, friend } = await openTable();
+      for (const { id } of [couple, friend]) unwrap(await store.setTabStatus(id, "paid", "waiter"));
+      unwrap(await store.closeSession(session.id, "waiter"));
+      expect(errorOf(await store.setTabStatus(couple.id, "bill_requested", "manager"))).toBe("session_closed");
+    });
+
     it("comanda paga sem consumo também guarda a conta, zerada", async () => {
       const { store, friend } = await openTable();
       expect(unwrap(await store.setTabStatus(friend.id, "paid", "waiter")).paidBill).toMatchObject({
@@ -500,6 +606,34 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
         preparing: "2026-11-18T20:03:00.000Z",
         ready: "2026-11-18T20:15:00.000Z",
       });
+    });
+
+    it("\"não estava pronto\" continua o mesmo preparo, contado desde o começo", async () => {
+      const { store, couple, advance } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const [{ id }] = items;
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(20);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      const undone = unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      // Voltou ao preparo: o horário de pronto anterior não vale mais.
+      expect(undone.timeline).toEqual({ sent: "2026-11-18T20:00:00.000Z", preparing: "2026-11-18T20:00:00.000Z" });
+      advance(1);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 21, p90: 21 });
+    });
+
+    it("voltar para a fila recomeça o preparo", async () => {
+      const { store, couple, advance } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const [{ id }] = items;
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(15);
+      unwrap(await store.setItemStatus(id, "sent", "kitchen"));
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(6);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 6, p90: 6 });
     });
 
     it("lista para o gerente as mesas abertas e as fechadas desde o início do dia", async () => {

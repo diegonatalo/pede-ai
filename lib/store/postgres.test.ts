@@ -207,6 +207,22 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
     });
   });
 
+  it("o banco não aceita dois pedidos com o mesmo id do celular na mesma mesa", async () => {
+    const store = createStore(createPostgresRepository(SAMPLE()));
+    const opened = await store.openSession("mesa-2", "123456", "waiter");
+    if (!opened.ok) throw new Error(opened.error);
+    const sessionId = opened.value.id;
+    const tab = await store.createTab({ sessionId, customerName: "Ana", peopleCount: 1 }, "waiter");
+    if (!tab.ok) throw new Error(tab.error);
+    const insert = (id: string, requestId: string | null) =>
+      db.insert(schema.orders).values({ id, sessionId, tabId: tab.value.id, createdAt: "2026-11-18T20:00:00.000Z", requestId });
+    await insert("p1", "0123456789abcdef0123456789abcdef");
+    await expect(insert("p2", "0123456789abcdef0123456789abcdef")).rejects.toMatchObject({ cause: { code: "23505" } });
+    // pedidos da equipe e os antigos não têm id do celular
+    await insert("p3", null);
+    await insert("p4", null);
+  });
+
   describe("gravações ao mesmo tempo", () => {
     const setup = async () => {
       const repo = createPostgresRepository(SAMPLE());
@@ -253,6 +269,33 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       // Cada "ok" foi gravado, e nada além deles.
       expect(names).toEqual(accepted);
       expect(accepted.length).toBeGreaterThan(0);
+    });
+
+    it("quem grava depois só aparece depois: o feed nunca passa de um evento ainda não confirmado", async () => {
+      const repo = createPostgresRepository(SAMPLE());
+      const store = createStore(repo);
+      // A gravação lenta já reservou o `seq` e segura a transação aberta; a rápida chega nesse meio.
+      await db.execute(sql`create or replace function pede_ai_test_slow_event() returns trigger language plpgsql as $$
+        begin if new.entity_id = 'lenta' then perform pg_sleep(1); end if; return null; end $$`);
+      await db.execute(sql`create trigger pede_ai_test_slow_event after insert on events
+        for each row execute function pede_ai_test_slow_event()`);
+      try {
+        const at = "2026-11-18T20:00:00.000Z";
+        const [item] = (await store.getMenu()).items;
+        const slow = repo.saveMenuItem(item, { type: "item_availability_changed", at, actor: "kitchen", entityId: "lenta" });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const opened = await store.openSession("mesa-2", "123456", "waiter");
+        if (!opened.ok) throw new Error(opened.error);
+        // Quem lê agora guarda este `lastSeq`: tudo até ele precisa estar visível.
+        const seen = await store.getEvents(0);
+        await slow;
+        expect(seen.events.map((event) => event.entityId)).toEqual(["lenta", opened.value.id]);
+        expect((await store.getEvents(seen.lastSeq)).events).toEqual([]);
+        expect((await store.getEvents(0)).events).toEqual(seen.events);
+      } finally {
+        await db.execute(sql`drop trigger pede_ai_test_slow_event on events`);
+        await db.execute(sql`drop function pede_ai_test_slow_event()`);
+      }
     });
 
     it("deixa só um garçom abrir a mesma mesa", async () => {

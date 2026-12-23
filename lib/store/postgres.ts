@@ -179,6 +179,7 @@ const toOrder = (row: typeof orders.$inferSelect): Order => ({
   sessionId: row.sessionId,
   tabId: row.tabId,
   createdAt: row.createdAt,
+  ...(row.requestId !== null && { requestId: row.requestId }),
 });
 
 const toItem = (row: typeof orderItems.$inferSelect): OrderItem => ({
@@ -272,6 +273,19 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
   const ownSessions = () =>
     db.select({ id: tableSessions.id }).from(tableSessions).where(eq(tableSessions.restaurantId, restaurantId));
 
+  /**
+   * Grava o evento de uma mudança, sempre por último na transação. O `seq` é reservado no INSERT, antes
+   * do commit: sem a trava, duas gravações juntas podiam confirmar fora de ordem, e quem lesse no meio
+   * guardava o `seq` maior e nunca via o menor. A trava é do restaurante e sai no commit, então o próximo
+   * `seq` só é reservado com o anterior já visível. Por último, ela dura pouco e quem a segura não
+   * espera mais nenhuma linha (não há como duas gravações travarem uma à outra).
+   */
+  const appendEvent = (tx: Tx, event: NewEvent) =>
+    [
+      tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pede-ai:events:${restaurantId}`}, 0))`),
+      tx.insert(events).values(eventRow(event, restaurantId)),
+    ] as const;
+
   // Mesas, mapa e categorias não mudam com o app rodando: ficam guardados no processo.
 
   const loadRecords = async (condition: SQL): Promise<SessionRecord[]> => {
@@ -305,7 +319,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
     async saveRestaurant(restaurant, event) {
       await atomic(db, (tx) => [
         tx.update(restaurants).set(restaurant).where(eq(restaurants.id, restaurantId)),
-        tx.insert(events).values(eventRow(event, restaurantId)),
+        ...appendEvent(tx, event),
       ] as const);
     },
 
@@ -352,7 +366,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
               .onConflictDoUpdate({ target: mapSpots.id, set: replaceAll(mapSpots, ["id"]), setWhere: ownSpot }),
           );
         }
-        writes.push(tx.insert(events).values(eventRow(event, restaurantId)));
+        writes.push(...appendEvent(tx, event));
         return writes;
       });
     },
@@ -373,7 +387,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       const { id, ...fields } = item;
       await atomic(db, (tx) => [
         tx.update(menuItems).set(fields).where(and(eq(menuItems.id, id), eq(menuItems.restaurantId, restaurantId))),
-        tx.insert(events).values(eventRow(event, restaurantId)),
+        ...appendEvent(tx, event),
       ] as const);
     },
 
@@ -406,7 +420,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
           tx
             .delete(menuCategories)
             .where(categoryIds.length > 0 ? and(ownCategory, notInArray(menuCategories.id, categoryIds)) : ownCategory),
-          tx.insert(events).values(eventRow(event, restaurantId)),
+          ...appendEvent(tx, event),
         );
         return writes;
       });
@@ -552,7 +566,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
             joinCode: secret.joinCode,
             version: 1,
           }),
-          tx.insert(events).values(eventRow(event, restaurantId)),
+          ...appendEvent(tx, event),
         ] as const);
         return true;
       } catch (error) {
@@ -583,7 +597,10 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
         }
         if (changes.orders?.length) {
           queries.push(
-            tx.insert(orders).values(changes.orders).onConflictDoUpdate({ target: orders.id, set: replaceAll(orders) }),
+            tx
+              .insert(orders)
+              .values(changes.orders.map((order) => ({ ...order, requestId: order.requestId ?? null })))
+              .onConflictDoUpdate({ target: orders.id, set: replaceAll(orders) }),
           );
         }
         if (changes.items?.length) {
@@ -602,7 +619,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
               .onConflictDoUpdate({ target: waiterCalls.id, set: replaceAll(waiterCalls) }),
           );
         }
-        if (event) queries.push(tx.insert(events).values(eventRow(event, restaurantId)));
+        if (event) queries.push(...appendEvent(tx, event));
         return queries;
       };
 
@@ -658,7 +675,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       try {
         await atomic(db, (tx) => [
           tx.insert(staffMembers).values({ ...member, pinKey: key }),
-          tx.insert(events).values(eventRow(event, restaurantId)),
+          ...appendEvent(tx, event),
         ] as const);
         return true;
       } catch (error) {
@@ -687,7 +704,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
               }),
             })
             .where(and(eq(staffMembers.id, member.id), eq(staffMembers.restaurantId, restaurantId))),
-          tx.insert(events).values(eventRow(event, restaurantId)),
+          ...appendEvent(tx, event),
         ] as const);
         return true;
       } catch (error) {
@@ -699,7 +716,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
     async deleteStaff(staffId, event) {
       await atomic(db, (tx) => [
         tx.delete(staffMembers).where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),
-        tx.insert(events).values(eventRow(event, restaurantId)),
+        ...appendEvent(tx, event),
       ] as const);
     },
 

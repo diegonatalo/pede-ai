@@ -68,7 +68,25 @@ describe("TablesPanel", () => {
     expect(screen.getByText(/Conta pedida · R\$\s28,60/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fechar a Mesa 1" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Marcar como paga a comanda de Ana (Mesa 1)" }));
-    expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "paid" });
+    expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "paid", totalCents: 2860 });
+  });
+
+  it("só a tela do gerente desfaz um pagamento, em dois passos", async () => {
+    const run = vi.fn();
+    const { rerender } = render(<TablesPanel board={board([ana("paid")])} busy={null} run={run} />);
+    const undo = { name: "Desfazer o pagamento de Ana (Mesa 1)" };
+    expect(screen.queryByRole("button", undo)).not.toBeInTheDocument();
+
+    rerender(<TablesPanel board={board([ana("paid")])} busy={null} run={run} canUndoPayment />);
+    await userEvent.click(screen.getByRole("button", undo));
+    expect(run).not.toHaveBeenCalled();
+    const confirm = { name: "Confirmar: desfazer o pagamento de Ana (Mesa 1)" };
+    expect(screen.getByRole("button", confirm)).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByRole("button", undo)).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", undo));
+    await userEvent.click(screen.getByRole("button", confirm));
+    expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "bill_requested" });
   });
 
   it("fecha a mesa quando está tudo pago", async () => {

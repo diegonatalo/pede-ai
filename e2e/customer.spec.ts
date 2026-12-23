@@ -53,6 +53,33 @@ test("dois aparelhos na mesma mesa, cada um com a sua comanda", async ({ browser
   expect(errors).toEqual([]);
 });
 
+test("reenviar depois de uma queda de rede não duplica o pedido", async ({ page, playwright, baseURL, restaurant }) => {
+  const staff = await playwright.request.newContext({ baseURL });
+  await staffLogin(staff, restaurant, "waiter");
+  const { joinCode } = await openTable(staff, restaurant, "Mesa 5");
+  await joinAndOpenTab(page, restaurant, "Mesa 5", joinCode, "Duda");
+  await page.getByRole("button", { name: "Adicionar Chope" }).click();
+  await page.getByRole("button", { name: /Ver pedido/ }).click();
+
+  // O pedido chega ao servidor, mas a resposta se perde no caminho.
+  await page.route(
+    "**/api/customer/orders?*",
+    async (route) => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Enviar pedido" }).click();
+  await expect(page.getByText("Sem conexão. Confira a internet e tente de novo.")).toBeVisible();
+  await page.getByRole("button", { name: "Enviar pedido" }).click();
+  await expect(page.getByText("Pedido enviado!")).toBeVisible();
+
+  const view = await (await page.request.get(restaurant.api("/api/customer"))).json();
+  expect(view.orders).toHaveLength(1);
+  expect(view.items).toHaveLength(1);
+});
+
 test("cancela um item antes do preparo", async ({ page, playwright, baseURL, restaurant }) => {
   const staff = await playwright.request.newContext({ baseURL });
   await staffLogin(staff, restaurant, "waiter");

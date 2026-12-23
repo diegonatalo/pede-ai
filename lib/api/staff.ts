@@ -24,6 +24,7 @@ import {
   staffLoginBody,
   staffTabBody,
   statusBody,
+  tabStatusBody,
   teamMemberBody,
 } from "@/lib/api/schema";
 import { generateJoinCode } from "@/lib/join-code";
@@ -207,8 +208,9 @@ export const approveTab = async (store: Store, actor: StaffActor, tabId: string)
 const readTo = (body: unknown) => parseWith(statusBody, body)?.to ?? null;
 
 export const setStaffTabStatus = async (store: Store, actor: StaffActor, tabId: string, body: unknown) => {
-  const to = readTo(body);
-  return to ? fromResult(await store.setTabStatus(tabId, to as TabStatus, actor)) : error("invalid_input");
+  const input = parseWith(tabStatusBody, body);
+  if (!input?.to) return error("invalid_input");
+  return fromResult(await store.setTabStatus(tabId, input.to as TabStatus, actor, input.totalCents));
 };
 
 export const setStaffItemStatus = async (store: Store, actor: StaffActor, itemId: string, body: unknown) => {
