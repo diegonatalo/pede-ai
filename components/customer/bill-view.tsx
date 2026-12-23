@@ -20,6 +20,8 @@ export const BillView = ({ view, refresh }: Props) => {
   const [splitting, setSplitting] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  // comandas com a conta pedida em que o chamado do garçom falhou: a tela não promete que ele vem
+  const [notCalled, setNotCalled] = useState<string[]>([]);
   // aviso para o leitor de tela ("Divisão salva", "Conta pedida"), numa região que já existe
   const [status, setStatus] = useState("");
   const section = useRef<HTMLElement>(null);
@@ -40,8 +42,10 @@ export const BillView = ({ view, refresh }: Props) => {
     const response = await apiRequest(`/api/customer/tabs/${tabId}/status`, { method: "POST", body: { to: "bill_requested" } });
     if (response.ok) {
       // Avisa o garçom também pelos chamados, onde ele recebe o bipe.
-      await apiRequest("/api/customer/calls", { method: "POST", body: { tabId, reason: "bill" } });
-      setStatus(`Pedido de conta de ${nameOf(tabId)} enviado ao garçom.`);
+      const call = await apiRequest("/api/customer/calls", { method: "POST", body: { tabId, reason: "bill" } });
+      setNotCalled((tabs) => [...tabs.filter((id) => id !== tabId), ...(call.ok ? [] : [tabId])]);
+      if (call.ok) setStatus(`Pedido de conta de ${nameOf(tabId)} enviado ao garçom.`);
+      else setMessage(`A conta de ${nameOf(tabId)} foi pedida, mas o aviso ao garçom não saiu. ${call.message}`);
     } else {
       setMessage(response.message);
     }
@@ -188,7 +192,7 @@ export const BillView = ({ view, refresh }: Props) => {
             )}
             {tab.status === "bill_requested" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-info-soft p-3 text-info">
-                <p className="font-semibold">Conta pedida. O garçom já vem.</p>
+                <p className="font-semibold">Conta pedida.{!notCalled.includes(tab.id) && " O garçom já vem."}</p>
                 <button
                   type="button"
                   className={BUTTON.smallGhost}
