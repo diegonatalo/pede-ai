@@ -33,20 +33,25 @@ const readAll = async (): Promise<Email[]> => {
 /**
  * O último e-mail para `to` com esse assunto, esperando ele chegar. Devolve o
  * e-mail e o link dele.
+ *
+ * Os e-mails saem depois da resposta (`advanced.backgroundTasks` no lib/auth.ts): quando
+ * a conta já recebeu outro com o mesmo assunto (o do cadastro, antes do que o login manda),
+ * passe `count` com quantos devem ter chegado, senão o mais antigo pode voltar no lugar do novo.
  */
-export const emailTo = async (to: string, subject: string | RegExp) => {
+export const emailTo = async (to: string, subject: string | RegExp, { count = 1 }: { count?: number } = {}) => {
   let found: Email | undefined;
   await expect
     .poll(
       async () => {
-        found = (await readAll()).findLast(
+        const matching = (await readAll()).filter(
           (email) => email.to === to && (typeof subject === "string" ? email.subject === subject : subject.test(email.subject)),
         );
-        return Boolean(found);
+        found = matching.at(-1);
+        return matching.length;
       },
-      { message: `e-mail "${subject}" para ${to}`, timeout: 10_000 },
+      { message: `${count} e-mail(s) "${subject}" para ${to}`, timeout: 10_000 },
     )
-    .toBe(true);
+    .toBeGreaterThanOrEqual(count);
   const link = found!.text.match(/https?:\/\/\S+/)?.[0];
   if (!link) throw new Error(`o e-mail "${found!.subject}" não tem link`);
   return { ...found!, link };
