@@ -3,7 +3,7 @@
 import { BUTTON, CARD, COUNT, EMPTY } from "@/components/ui/styles";
 import { useNow } from "@/hooks/use-now";
 import { CALL_REASON_LABEL, STATION_LABEL } from "@/lib/labels";
-import { activeCalls, minutesSince, pendingApprovals, pickupQueue } from "@/lib/selectors";
+import { activeCalls, minutesSince, pendingApprovals, pickupQueue, statusSince } from "@/lib/selectors";
 import type { SessionSnapshot } from "@/types/store";
 
 type Props = {
@@ -49,7 +49,7 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
                 <h3 className="font-bold">
                   {session.table.label} · {tab.customerName}
                 </h3>
-                <Waited since={items[0].updatedAt} />
+                <Waited since={statusSince(items[0])} />
               </div>
               <p className="text-sm text-muted">
                 Primeiro pedido desta comanda. Confira se a pessoa está mesmo na mesa.
@@ -85,7 +85,7 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
                   <h3 className="font-bold">
                     {item.quantity}× {item.nameSnapshot}
                   </h3>
-                  <Waited since={item.updatedAt} />
+                  <Waited since={statusSince(item)} />
                 </div>
                 <p className="text-sm">
                   {table.label} · {tabName} ·{" "}

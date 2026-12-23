@@ -6,11 +6,13 @@ import {
   minutesSince,
   pendingApprovals,
   pickupQueue,
+  statusSince,
   tableBoard,
   waiterAttention,
 } from "@/lib/selectors";
+import { createMemoryStore } from "@/lib/store/memory";
 import type { ItemStatus, OrderItem, Tab, WaiterCall } from "@/types/domain";
-import type { SessionSnapshot } from "@/types/store";
+import type { Result, SessionSnapshot } from "@/types/store";
 
 const at = (minute: number) => `2026-11-18T20:${String(minute).padStart(2, "0")}:00.000Z`;
 
@@ -165,6 +167,56 @@ describe("kitchenQueue", () => {
     expect(ids).not.toContain("chope");
     expect(ids).not.toContain("agua");
     expect(ids).not.toContain("pudim");
+  });
+});
+
+describe("dividir um item", () => {
+  it("não muda o lugar dele na fila da cozinha, na retirada nem na confirmação", async () => {
+    let minute = 0;
+    const store = createMemoryStore({ now: () => new Date(Date.parse(at(0)) + minute * 60_000) });
+    const unwrap = <T,>(result: Result<T>): T => {
+      if (!result.ok) throw new Error(result.error);
+      return result.value;
+    };
+    const opened = unwrap(await store.openSession("mesa-1", "123456", "waiter"));
+    const tabs: Tab[] = [];
+    for (const customerName of ["Ana", "Bia"]) {
+      tabs.push(unwrap(await store.createTab({ sessionId: opened.id, customerName, peopleCount: 1 }, "customer")));
+    }
+    const items: OrderItem[] = [];
+    for (const { id } of tabs) {
+      minute += 1;
+      items.push(...unwrap(await store.placeOrder({ tabId: id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "customer")).items);
+    }
+    const [first, second] = items.map((entry) => entry.id);
+    const split = async () => {
+      minute += 1;
+      unwrap(await store.setItemShares(first, tabs.map(({ id }) => ({ tabId: id, parts: 1 })), "customer"));
+      return store.listOpenSessions();
+    };
+    const move = async (to: ItemStatus, actor: "kitchen" | "waiter") => {
+      for (const id of [first, second]) {
+        minute += 1;
+        unwrap(await store.setItemStatus(id, to, actor));
+      }
+    };
+
+    expect(pendingApprovals(await split()).map((request) => request.tab.id)).toEqual(tabs.map(({ id }) => id));
+    for (const { id } of tabs) {
+      minute += 1;
+      unwrap(await store.approveTab(id, "waiter"));
+    }
+    expect(kitchenQueue(await split(), "all").sent.map((ticket) => ticket.item.id)).toEqual([first, second]);
+    await move("preparing", "kitchen");
+    expect(kitchenQueue(await split(), "all").preparing.map((ticket) => ticket.item.id)).toEqual([first, second]);
+    await move("ready", "kitchen");
+    const ready = await split();
+    expect(kitchenQueue(ready, "all").ready.map((ticket) => ticket.item.id)).toEqual([first, second]);
+    expect(pickupQueue(ready).map((entry) => entry.item.id)).toEqual([first, second]);
+    // A espera também conta da entrada no estado, e não da divisão.
+    const [{ item: oldest }] = pickupQueue(ready);
+    expect(statusSince(oldest)).toBe(oldest.timeline.ready);
+    expect(statusSince(oldest) < oldest.updatedAt).toBe(true);
   });
 });
 

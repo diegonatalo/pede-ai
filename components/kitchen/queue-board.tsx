@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { createEstimator, lateness, type Estimator } from "@/lib/kitchen-eta";
 import { STATION_LABEL } from "@/lib/labels";
 import type { PrepStats } from "@/lib/prep-stats";
-import { minutesSince, type KitchenQueue, type KitchenTicket } from "@/lib/selectors";
+import { minutesSince, statusSince, type KitchenQueue, type KitchenTicket } from "@/lib/selectors";
 
 type Props = {
   queue: KitchenQueue;
@@ -62,7 +62,7 @@ const Ticket = ({ ticket, column, showStation, busy, run, estimate }: TicketProp
           {table.label} · {tabName}
           {showStation && <span className="text-muted"> · {STATION_LABEL[item.station]}</span>}
         </p>
-        <Waited since={item.updatedAt} alertAfter={column === "ready" ? 5 : 15} />
+        <Waited since={statusSince(item)} alertAfter={column === "ready" ? 5 : 15} />
       </div>
       <h3 className="text-xl leading-tight font-bold">
         {item.quantity}× {item.nameSnapshot}

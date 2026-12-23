@@ -54,6 +54,14 @@ describe("QueueBoard", () => {
     expect(run).toHaveBeenLastCalledWith("i3", "/api/staff/items/i3/status", { to: "preparing" });
   });
 
+  it("conta a espera desde a entrada na fila, mesmo com o item dividido depois", () => {
+    const split = ticket("i6", "Spritz", "sent");
+    split.item.timeline = { sent: new Date(Date.now() - 20 * 60_000).toISOString() };
+    split.item.updatedAt = new Date().toISOString();
+    render(<QueueBoard queue={{ sent: [split], preparing: [], ready: [] }} showStation busy={null} run={vi.fn()} />);
+    expect(screen.getByText("20 min")).toBeInTheDocument();
+  });
+
   it("marca como atrasado o item em preparo há mais que o p90 dele", () => {
     const stats: PrepStats = {
       overall: { count: 20, p50: 3, p90: 6 },

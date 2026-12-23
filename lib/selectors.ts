@@ -10,6 +10,13 @@ const tabOf = (session: SessionSnapshot, item: OrderItem): Tab | undefined => {
   return session.tabs.find((tab) => tab.id === order?.tabId);
 };
 
+/**
+ * Quando o item entrou no estado em que está. Não é o `updatedAt`: dividir o item também muda o
+ * `updatedAt`, e não pode mudar o lugar dele na fila nem zerar a espera.
+ */
+export const statusSince = (item: Pick<OrderItem, "status" | "timeline" | "updatedAt">) =>
+  item.timeline[item.status] ?? item.updatedAt;
+
 export type ApprovalRequest = { session: SessionSnapshot; tab: Tab; items: OrderItem[] };
 
 /** Comandas com primeiro pedido esperando o garçom, da mais antiga para a mais nova. */
@@ -27,7 +34,7 @@ export const pendingApprovals = (sessions: SessionSnapshot[]): ApprovalRequest[]
         })),
     )
     .filter((request) => request.items.length > 0)
-    .sort((a, b) => a.items[0].updatedAt.localeCompare(b.items[0].updatedAt));
+    .sort((a, b) => statusSince(a.items[0]).localeCompare(statusSince(b.items[0])));
 
 export type PickupEntry = { table: Table; tabName: string; item: OrderItem };
 
@@ -39,7 +46,7 @@ export const pickupQueue = (sessions: SessionSnapshot[]): PickupEntry[] =>
         .filter((item) => item.status === "ready" || item.status === "picked_up")
         .map((item) => ({ table: session.table, tabName: tabOf(session, item)?.customerName ?? "", item })),
     )
-    .sort((a, b) => a.item.updatedAt.localeCompare(b.item.updatedAt));
+    .sort((a, b) => statusSince(a.item).localeCompare(statusSince(b.item)));
 
 export type CallEntry = { table: Table; tabName?: string; call: WaiterCall };
 
@@ -119,7 +126,7 @@ export const kitchenQueue = (sessions: SessionSnapshot[], station: StationFilter
     }
   }
   for (const column of Object.values(queue)) {
-    column.sort((a, b) => a.item.updatedAt.localeCompare(b.item.updatedAt));
+    column.sort((a, b) => statusSince(a.item).localeCompare(statusSince(b.item)));
   }
   return queue;
 };
