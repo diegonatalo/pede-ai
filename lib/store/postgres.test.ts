@@ -271,6 +271,33 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       expect(accepted.length).toBeGreaterThan(0);
     });
 
+    it("quem grava depois só aparece depois: o feed nunca passa de um evento ainda não confirmado", async () => {
+      const repo = createPostgresRepository(SAMPLE());
+      const store = createStore(repo);
+      // A gravação lenta já reservou o `seq` e segura a transação aberta; a rápida chega nesse meio.
+      await db.execute(sql`create or replace function pede_ai_test_slow_event() returns trigger language plpgsql as $$
+        begin if new.entity_id = 'lenta' then perform pg_sleep(1); end if; return null; end $$`);
+      await db.execute(sql`create trigger pede_ai_test_slow_event after insert on events
+        for each row execute function pede_ai_test_slow_event()`);
+      try {
+        const at = "2026-11-18T20:00:00.000Z";
+        const [item] = (await store.getMenu()).items;
+        const slow = repo.saveMenuItem(item, { type: "item_availability_changed", at, actor: "kitchen", entityId: "lenta" });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const opened = await store.openSession("mesa-2", "123456", "waiter");
+        if (!opened.ok) throw new Error(opened.error);
+        // Quem lê agora guarda este `lastSeq`: tudo até ele precisa estar visível.
+        const seen = await store.getEvents(0);
+        await slow;
+        expect(seen.events.map((event) => event.entityId)).toEqual(["lenta", opened.value.id]);
+        expect((await store.getEvents(seen.lastSeq)).events).toEqual([]);
+        expect((await store.getEvents(0)).events).toEqual(seen.events);
+      } finally {
+        await db.execute(sql`drop trigger pede_ai_test_slow_event on events`);
+        await db.execute(sql`drop function pede_ai_test_slow_event()`);
+      }
+    });
+
     it("deixa só um garçom abrir a mesma mesa", async () => {
       const store = createStore(createPostgresRepository(SAMPLE()));
       const results = await Promise.all([
