@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-12-10";
+const UPDATED_AT = "2026-12-22";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -199,9 +199,9 @@ export const PrivacyPage = () => (
             equipe (no total e contra cada pessoa) e as chamadas ao login das contas, com base no legítimo interesse
             (segurança). Nessas contagens o IP nunca é guardado: ele vira uma chave embaralhada (HMAC), junto com o
             número de tentativas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
-            automaticamente. Além disso, sem IP, cada mesa aberta conta os próprios códigos errados, e cada pessoa da
-            equipe tem no cadastro os PINs errados seguidos e até quando está travada; essa contagem volta a zero quando
-            ela acerta o PIN ou o gerente a destrava ou gera um PIN novo.
+            automaticamente. Além disso, sem IP, o cadastro de cada pessoa da equipe guarda quantos PINs errados seguidos
+            houve no nome dela, só para o gerente ver: esse número não trava o login e volta a zero quando ela acerta o
+            PIN ou o gerente a destrava ou gera um PIN novo.
           </p>
         ),
       },
