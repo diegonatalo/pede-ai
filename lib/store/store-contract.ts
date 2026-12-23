@@ -623,6 +623,25 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 21, p90: 21 });
     });
 
+    it("devolver ao balcão mantém o horário em que ficou pronto", async () => {
+      const { store, couple, advance } = await openTable();
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const [{ id }] = items;
+      unwrap(await store.setItemStatus(id, "preparing", "kitchen"));
+      advance(10);
+      unwrap(await store.setItemStatus(id, "ready", "kitchen"));
+      advance(5);
+      unwrap(await store.setItemStatus(id, "picked_up", "waiter"));
+      advance(3);
+      const returned = unwrap(await store.setItemStatus(id, "ready", "waiter"));
+      expect(returned.timeline).toEqual({
+        sent: "2026-11-18T20:00:00.000Z",
+        preparing: "2026-11-18T20:00:00.000Z",
+        ready: "2026-11-18T20:10:00.000Z",
+      });
+      expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 10, p90: 10 });
+    });
+
     it("voltar para a fila recomeça o preparo", async () => {
       const { store, couple, advance } = await openTable();
       const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
