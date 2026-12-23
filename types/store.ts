@@ -37,6 +37,8 @@ export type StoreError =
   | "forbidden"
   | "session_closed"
   | "tab_closed"
+  /** O pedido com este id já chegou, com outros itens ou em outra comanda. */
+  | "order_already_sent"
   | "item_unavailable"
   | "cannot_close"
   | "already_open"
@@ -176,10 +178,14 @@ export type Store = {
   approveTab(tabId: string, actor: Actor): Promise<Result<Tab>>;
   setTabStatus(tabId: string, to: TabStatus, actor: Actor): Promise<Result<Tab>>;
 
+  /**
+   * Com `requestId` (sorteado no celular), reenviar o mesmo pedido devolve o que já foi gravado, com
+   * `repeated`. O mesmo id com outros itens ou em outra comanda da mesa é `order_already_sent`.
+   */
   placeOrder(
-    input: { tabId: string; lines: OrderLineInput[] },
+    input: { tabId: string; lines: OrderLineInput[]; requestId?: string },
     actor: Actor,
-  ): Promise<Result<{ order: Order; items: OrderItem[] }>>;
+  ): Promise<Result<{ order: Order; items: OrderItem[]; repeated?: true }>>;
   setItemStatus(itemId: string, to: ItemStatus, actor: Actor): Promise<Result<OrderItem>>;
   setItemShares(itemId: string, shares: ItemShare[], actor: Actor): Promise<Result<OrderItem>>;
 

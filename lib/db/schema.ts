@@ -165,8 +165,14 @@ export const orders = pgTable(
       .notNull()
       .references(() => tabs.id),
     createdAt: text("created_at").notNull(),
+    /** Id sorteado no celular (`Order.requestId`); nulo nos pedidos da equipe e nos antigos. */
+    requestId: text("request_id"),
   },
-  (table) => [index("orders_session").on(table.sessionId)],
+  (table) => [
+    index("orders_session").on(table.sessionId),
+    // Reenviar um pedido nunca grava outro (o engine já devolve o primeiro; aqui é a garantia do banco).
+    uniqueIndex("orders_session_request").on(table.sessionId, table.requestId),
+  ],
 );
 
 export const orderItems = pgTable(

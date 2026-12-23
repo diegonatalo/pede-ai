@@ -38,6 +38,7 @@ import type {
 import type {
   EventType,
   NewEvent,
+  OrderLineInput,
   Repository,
   Result,
   SessionChanges,
@@ -80,6 +81,14 @@ const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["t
   }
   return { ...item.timeline, [to]: at };
 };
+
+/** Os itens gravados são os mesmos que o celular mandou, na mesma ordem. */
+const sameLines = (items: OrderItem[], lines: OrderLineInput[]) =>
+  items.length === lines.length &&
+  items.every(({ menuItemId, quantity, note }, index) => {
+    const line = lines[index];
+    return menuItemId === line.menuItemId && quantity === line.quantity && note === cleanOptionalText(line.note, LIMITS.note);
+  });
 
 /** Resultado de um comando sobre a mesa: o que devolver e, se deu certo, o que gravar. */
 type Outcome<T> =
@@ -352,6 +361,14 @@ export const createStore = (
         const tab = record.tabs.find((entry) => entry.id === input.tabId);
         if (!tab) return { result: fail("not_found") };
         if (!requireOpen(record)) return { result: fail("session_closed") };
+        // Antes das outras regras: o reenvio de um pedido que já entrou não depende do limite, do
+        // cardápio nem da comanda de agora. Dois envios ao mesmo tempo caem na versão da mesa.
+        const sent = input.requestId && record.orders.find((order) => order.requestId === input.requestId);
+        if (sent) {
+          const items = record.items.filter((item) => item.orderId === sent.id);
+          if (sent.tabId !== tab.id || !sameLines(items, input.lines)) return { result: fail("order_already_sent") };
+          return { result: ok({ order: sent, items, repeated: true as const }) };
+        }
         if (!canOrder(tab)) return { result: fail("tab_closed") };
         if (roleOf(actor) === "customer") {
           const windowStart = now().getTime() - LIMITS.orderWindowMinutes * 60_000;
@@ -372,7 +389,13 @@ export const createStore = (
         }
 
         const at = iso();
-        const order: Order = { id: newId(), sessionId: record.session.id, tabId: tab.id, createdAt: at };
+        const order: Order = {
+          id: newId(),
+          sessionId: record.session.id,
+          tabId: tab.id,
+          createdAt: at,
+          ...(input.requestId && { requestId: input.requestId }),
+        };
         // Pedido lançado pela equipe não precisa da própria confirmação.
         const status = can(actor, STAFF) ? "sent" : initialItemStatus(restaurant, tab);
         const created: OrderItem[] = lines.map(({ menuItem, quantity, note }) => ({

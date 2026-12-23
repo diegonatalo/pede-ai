@@ -4,6 +4,7 @@ import { SPOT_KINDS, type FloorChange } from "@/lib/floor-editor";
 import type { MenuChange } from "@/lib/menu-editor";
 import { MAX_ENDPOINT, MAX_KEY, isPushEndpoint } from "@/lib/push";
 import { MAX_STAFF_ID_LENGTH } from "@/lib/rate-limit";
+import { REQUEST_ID } from "@/lib/request-id";
 
 /*
  * Schemas zod do que chega de fora: o corpo das requisições, a query e o conteúdo dos cookies.
@@ -38,6 +39,7 @@ export const staffTabBody = newTabBody.extend({ sessionId: z.string() });
 export const orderBody = z.object({
   tabId: z.string(),
   lines: z.array(z.object({ menuItemId: z.string(), quantity: z.number(), note: z.string().optional() })),
+  requestId: z.string().regex(REQUEST_ID).optional(),
 });
 
 export const sharesBody = z.object({ shares: z.array(z.object({ tabId: z.string(), parts: z.number() })) });

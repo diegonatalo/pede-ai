@@ -179,6 +179,7 @@ const toOrder = (row: typeof orders.$inferSelect): Order => ({
   sessionId: row.sessionId,
   tabId: row.tabId,
   createdAt: row.createdAt,
+  ...(row.requestId !== null && { requestId: row.requestId }),
 });
 
 const toItem = (row: typeof orderItems.$inferSelect): OrderItem => ({
@@ -583,7 +584,10 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
         }
         if (changes.orders?.length) {
           queries.push(
-            tx.insert(orders).values(changes.orders).onConflictDoUpdate({ target: orders.id, set: replaceAll(orders) }),
+            tx
+              .insert(orders)
+              .values(changes.orders.map((order) => ({ ...order, requestId: order.requestId ?? null })))
+              .onConflictDoUpdate({ target: orders.id, set: replaceAll(orders) }),
           );
         }
         if (changes.items?.length) {

@@ -16,6 +16,7 @@ import { useApi } from "@/hooks/use-restaurant";
 import { cartCount, cartQuantity, cartReducer, cartToLines, cartTotal, type CartAction } from "@/lib/cart";
 import { cn } from "@/lib/cn";
 import { formatCents } from "@/lib/money";
+import { newRequestId } from "@/lib/request-id";
 import { canOrder } from "@/lib/transitions";
 import { TabBar } from "@/components/ui/tab-bar";
 import { BellIcon, ReceiptIcon, UtensilsIcon, WalletIcon } from "@/components/ui/icons";
@@ -33,6 +34,9 @@ export const CustomerHome = ({ data, refresh }: Props) => {
   const [cart, dispatch] = useReducer(cartReducer, []);
   const [chosenTabId, setChosenTabId] = useState(myTabs[0]?.id ?? "");
   const [sending, setSending] = useState(false);
+  // id do pedido deste carrinho, guardado até o servidor confirmar: reenviar depois de uma queda
+  // de rede não cria outro. Vive o mesmo que o carrinho, que também some ao recarregar a página
+  const requestId = useRef<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
@@ -71,11 +75,14 @@ export const CustomerHome = ({ data, refresh }: Props) => {
     if (!activeTab) return;
     setSending(true);
     setMessage("");
+    requestId.current ??= newRequestId();
     const response = await apiRequest("/api/customer/orders", {
       method: "POST",
-      body: { tabId: activeTab.id, lines: cartToLines(cart) },
+      body: { tabId: activeTab.id, lines: cartToLines(cart), requestId: requestId.current },
     });
     setSending(false);
+    // confirmado, ou o anterior já tinha chegado com outros itens: o próximo envio é outro pedido
+    if (response.ok || response.error === "order_already_sent") requestId.current = null;
     if (!response.ok) {
       setMessage(response.message);
       await refresh();

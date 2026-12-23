@@ -306,6 +306,61 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       unwrap(await order(couple.id));
     });
 
+    describe("pedido reenviado pelo celular", () => {
+      const requestId = "0123456789abcdef0123456789abcdef";
+      const lines = [{ menuItemId: "chope", quantity: 2 }, { menuItemId: "carbonara", quantity: 1, note: " sem pimenta " }];
+
+      it("devolve o mesmo pedido, sem gravar outro nem registrar evento", async () => {
+        const { store, session, couple } = await openTable();
+        const first = unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        expect(first).not.toHaveProperty("repeated");
+        const { lastSeq } = await store.getEvents(0);
+        const again = unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        expect(again).toEqual({ ...first, repeated: true });
+        const snapshot = unwrap(await store.getSessionSnapshot(session.id));
+        expect(snapshot.orders).toEqual([first.order]);
+        expect(snapshot.items).toEqual(first.items);
+        expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
+      });
+
+      it("duas chamadas ao mesmo tempo gravam um pedido só", async () => {
+        const { store, session, couple } = await openTable();
+        const send = () => store.placeOrder({ tabId: couple.id, lines, requestId }, "customer");
+        const results = (await Promise.all([send(), send()])).map(unwrap);
+        expect(results[0].order).toEqual(results[1].order);
+        expect(results.filter((result) => result.repeated)).toHaveLength(1);
+        expect(unwrap(await store.getSessionSnapshot(session.id)).orders).toHaveLength(1);
+      });
+
+      it("ainda responde com o pedido quando a comanda já não aceita outro", async () => {
+        const { store, couple } = await openTable();
+        const first = unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        unwrap(await store.setItemAvailability("chope", false, "kitchen"));
+        unwrap(await store.setTabStatus(couple.id, "bill_requested", "customer"));
+        expect(unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer")).order).toEqual(first.order);
+      });
+
+      it("recusa o mesmo id com outros itens ou em outra comanda, sem descartar nem duplicar em silêncio", async () => {
+        const { store, session, couple, friend } = await openTable();
+        unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        const send = (tabId: string, changed: typeof lines) => store.placeOrder({ tabId, lines: changed, requestId }, "customer");
+        expect(errorOf(await send(couple.id, [...lines, { menuItemId: "agua", quantity: 1 }]))).toBe("order_already_sent");
+        expect(errorOf(await send(couple.id, [{ ...lines[0], quantity: 3 }, lines[1]]))).toBe("order_already_sent");
+        expect(errorOf(await send(couple.id, [lines[0], { menuItemId: "carbonara", quantity: 1 }]))).toBe("order_already_sent");
+        expect(errorOf(await send(friend.id, lines))).toBe("order_already_sent");
+        expect(unwrap(await store.getSessionSnapshot(session.id)).orders).toHaveLength(1);
+      });
+
+      it("ids diferentes, ou sem id, são pedidos diferentes", async () => {
+        const { store, session, couple } = await openTable();
+        unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId }, "customer"));
+        unwrap(await store.placeOrder({ tabId: couple.id, lines, requestId: requestId.replace("0", "f") }, "customer"));
+        unwrap(await store.placeOrder({ tabId: couple.id, lines }, "customer"));
+        unwrap(await store.placeOrder({ tabId: couple.id, lines }, "customer"));
+        expect(unwrap(await store.getSessionSnapshot(session.id)).orders).toHaveLength(4);
+      });
+    });
+
     it("não grava nada quando uma linha do pedido é inválida", async () => {
       const { store, session, couple } = await openTable();
       await store.placeOrder(

@@ -207,6 +207,22 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
     });
   });
 
+  it("o banco não aceita dois pedidos com o mesmo id do celular na mesma mesa", async () => {
+    const store = createStore(createPostgresRepository(SAMPLE()));
+    const opened = await store.openSession("mesa-2", "123456", "waiter");
+    if (!opened.ok) throw new Error(opened.error);
+    const sessionId = opened.value.id;
+    const tab = await store.createTab({ sessionId, customerName: "Ana", peopleCount: 1 }, "waiter");
+    if (!tab.ok) throw new Error(tab.error);
+    const insert = (id: string, requestId: string | null) =>
+      db.insert(schema.orders).values({ id, sessionId, tabId: tab.value.id, createdAt: "2026-11-18T20:00:00.000Z", requestId });
+    await insert("p1", "0123456789abcdef0123456789abcdef");
+    await expect(insert("p2", "0123456789abcdef0123456789abcdef")).rejects.toMatchObject({ cause: { code: "23505" } });
+    // pedidos da equipe e os antigos não têm id do celular
+    await insert("p3", null);
+    await insert("p4", null);
+  });
+
   describe("gravações ao mesmo tempo", () => {
     const setup = async () => {
       const repo = createPostgresRepository(SAMPLE());

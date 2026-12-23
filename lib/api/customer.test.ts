@@ -19,7 +19,7 @@ import { LIMITS } from "@/lib/store/input";
 import type { EngineOptions } from "@/lib/store/engine";
 import { createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
 import type { CustomerView } from "@/lib/views";
-import type { OrderItem, Tab, WaiterCall } from "@/types/domain";
+import type { Order, OrderItem, Tab, WaiterCall } from "@/types/domain";
 import type { Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-18T20:00:00.000Z");
@@ -369,5 +369,36 @@ describe("chamados e feed", () => {
     await store.openSession("mesa-5", "432165", "waiter");
     const feed = (await getCustomerFeed(store, couple.identity, lastSeq)).body as { changed: boolean };
     expect(feed.changed).toBe(false);
+  });
+});
+
+describe("pedido reenviado", () => {
+  const requestId = "0123456789abcdef0123456789abcdef";
+
+  it("com o mesmo id responde 200 com o mesmo pedido, mesmo no limite de pedidos da janela", async () => {
+    const { store, sessionId, couple } = await setup();
+    const send = (id?: string) =>
+      placeCustomerOrder(store, couple.identity, {
+        tabId: couple.tab.id,
+        lines: [{ menuItemId: "chope", quantity: 1 }],
+        ...(id && { requestId: id }),
+      });
+    const first = await send(requestId);
+    expect(first.status).toBe(200);
+    for (let index = 1; index < LIMITS.ordersPerTabWindow; index += 1) expect((await send()).status).toBe(200);
+    expect(errorOf(await send())).toBe("too_many_recent_orders");
+    const again = await send(requestId);
+    expect(again.status).toBe(200);
+    expect((again.body as { order: Order }).order).toEqual((first.body as { order: Order }).order);
+    const snapshot = await store.getSessionSnapshot(sessionId);
+    expect(snapshot.ok && snapshot.value.orders).toHaveLength(LIMITS.ordersPerTabWindow);
+  });
+
+  it("recusa um id fora do formato", async () => {
+    const { store, couple } = await setup();
+    const body = { tabId: couple.tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] };
+    for (const wrong of ["", "curto", "x".repeat(32), "0".repeat(500), 7]) {
+      expect(errorOf(await placeCustomerOrder(store, couple.identity, { ...body, requestId: wrong }))).toBe("invalid_input");
+    }
   });
 });

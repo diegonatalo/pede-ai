@@ -136,6 +136,8 @@ export type Order = {
   sessionId: string;
   tabId: string;
   createdAt: IsoDateTime;
+  /** Id que o celular deu ao pedido: um reenvio com o mesmo id não cria outro. Único na mesa. */
+  requestId?: string;
 };
 
 export type ItemStatus =
