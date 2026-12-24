@@ -189,7 +189,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       const { store, session, couple, friend } = await openTable();
       expect(errorOf(await store.closeSession(session.id, "waiter"))).toBe("cannot_close");
       unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
-      unwrap(await store.setTabStatus(friend.id, "canceled", "manager"));
+      unwrap(await store.cancelTab(friend.id, undefined, "waiter"));
       expect(errorOf(await store.closeSession(session.id, "customer"))).toBe("forbidden");
       expect(unwrap(await store.closeSession(session.id, "waiter")).status).toBe("closed");
 
@@ -461,7 +461,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].shares).toEqual(half);
     });
 
-    it("o cliente não cancela um item com parte já paga; a equipe cancela", async () => {
+    it("ninguém cancela um item com parte já paga, até o gerente desfazer o pagamento", async () => {
       const { store, session, item, couple, friend } = await orderOne();
       const half = [
         { tabId: couple.id, parts: 1 },
@@ -470,8 +470,102 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       unwrap(await store.setItemShares(item.id, half, "customer"));
       unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
       expect(errorOf(await store.setItemStatus(item.id, "canceled", "customer"))).toBe("cancel_paid");
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "waiter", "wrong_order"))).toBe("cancel_paid");
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "manager", "wrong_order"))).toBe("cancel_paid");
       expect(unwrap(await store.getSessionSnapshot(session.id)).items[0].status).toBe("sent");
-      expect(unwrap(await store.setItemStatus(item.id, "canceled", "waiter")).status).toBe("canceled");
+      unwrap(await store.setTabStatus(friend.id, "bill_requested", "manager"));
+      expect(unwrap(await store.setItemStatus(item.id, "canceled", "waiter", "wrong_order")).status).toBe("canceled");
+    });
+
+    it("cancelar guarda quem, por quê e de onde, e pede o motivo à equipe", async () => {
+      const { store, session, item } = await orderOne();
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "waiter"))).toBe("invalid_input");
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "waiter", "not_at_table"))).toBe("invalid_input");
+      unwrap(await store.setItemStatus(item.id, "preparing", "kitchen"));
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "waiter", "changed_mind"))).toBe("forbidden");
+      for (const [to, actor] of [["ready", "kitchen"], ["picked_up", "waiter"], ["delivered", "waiter"]] as const) {
+        unwrap(await store.setItemStatus(item.id, to, actor));
+      }
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "waiter", "dish_problem"))).toBe("forbidden");
+      const canceled = unwrap(await store.setItemStatus(item.id, "canceled", "manager", "dish_problem"));
+      expect(canceled.cancellation).toEqual({ by: "manager", from: "delivered", reason: "dish_problem" });
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items[0]).toEqual(canceled);
+    });
+
+    it("a cozinha recusa o que acabou, e o aviso fica até o garçom falar com a mesa", async () => {
+      const { store, advance, session, item } = await orderOne();
+      expect(errorOf(await store.setItemStatus(item.id, "canceled", "kitchen", "other"))).toBe("invalid_input");
+      expect(errorOf(await store.markTableTold(item.id, "waiter"))).toBe("invalid_transition");
+      const refused = unwrap(await store.setItemStatus(item.id, "canceled", "kitchen", "out_of_stock"));
+      expect(refused.cancellation).toEqual({ by: "kitchen", from: "sent", reason: "out_of_stock" });
+      expect(errorOf(await store.markTableTold(item.id, "kitchen"))).toBe("forbidden");
+      expect(errorOf(await store.markTableTold("nao-existe", "waiter"))).toBe("not_found");
+      const told = unwrap(await store.markTableTold(item.id, "waiter"));
+      expect(told.cancellation?.toldAt).toBe("2026-11-18T20:00:00.000Z");
+      // Outro garçom tocou também: vale o primeiro.
+      advance(1);
+      expect(unwrap(await store.markTableTold(item.id, "manager"))).toEqual(told);
+      expect(unwrap(await store.getSessionSnapshot(session.id)).items[0]).toEqual(told);
+    });
+
+    it("recusar o primeiro pedido mantém a comanda aberta, e o próximo também espera", async () => {
+      const { store, session, couple } = await openTable();
+      const send = async () =>
+        unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "customer")).items[0];
+      expect(errorOf(await store.refuseOrder(couple.id, "not_at_table", "waiter"))).toBe("invalid_transition");
+      const first = await send();
+      expect(errorOf(await store.refuseOrder(couple.id, "not_at_table", "customer"))).toBe("forbidden");
+      expect(errorOf(await store.refuseOrder(couple.id, "dish_problem", "waiter"))).toBe("invalid_input");
+      expect(unwrap(await store.refuseOrder(couple.id, "not_at_table", "waiter"))).toMatchObject({ status: "open", approved: false });
+      const [refused] = unwrap(await store.getSessionSnapshot(session.id)).items;
+      expect(refused).toMatchObject({
+        id: first.id,
+        status: "canceled",
+        cancellation: { by: "waiter", from: "awaiting_approval", reason: "not_at_table" },
+      });
+      expect((await send()).status).toBe("awaiting_approval");
+      expect((await store.getEvents(0)).events.filter((event) => event.type === "order_refused")).toHaveLength(1);
+
+      // Só o que espera sai: depois de confirmada, não há mais o que recusar.
+      unwrap(await store.approveTab(couple.id, "waiter"));
+      expect(errorOf(await store.refuseOrder(couple.id, "other", "waiter"))).toBe("invalid_transition");
+    });
+
+    it("cancelar a comanda cancela os itens dela; com o preparo começado, só o gerente", async () => {
+      const { store, session, item, couple, friend } = await orderOne();
+      const [other] = unwrap(
+        await store.placeOrder({ tabId: friend.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "waiter"),
+      ).items;
+      expect(errorOf(await store.cancelTab(couple.id, "changed_mind", "customer"))).toBe("forbidden");
+      expect(errorOf(await store.cancelTab(couple.id, undefined, "waiter"))).toBe("invalid_input");
+      unwrap(await store.setItemStatus(item.id, "preparing", "kitchen"));
+      expect(errorOf(await store.cancelTab(couple.id, "changed_mind", "waiter"))).toBe("forbidden");
+      expect(unwrap(await store.cancelTab(couple.id, "changed_mind", "manager")).status).toBe("canceled");
+      expect(errorOf(await store.cancelTab(couple.id, "changed_mind", "manager"))).toBe("invalid_transition");
+      const snapshot = unwrap(await store.getSessionSnapshot(session.id));
+      expect(snapshot.tabs.map((tab) => tab.status)).toEqual(["canceled", "open"]);
+      expect(snapshot.items.find((entry) => entry.id === item.id)).toMatchObject({
+        status: "canceled",
+        cancellation: { by: "manager", from: "preparing", reason: "changed_mind" },
+      });
+      expect(snapshot.items.find((entry) => entry.id === other.id)?.status).toBe("sent");
+      // O caminho antigo não cancela sem mexer nos itens.
+      expect(errorOf(await store.setTabStatus(friend.id, "canceled" as "open", "manager"))).toBe("invalid_input");
+    });
+
+    it("não cancela comanda com item dividido antes de refazer a divisão", async () => {
+      const { store, item, couple, friend } = await orderOne();
+      const half = [
+        { tabId: couple.id, parts: 1 },
+        { tabId: friend.id, parts: 1 },
+      ];
+      unwrap(await store.setItemShares(item.id, half, "customer"));
+      for (const { id } of [couple, friend]) {
+        expect(errorOf(await store.cancelTab(id, "changed_mind", "manager"))).toBe("tab_shared");
+      }
+      unwrap(await store.setItemShares(item.id, [half[0]], "customer"));
+      expect(unwrap(await store.cancelTab(friend.id, undefined, "waiter")).status).toBe("canceled");
+      expect(unwrap(await store.cancelTab(couple.id, "changed_mind", "waiter")).status).toBe("canceled");
     });
 
     it("não divide com comanda paga nem item cancelado", async () => {
@@ -711,7 +805,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       // Cancelado no preparo e "não estava pronto" não contam.
       unwrap(await store.setItemStatus(risoto.id, "preparing", "kitchen"));
       advance(5);
-      unwrap(await store.setItemStatus(risoto.id, "canceled", "waiter"));
+      unwrap(await store.setItemStatus(risoto.id, "canceled", "manager", "other"));
       await cook(nhoque.id, 5);
       unwrap(await store.setItemStatus(nhoque.id, "preparing", "kitchen"));
       // 21:42 UTC = 18h

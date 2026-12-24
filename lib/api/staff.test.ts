@@ -12,7 +12,10 @@ import {
   getStaffOverview,
   getTeam,
   openTable,
+  ITEM_STARTED_MESSAGE,
+  markStaffTableTold,
   placeStaffOrder,
+  refuseStaffOrder,
   resetTeamPin,
   resolveStaffActor,
   setAvailability,
@@ -26,7 +29,9 @@ import {
   unlockTeamMember,
   staffLoginOptions,
   staffLogout,
+  STAFF_CANCEL_PAID_MESSAGE,
   STAFF_LAST_TRY_MESSAGE,
+  TAB_STARTED_MESSAGE,
   staffLockedMessage,
   updateSettings,
 } from "@/lib/api/staff";
@@ -432,7 +437,7 @@ describe("cardápio, configuração e feed", () => {
     expect(await revenue()).toBe(0);
   });
 
-  it("mudar a taxa, o couvert ou cancelar um item não muda a conta paga, nas mesas, nos números e na planilha", async () => {
+  it("mudar a taxa ou o couvert não muda a conta paga, e o item pago não se cancela, nas mesas, nos números e na planilha", async () => {
     let minute = 0;
     const store = createMemoryStore({ now: () => new Date(NOW + minute++ * 60_000) });
     const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
@@ -446,12 +451,15 @@ describe("cardápio, configuração e feed", () => {
     expect((await setStaffItemShares(store, "waiter", risoto.id, { shares })).status).toBe(200);
     expect((await setStaffTabStatus(store, "waiter", ana.id, { to: "paid" })).status).toBe(200);
     expect((await updateSettings(store, "manager", { serviceFeePercent: 30, couvertCents: 1500 })).status).toBe(200);
-    expect((await setStaffItemStatus(store, "waiter", risoto.id, { to: "canceled" })).status).toBe(200);
+    expect(await setStaffItemStatus(store, "manager", risoto.id, { to: "canceled", reason: "other" })).toMatchObject({
+      status: 409,
+      body: { error: "cancel_paid", message: STAFF_CANCEL_PAID_MESSAGE },
+    });
 
-    // 6400 / 2 + 10%, sem couvert; a Bia, em aberto, já segue a configuração nova.
+    // 6400 / 2 + 10%, sem couvert; a Bia, em aberto, já segue a configuração nova (30% e couvert).
     const overview = (await getStaffOverview(store, "waiter")).body as { sessions: SessionSnapshot[]; restaurant: Restaurant };
     const [summary] = tableBoard([overview.sessions[0].table], overview.sessions, overview.restaurant, {});
-    expect(summary.bills.map((bill) => bill.totalCents)).toEqual([3520, 3000]);
+    expect(summary.bills.map((bill) => bill.totalCents)).toEqual([3520, 7160]);
     const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as {
       report: DayReport;
       rows: { tabs: TabRow[] };
@@ -459,8 +467,46 @@ describe("cardápio, configuração e feed", () => {
     expect(report.report.revenueCents).toBe(3520);
     expect(report.rows.tabs.map((row) => [row.tab, row.serviceFeeCents, row.couvertCents, row.totalCents])).toEqual([
       ["Ana", 320, 0, 3520],
-      ["Bia", 0, 3000, 3000],
+      ["Bia", 960, 3000, 7160],
     ]);
+  });
+
+  it("cancela e recusa com motivo, e explica quando o preparo começou com a tela aberta", async () => {
+    const store = createMemoryStore();
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Ana", peopleCount: 1 })).body as Tab;
+    const lines = ["risoto", "chope", "cafe"].map((menuItemId) => ({ menuItemId, quantity: 1 }));
+    const { items } = (await placeStaffOrder(store, "waiter", { tabId: tab.id, lines })).body as { items: OrderItem[] };
+    const [risoto, chope, cafe] = items;
+    const cancel = (actor: "waiter" | "kitchen" | "manager", id: string, reason?: unknown) =>
+      setStaffItemStatus(store, actor, id, { to: "canceled", ...(reason !== undefined && { reason }) });
+
+    for (const reason of [undefined, 7, "sumiu"]) expect(errorOf(await cancel("waiter", chope.id, reason))).toBe("invalid_input");
+    expect((await cancel("waiter", chope.id, "wrong_order")).body).toMatchObject({ status: "canceled" });
+    expect((await cancel("kitchen", cafe.id, "out_of_stock")).status).toBe(200);
+    expect((await markStaffTableTold(store, "waiter", cafe.id)).status).toBe(200);
+
+    expect((await setStaffItemStatus(store, "kitchen", risoto.id, { to: "preparing" })).status).toBe(200);
+    expect(await cancel("waiter", risoto.id, "changed_mind")).toMatchObject({ status: 403, body: { message: ITEM_STARTED_MESSAGE } });
+    const cancelTab = (actor: "waiter" | "manager", reason?: string) =>
+      setStaffTabStatus(store, actor, tab.id, { to: "canceled", reason });
+    expect(await cancelTab("waiter", "changed_mind")).toMatchObject({ status: 403, body: { message: TAB_STARTED_MESSAGE } });
+    expect(errorOf(await cancelTab("manager"))).toBe("invalid_input");
+    expect((await cancelTab("manager", "changed_mind")).body).toMatchObject({ status: "canceled" });
+  });
+
+  it("recusa o primeiro pedido, que ainda espera a confirmação", async () => {
+    const store = createMemoryStore();
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const created = await store.createTab({ sessionId: session.id, customerName: "Ana", peopleCount: 1 }, "customer");
+    if (!created.ok) throw new Error(created.error);
+    const tabId = created.value.id;
+    await store.placeOrder({ tabId, lines: [{ menuItemId: "chope", quantity: 1 }] }, "customer");
+    expect(errorOf(await refuseStaffOrder(store, "waiter", tabId, {}))).toBe("invalid_input");
+    expect(errorOf(await refuseStaffOrder(store, "kitchen", tabId, { reason: "other" }))).toBe("forbidden");
+    expect((await refuseStaffOrder(store, "waiter", tabId, { reason: "not_at_table" })).body).toMatchObject({ status: "open" });
+    // Outra pessoa da equipe chegou antes.
+    expect(errorOf(await refuseStaffOrder(store, "waiter", tabId, { reason: "other" }))).toBe("invalid_transition");
   });
 
   it("filtra o relatório pelo período e devolve as linhas das planilhas", async () => {

@@ -50,6 +50,17 @@ describe("OrdersList", () => {
     expect(screen.getByRole("status")).toHaveTextContent("O garçom vai confirmar");
   });
 
+  it("diz por que o restaurante cancelou", () => {
+    const refused: OrderItem = {
+      ...item("a", "Chope", "canceled"),
+      cancellation: { by: "kitchen", from: "sent", reason: "out_of_stock" },
+    };
+    const own: OrderItem = { ...item("b", "Risoto", "canceled"), cancellation: { by: "customer", from: "sent" } };
+    render(<OrdersList view={view([refused, own])} onCancel={vi.fn()} busyItemId={null} onBrowse={vi.fn()} />);
+    expect(screen.getByText("Chope", { exact: false }).closest("li")).toHaveTextContent("Este item acabou.");
+    expect(screen.getByText("Risoto", { exact: false }).closest("li")).toHaveTextContent(/^1× RisotoCancelado$/);
+  });
+
   it("não oferece cancelar um item pago, nem o dividido com quem já pagou", () => {
     const shared = { ...item("a", "Chope", "sent"), shares: [{ tabId: "t1", parts: 1 }, { tabId: "t2", parts: 1 }] };
     const base = view([shared, item("b", "Risoto", "sent")]);

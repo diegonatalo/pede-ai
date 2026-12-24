@@ -44,7 +44,10 @@ export const orderBody = z.object({
 
 export const sharesBody = z.object({ shares: z.array(z.object({ tabId: z.string(), parts: z.number() })) });
 
-export const statusBody = z.object({ to: z.string() });
+/** `reason`: por que a equipe cancelou (só com `to: "canceled"`); os valores são conferidos no store. */
+export const statusBody = z.object({ to: z.string(), reason: z.string().optional() });
+
+export const refuseBody = z.object({ reason: z.string() });
 
 /** `totalCents`: o total que a tela mostrava ao marcar como paga (telas abertas antes disso não mandam). */
 export const tabStatusBody = statusBody.extend({ totalCents: z.number().int().optional() });

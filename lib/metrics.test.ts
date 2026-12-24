@@ -93,6 +93,28 @@ describe("computeDayReport", () => {
     expect(report).toMatchObject({ openTables: 1, closedTables: 1, itemsSold: 5, canceledItems: 1 });
   });
 
+  it("conta os cancelamentos por motivo, do mais comum para o menos", () => {
+    const canceled = (name: string, cancellation?: OrderItem["cancellation"]) => ({
+      ...item(name, "ze", 1000, 1, "canceled"),
+      ...(cancellation && { cancellation }),
+    });
+    const items = [
+      canceled("a", { by: "customer", from: "sent" }),
+      canceled("b", { by: "kitchen", from: "sent", reason: "out_of_stock" }),
+      canceled("c", { by: "waiter", from: "sent", reason: "out_of_stock" }),
+      // De antes de o app guardar o motivo.
+      canceled("d"),
+      item("e", "ze", 1000, 1, "sent"),
+    ];
+    const report = computeDayReport([session(1, "open", [tab("ze", "open")], items)], config);
+    expect(report.canceledItems).toBe(4);
+    expect(report.cancellations).toEqual([
+      { label: "Acabou", count: 2 },
+      { label: "Cancelado pelo cliente", count: 1 },
+      { label: "Sem motivo registrado", count: 1 },
+    ]);
+  });
+
   it("calcula os tempos médios só com os itens que têm as duas pontas", () => {
     const report = computeDayReport(sessions, config);
     expect(report.averagePrepMinutes).toBe(12);

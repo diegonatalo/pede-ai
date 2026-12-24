@@ -36,7 +36,7 @@ const dateTime = (iso: string, timeZone?: string) => {
 
 export const itemsCsv = (rows: ItemRow[], timeZone?: string) =>
   toCsv(
-    ["Data", "Hora", "Mesa", "Comanda", "Item", "Preparo", "Quantidade", "Preço unitário (R$)", "Total (R$)", "Situação"],
+    ["Data", "Hora", "Mesa", "Comanda", "Item", "Preparo", "Quantidade", "Preço unitário (R$)", "Total (R$)", "Situação", "Motivo do cancelamento"],
     rows.map((row) => [
       ...dateTime(row.orderedAt, timeZone),
       row.table,
@@ -47,6 +47,7 @@ export const itemsCsv = (rows: ItemRow[], timeZone?: string) =>
       csvMoney(row.unitPriceCents),
       csvMoney(row.totalCents),
       row.status,
+      row.cancelReason,
     ]),
   );
 

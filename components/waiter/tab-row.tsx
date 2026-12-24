@@ -1,0 +1,188 @@
+"use client";
+
+import { useId, useState } from "react";
+import { AskFirst, type Choice } from "@/components/ui/ask-first";
+import { BUTTON } from "@/components/ui/styles";
+import type { TabBill } from "@/lib/billing";
+import { checkItemCancel, checkTabCancel, itemsOrderedBy, reasonsFor } from "@/lib/cancellation";
+import { CANCEL_REASON_LABEL, cancellationLabel, ITEM_STATUS_LABEL, TAB_STATUS_LABEL } from "@/lib/labels";
+import { formatCents } from "@/lib/money";
+import type { CancelReason, OrderItem, Tab } from "@/types/domain";
+import type { SessionSnapshot } from "@/types/store";
+
+/** Tela em que o salão aparece: o gerente cancela o que já começou e desfaz pagamentos. */
+export type FloorRole = "waiter" | "manager";
+
+type Run = (key: string, path: string, body?: unknown) => void;
+
+const reasonChoices = (reasons: CancelReason[]): Choice<CancelReason>[] =>
+  reasons.map((id) => ({ id, label: CANCEL_REASON_LABEL[id] }));
+
+type ItemProps = { item: OrderItem; session: SessionSnapshot; where: string; role: FloorRole; busy: string | null; run: Run };
+
+const ItemLine = ({ item, session, where, role, busy, run }: ItemProps) => {
+  const check = checkItemCancel(item, session.tabs, role);
+  const delivered = item.status === "delivered";
+  const trigger = delivered ? "Tirar da conta" : "Cancelar";
+  const name = `${item.quantity}× ${item.nameSnapshot}`;
+  const hint =
+    check === "cancel_paid" ? "Já pago, inteiro ou em parte" : check === "forbidden" ? "Só o gerente cancela" : null;
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{name}</p>
+        <p className="text-sm text-muted">
+          {ITEM_STATUS_LABEL[item.status]}
+          {item.cancellation && ` · ${cancellationLabel(item.cancellation)}`}
+          {item.shares.length > 1 && " · dividido"}
+          {hint && ` · ${hint}`}
+        </p>
+      </div>
+      {check === "ok" && (
+        <AskFirst
+          trigger={trigger}
+          triggerLabel={`${trigger}: ${item.nameSnapshot} de ${where}`}
+          question={delivered ? `Por que tirar ${name} da conta?` : `Por que cancelar ${name}?`}
+          choices={reasonChoices(reasonsFor([item.status]))}
+          busy={busy === item.id}
+          onChoose={(reason) => run(item.id, `/api/staff/items/${item.id}/status`, { to: "canceled", reason })}
+        />
+      )}
+    </li>
+  );
+};
+
+/** Cancelar a comanda inteira. Sem nada pedido, só confirma; com itens, o motivo vai em cada um. */
+const CancelTab = ({ tab, items, session, where, role, busy, run }: Omit<Props, "bill" | "tableLabel"> & { items: OrderItem[]; where: string }) => {
+  const check = checkTabCancel(session, tab, role);
+  if (check === "tab_shared") {
+    return (
+      <p className="text-sm text-muted">
+        Para cancelar a comanda, antes refaça a divisão no celular de quem pediu ou cancele o item dividido.
+      </p>
+    );
+  }
+  if (check === "forbidden") {
+    return <p className="text-sm text-muted">Já tem item em preparo ou entregue: só o gerente cancela a comanda.</p>;
+  }
+  if (check !== "ok") return null;
+  const live = items.filter((item) => item.status !== "canceled");
+  const cancel = (reason?: CancelReason) => run(tab.id, `/api/staff/tabs/${tab.id}/status`, { to: "canceled", reason });
+  const shared = {
+    trigger: "Cancelar comanda",
+    triggerLabel: `Cancelar comanda de ${where}`,
+    busy: busy === tab.id,
+  };
+  if (live.length === 0) {
+    return (
+      <AskFirst
+        {...shared}
+        question={`Cancelar a comanda de ${tab.customerName}?`}
+        choices={[{ id: "confirm", label: "Confirmar", ariaLabel: `Confirmar: cancelar a comanda de ${where}` }]}
+        onChoose={() => cancel()}
+      />
+    );
+  }
+  return (
+    <AskFirst
+      {...shared}
+      question={`Por que cancelar a comanda de ${tab.customerName}? ${live.length === 1 ? "O item dela sai" : `Os ${live.length} itens dela saem`} junto.`}
+      choices={reasonChoices(reasonsFor(live.map((item) => item.status)))}
+      onChoose={cancel}
+    />
+  );
+};
+
+type Props = {
+  tab: Tab;
+  bill: TabBill | undefined;
+  session: SessionSnapshot;
+  tableLabel: string;
+  role: FloorRole;
+  busy: string | null;
+  run: Run;
+};
+
+/** Uma comanda na mesa: situação e total, receber, e os itens com o que dá para cancelar. */
+export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run }: Props) => {
+  const detailsId = useId();
+  const [open, setOpen] = useState(false);
+  const where = `${tab.customerName} (${tableLabel})`;
+  const payable = tab.status === "open" || tab.status === "bill_requested";
+  const items = itemsOrderedBy(session, tab.id);
+  // Itens que outra comanda pediu e dividiu com esta: estão no total, mas quem cancela é a outra.
+  const received = session.items.filter(
+    (item) => item.status !== "canceled" && !items.includes(item) && item.shares.some((share) => share.tabId === tab.id),
+  );
+  const setStatus = (body: unknown) => run(tab.id, `/api/staff/tabs/${tab.id}/status`, body);
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+      <div>
+        <p className="font-semibold">{tab.customerName}</p>
+        <p className="text-sm text-muted">
+          {TAB_STATUS_LABEL[tab.status]}
+          {bill && tab.status !== "canceled" && ` · ${formatCents(bill.totalCents)}`}
+          {bill && bill.pendingCount > 0 && ` · ${bill.pendingCount} a entregar`}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={BUTTON.smallGhost}
+          aria-expanded={open}
+          aria-controls={detailsId}
+          onClick={() => setOpen(!open)}
+          aria-label={`Ver comanda de ${where}`}
+        >
+          Ver comanda
+        </button>
+        {payable && (
+          <button
+            type="button"
+            className={BUTTON.small}
+            aria-disabled={busy === tab.id}
+            onClick={() => setStatus({ to: "paid", totalCents: bill?.totalCents })}
+            aria-label={`Marcar como paga a comanda de ${where}`}
+          >
+            Marcar como paga
+          </button>
+        )}
+      </div>
+      {role === "manager" && tab.status === "paid" && (
+        <AskFirst
+          trigger="Desfazer pagamento"
+          triggerLabel={`Desfazer o pagamento de ${where}`}
+          question={`Desfazer o pagamento de ${tab.customerName}?`}
+          choices={[{ id: "confirm", label: "Confirmar", ariaLabel: `Confirmar: desfazer o pagamento de ${where}` }]}
+          busy={busy === tab.id}
+          onChoose={() => setStatus({ to: "bill_requested" })}
+        />
+      )}
+      <div id={detailsId} hidden={!open} className="w-full basis-full">
+        {open && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-border p-3">
+            {items.length === 0 && received.length === 0 ? (
+              <p className="text-sm text-muted">Nenhum pedido ainda.</p>
+            ) : (
+              <ul className="flex flex-col gap-3" aria-label={`Itens de ${where}`}>
+                {items.map((item) => (
+                  <ItemLine key={item.id} item={item} session={session} where={where} role={role} busy={busy} run={run} />
+                ))}
+                {received.map((item) => (
+                  <li key={item.id}>
+                    <p className="text-sm font-semibold">
+                      Parte de {item.quantity}× {item.nameSnapshot}
+                    </p>
+                    <p className="text-sm text-muted">Pedido por outra comanda da mesa</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {payable && <CancelTab tab={tab} items={items} session={session} where={where} role={role} busy={busy} run={run} />}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+};

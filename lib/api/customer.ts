@@ -143,7 +143,7 @@ export const setCustomerTabStatus = async (
   if (!loaded.identity.tabIds.includes(tabId)) return error("forbidden");
   const input = parseWith(statusBody, body);
   if (!input) return error("invalid_input");
-  return fromResult(await store.setTabStatus(tabId, input.to as TabStatus, "customer"));
+  return fromResult(await store.setTabStatus(tabId, input.to as Exclude<TabStatus, "canceled">, "customer"));
 };
 
 /** O cliente mexe só nos itens que a própria comanda pediu. */

@@ -1,5 +1,5 @@
 import { computeTabBill } from "@/lib/billing";
-import { ITEM_STATUS_LABEL, STATION_LABEL, TAB_STATUS_LABEL } from "@/lib/labels";
+import { cancellationLabel, ITEM_STATUS_LABEL, STATION_LABEL, TAB_STATUS_LABEL } from "@/lib/labels";
 import type { Cents, Restaurant } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
 
@@ -14,6 +14,8 @@ export type ItemRow = {
   unitPriceCents: Cents;
   totalCents: Cents;
   status: string;
+  /** Vazio nos itens que não foram cancelados. */
+  cancelReason: string;
 };
 
 /** Uma linha por comanda, com a conta (itens, taxa, couvert e total). */
@@ -28,6 +30,8 @@ export type TabRow = {
   couvertCents: Cents;
   totalCents: Cents;
 };
+
+const NO_CHARGE = { serviceFeePercent: 0, couvertCents: 0 };
 
 /** Linhas para a planilha, a partir das mesas do período (mais antigas primeiro). */
 export const reportRows = (
@@ -51,10 +55,12 @@ export const reportRows = (
         unitPriceCents: item.unitPriceCents,
         totalCents: item.status === "canceled" ? 0 : item.unitPriceCents * item.quantity,
         status: ITEM_STATUS_LABEL[item.status],
+        cancelReason: item.status === "canceled" ? cancellationLabel(item.cancellation) : "",
       });
     }
     for (const tab of sessionTabs) {
-      const bill = computeTabBill(tab, sessionItems, restaurant);
+      // Comanda cancelada não cobra nada, nem o couvert.
+      const bill = computeTabBill(tab, sessionItems, tab.status === "canceled" ? NO_CHARGE : restaurant);
       tabs.push({
         openedAt: session.openedAt,
         table: table.label,

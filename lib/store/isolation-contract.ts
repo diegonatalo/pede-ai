@@ -164,9 +164,9 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       const noted = unwrap(
         await a.placeOrder({ tabId: second.id, lines: [{ menuItemId: "cafe", quantity: 1, note: "sem açúcar" }] }, "waiter"),
       );
+      unwrap(await a.setItemStatus(item.id, "canceled", "waiter", "other"));
+      unwrap(await a.setItemStatus(noted.items[0].id, "canceled", "waiter", "other"));
       for (const id of [tab.id, second.id]) unwrap(await a.setTabStatus(id, "paid", "waiter"));
-      unwrap(await a.setItemStatus(item.id, "canceled", "waiter"));
-      unwrap(await a.setItemStatus(noted.items[0].id, "canceled", "waiter"));
       unwrap(await a.closeSession(session.id, "waiter"));
       const [tableB] = await b.listTables();
       const openB = unwrap(await b.openSession(tableB.id, "432165", "manager"));

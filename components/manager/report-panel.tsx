@@ -55,5 +55,19 @@ export const ReportPanel = ({ report, periodLabel = "Hoje" }: { report: DayRepor
         </ol>
       )}
     </section>
+
+    {report.cancellations.length > 0 && (
+      <section aria-label="Cancelamentos" className="flex flex-col gap-3">
+        <h2 className="text-lg font-bold">Cancelamentos</h2>
+        <ul className={`${CARD} divide-y divide-border`}>
+          {report.cancellations.map(({ label, count }) => (
+            <li key={label} className="flex items-center justify-between gap-3 px-4 py-3">
+              <span>{label}</span>
+              <span className="font-semibold tabular-nums">{count}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
   </div>
 );

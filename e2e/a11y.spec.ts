@@ -105,10 +105,36 @@ for (const colorScheme of ["light", "dark"] as const) {
       await customer.getByRole("button", { name: /Ver pedido/ }).click();
       await customer.getByRole("button", { name: "Enviar pedido" }).click();
       await expect(customer.getByText("Aguardando o garçom").first()).toBeVisible();
-      await customer.context().close();
       // a comanda confirmada vai para a fila da cozinha
       const [lia] = await tabsOf(waiter, restaurant, session.id);
       expect((await waiter.post(restaurant.api(`/api/staff/tabs/${lia.id}/approve?role=waiter`), json({}))).ok()).toBe(true);
+      // um item recusado pela cozinha, para o aviso do garçom e o motivo no celular do cliente
+      const placed = await waiter.post(
+        restaurant.api("/api/staff/orders?role=waiter"),
+        json({ tabId: lia.id, lines: [{ menuItemId: restaurant.item("Tiramisù"), quantity: 1 }] }),
+      );
+      const [tiramisu] = (await placed.json()).items as { id: string }[];
+      const cook = await playwright.request.newContext({ baseURL });
+      await staffLogin(cook, restaurant, "kitchen");
+      const refused = await cook.post(
+        restaurant.api(`/api/staff/items/${tiramisu.id}/status?role=kitchen`),
+        json({ to: "canceled", reason: "out_of_stock" }),
+      );
+      expect(refused.ok(), await refused.text()).toBe(true);
+      await cook.dispose();
+      await test.step("cliente: item recusado", async () => {
+        await expect(customer.getByText("Este item acabou.")).toBeVisible({ timeout: 10_000 });
+        await check(customer, "Mesa 3", colorScheme);
+      });
+      await customer.context().close();
+      // outra comanda esperando a confirmação, para o "Recusar"
+      const other = await (await browser.newContext({ colorScheme })).newPage();
+      await joinAndOpenTab(other, restaurant, "Mesa 3", joinCode, "Rui");
+      await other.getByRole("button", { name: "Adicionar Chope" }).click();
+      await other.getByRole("button", { name: /Ver pedido/ }).click();
+      await other.getByRole("button", { name: "Enviar pedido" }).click();
+      await expect(other.getByText("Aguardando o garçom")).toBeVisible();
+      await other.context().close();
       await waiter.dispose();
 
       await test.step("entrada da equipe", async () => {
@@ -126,16 +152,47 @@ for (const colorScheme of ["light", "dark"] as const) {
         });
       }
 
+      await test.step("garçom: cancelar item e comanda", async () => {
+        await page.getByRole("button", { name: "Ver comanda de Lia (Mesa 3)" }).click();
+        await page.getByRole("button", { name: "Cancelar: Chope de Lia (Mesa 3)" }).click();
+        await page.getByRole("button", { name: "Cancelar comanda de Lia (Mesa 3)" }).click();
+        await expect(page.getByRole("group", { name: /^Por que cancelar/ })).toHaveCount(2);
+        await check(page, /^Garçom/, colorScheme);
+      });
+      await test.step("garçom: recusar o pedido", async () => {
+        await page.getByRole("button", { name: "Agora" }).click();
+        await page.getByRole("button", { name: "Recusar o pedido de Rui (Mesa 3)" }).click();
+        await expect(page.getByRole("heading", { name: "Acabou: 1× Tiramisù" })).toBeVisible();
+        await check(page, /^Garçom/, colorScheme);
+      });
+
       await test.step("cozinha", async () => {
         await page.goto(restaurant.screen("cozinha"));
         await expect(page.getByRole("heading", { name: /^Novos/ })).toBeVisible();
         await check(page, /^Cozinha e bar/, colorScheme);
+      });
+      await test.step("cozinha: recusar", async () => {
+        await page.getByRole("button", { name: "Acabou Chope: recusar o pedido da Mesa 3" }).click();
+        await expect(page.getByRole("button", { name: "Recusar e tirar do cardápio" })).toBeVisible();
+        await check(page, /^Cozinha e bar/, colorScheme);
+        await page.getByRole("button", { name: "Voltar", exact: true }).click();
       });
       await test.step("cozinha: em preparo e pronto", async () => {
         await page.getByRole("button", { name: "Começar Chope da Mesa 3" }).click();
         await page.getByRole("button", { name: "Começar Caipirinha da Mesa 3" }).click();
         await page.getByRole("button", { name: "Caipirinha da Mesa 3 está pronto" }).click();
         await expect(page.getByRole("button", { name: "Não estava pronto: Caipirinha da Mesa 3" })).toBeVisible();
+        await check(page, /^Cozinha e bar/, colorScheme);
+      });
+      await test.step("cozinha: cancelado no meio do preparo", async () => {
+        const { sessions } = await (await page.request.get(restaurant.api("/api/staff/overview?role=manager"))).json();
+        const chope = sessions[0].items.find((item: { status: string }) => item.status === "preparing");
+        const canceled = await page.request.post(
+          restaurant.api(`/api/staff/items/${chope.id}/status?role=manager`),
+          json({ to: "canceled", reason: "changed_mind" }),
+        );
+        expect(canceled.ok(), await canceled.text()).toBe(true);
+        await expect(page.getByRole("region", { name: "Cancelados: pode parar" })).toBeVisible({ timeout: 10_000 });
         await check(page, /^Cozinha e bar/, colorScheme);
       });
 
@@ -192,14 +249,33 @@ test.describe("em 320 × 640", () => {
 
   test("as telas da equipe sem rolagem horizontal", async ({ page, restaurant }) => {
     for (const role of ["waiter", "kitchen", "manager"] as const) await staffLogin(page.request, restaurant, role);
+    // Uma comanda com item na fila, para os motivos de cancelar aparecerem.
+    const { session } = await openTable(page.request, restaurant, "Mesa 1");
+    const post = async (path: string, data: unknown) => {
+      const response = await page.request.post(restaurant.api(path), json(data));
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    const name = "Maximiliano de Albuquerque";
+    const tab = await post("/api/staff/tabs?role=waiter", { sessionId: session.id, customerName: name, peopleCount: 2 });
+    await post("/api/staff/orders?role=waiter", {
+      tabId: tab.id,
+      lines: [{ menuItemId: restaurant.item("Lasanha à bolonhesa"), quantity: 1 }],
+    });
     await page.goto(restaurant.screen("garcom"));
     for (const tab of ["Agora", "Mesas"]) {
       await page.getByRole("button", { name: tab }).click();
       await expect(page.getByRole("heading", { level: 1, name: /^Garçom/ })).toBeVisible();
       await expectNoHorizontalScroll(page);
     }
+    await page.getByRole("button", { name: `Ver comanda de ${name} (Mesa 1)` }).click();
+    await page.getByRole("button", { name: `Cancelar: Lasanha à bolonhesa de ${name} (Mesa 1)` }).click();
+    await page.getByRole("button", { name: `Cancelar comanda de ${name} (Mesa 1)` }).click();
+    await expectNoHorizontalScroll(page);
     await page.goto(restaurant.screen("cozinha"));
     await expect(page.getByRole("heading", { level: 1, name: /^Cozinha e bar/ })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await page.getByRole("button", { name: "Acabou Lasanha à bolonhesa: recusar o pedido da Mesa 1" }).click();
     await expectNoHorizontalScroll(page);
     await page.goto(restaurant.screen("gerente"));
     for (const tab of ["Salão", "Números", "Cardápio", "Equipe", "Ajustes"]) {

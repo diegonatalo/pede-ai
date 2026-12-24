@@ -54,6 +54,49 @@ describe("QueueBoard", () => {
     expect(run).toHaveBeenLastCalledWith("i3", "/api/staff/items/i3/status", { to: "preparing" });
   });
 
+  it("recusa o que acabou e oferece tirar do cardápio", async () => {
+    const run = vi.fn(async () => true);
+    render(<QueueBoard queue={queue} showStation={false} busy={null} run={run} onMenu={new Set(["i1"])} />);
+    await userEvent.click(screen.getByRole("button", { name: "Acabou Caipirinha: recusar o pedido da Mesa 3" }));
+    expect(run).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Recusar e tirar do cardápio" }));
+    expect(run.mock.calls).toEqual([
+      ["i1", "/api/staff/items/i1/status", { to: "canceled", reason: "out_of_stock" }],
+      ["i1", "/api/staff/menu/i1/availability", { available: false }],
+    ]);
+    expect(await screen.findByText("Caipirinha recusado e fora do cardápio. O garçom vai avisar a mesa.")).toBeInTheDocument();
+  });
+
+  it("não mexe no cardápio se a recusa falhou, nem oferece quando o item já saiu dele", async () => {
+    const run = vi.fn(async () => false);
+    const { rerender } = render(<QueueBoard queue={queue} showStation={false} busy={null} run={run} onMenu={new Set(["i1"])} />);
+    await userEvent.click(screen.getByRole("button", { name: /^Acabou Caipirinha/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Recusar e tirar do cardápio" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/recusado/)).not.toBeInTheDocument();
+    rerender(<QueueBoard queue={queue} showStation={false} busy={null} run={run} onMenu={new Set()} />);
+    expect(screen.getByRole("button", { name: "Recusar" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cardápio/ })).not.toBeInTheDocument();
+  });
+
+  it("avisa por 5 minutos o que cancelaram no meio do preparo", () => {
+    const canceled = (id: string, name: string, minutesAgo: number) => {
+      const entry = ticket(id, name, "canceled");
+      const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+      return {
+        ...entry,
+        item: { ...entry.item, timeline: { canceled: at }, cancellation: { by: "manager" as const, from: "preparing" as const, reason: "changed_mind" as const } },
+      };
+    };
+    const props = { queue, showStation: false, busy: null, run: vi.fn() };
+    const { rerender } = render(<QueueBoard {...props} canceled={[canceled("x", "Risoto", 1), canceled("y", "Nhoque", 6)]} />);
+    const notice = screen.getByRole("region", { name: "Cancelados: pode parar" });
+    expect(notice).toHaveTextContent("2× Risoto · Mesa 3 · Ana · Cliente desistiu");
+    expect(notice).not.toHaveTextContent("Nhoque");
+    rerender(<QueueBoard {...props} canceled={[canceled("y", "Nhoque", 6)]} />);
+    expect(screen.queryByRole("region", { name: "Cancelados: pode parar" })).not.toBeInTheDocument();
+  });
+
   it("conta a espera desde a entrada na fila, mesmo com o item dividido depois", () => {
     const split = ticket("i6", "Spritz", "sent");
     split.item.timeline = { sent: new Date(Date.now() - 20 * 60_000).toISOString() };

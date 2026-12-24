@@ -58,7 +58,19 @@ describe("checkItemTransition", () => {
     expect(checkItemTransition("awaiting_approval", "canceled", "customer")).toEqual(ok);
     expect(checkItemTransition("sent", "canceled", "customer")).toEqual(ok);
     expect(checkItemTransition("preparing", "canceled", "customer")).toEqual(forbidden);
-    expect(checkItemTransition("preparing", "canceled", "waiter")).toEqual(ok);
+  });
+
+  it("com o preparo começado, só o gerente cancela, até depois de entregue", () => {
+    for (const from of ["preparing", "ready", "picked_up", "delivered"] as ItemStatus[]) {
+      expect(checkItemTransition(from, "canceled", "waiter")).toEqual(forbidden);
+      expect(checkItemTransition(from, "canceled", "kitchen")).toEqual(forbidden);
+      expect(checkItemTransition(from, "canceled", "manager")).toEqual(ok);
+    }
+  });
+
+  it("deixa a cozinha recusar só o que está na fila dela", () => {
+    expect(checkItemTransition("sent", "canceled", "kitchen")).toEqual(ok);
+    expect(checkItemTransition("awaiting_approval", "canceled", "kitchen")).toEqual(forbidden);
   });
 
   it("permite desfazer um passo dado por engano", () => {
@@ -67,9 +79,11 @@ describe("checkItemTransition", () => {
     expect(checkItemTransition("picked_up", "ready", "waiter")).toEqual(ok);
   });
 
-  it("não sai de entregue nem de cancelado", () => {
-    for (const to of ["sent", "ready", "canceled"] as ItemStatus[]) {
+  it("não volta de entregue nem sai de cancelado", () => {
+    for (const to of ["sent", "ready"] as ItemStatus[]) {
       expect(checkItemTransition("delivered", to, "manager")).toEqual(invalid);
+    }
+    for (const to of ["sent", "ready", "canceled"] as ItemStatus[]) {
       expect(checkItemTransition("canceled", to, "manager")).toEqual(invalid);
     }
   });
@@ -81,14 +95,15 @@ describe("checkItemTransition", () => {
 
 describe("nextItemStatuses e isFinalItemStatus", () => {
   it("lista os botões de cada papel", () => {
-    expect(nextItemStatuses("sent", "kitchen")).toEqual(["preparing"]);
+    expect(nextItemStatuses("sent", "kitchen")).toEqual(["preparing", "canceled"]);
     expect(nextItemStatuses("sent", "customer")).toEqual(["canceled"]);
-    expect(nextItemStatuses("ready", "waiter")).toEqual(["picked_up", "canceled"]);
-    expect(nextItemStatuses("delivered", "manager")).toEqual([]);
+    expect(nextItemStatuses("ready", "waiter")).toEqual(["picked_up"]);
+    expect(nextItemStatuses("delivered", "waiter")).toEqual([]);
+    expect(nextItemStatuses("delivered", "manager")).toEqual(["canceled"]);
   });
 
-  it("marca entregue e cancelado como finais", () => {
-    expect(isFinalItemStatus("delivered")).toBe(true);
+  it("marca só o cancelado como final: o entregue o gerente ainda tira da conta", () => {
+    expect(isFinalItemStatus("delivered")).toBe(false);
     expect(isFinalItemStatus("canceled")).toBe(true);
     expect(isFinalItemStatus("ready")).toBe(false);
   });
@@ -106,9 +121,12 @@ describe("checkTabTransition", () => {
     expect(checkTabTransition("open", "paid", "manager")).toEqual(ok);
   });
 
-  it("deixa só o gerente cancelar a comanda", () => {
-    expect(checkTabTransition("open", "canceled", "waiter")).toEqual(forbidden);
-    expect(checkTabTransition("open", "canceled", "manager")).toEqual(ok);
+  it("deixa só a equipe cancelar a comanda", () => {
+    expect(checkTabTransition("open", "canceled", "waiter")).toEqual(ok);
+    expect(checkTabTransition("bill_requested", "canceled", "manager")).toEqual(ok);
+    expect(checkTabTransition("open", "canceled", "customer")).toEqual(forbidden);
+    expect(checkTabTransition("open", "canceled", "kitchen")).toEqual(forbidden);
+    expect(checkTabTransition("paid", "canceled", "manager")).toEqual(invalid);
   });
 
   it("deixa só o gerente desfazer o pagamento, que volta para a conta pedida", () => {

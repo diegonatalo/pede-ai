@@ -20,7 +20,9 @@ describe("reportRows", () => {
         "waiter",
       ),
     );
-    unwrap(await store.setItemStatus(items[1].id, "canceled", "waiter"));
+    unwrap(await store.setItemStatus(items[1].id, "canceled", "waiter", "wrong_order"));
+    const errada = unwrap(await store.createTab({ sessionId: session.id, customerName: "Errada", peopleCount: 2 }, "waiter"));
+    unwrap(await store.cancelTab(errada.id, undefined, "waiter"));
     const [snapshot] = unwrap(await store.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"));
     const rows = reportRows([snapshot], { serviceFeePercent: 10, couvertCents: 0 });
 
@@ -28,7 +30,14 @@ describe("reportRows", () => {
       { item: "Chope", quantity: 2, totalCents: 2600, status: "Na fila", table: "Mesa 2", tab: "Ana", station: "Bar" },
       { item: "Café espresso", quantity: 1, totalCents: 0, status: "Cancelado", table: "Mesa 2", tab: "Ana", station: "Bar" },
     ]);
-    expect(rows.tabs).toEqual([
+    expect(rows.items.map((row) => row.cancelReason)).toEqual(["", "Pedido errado"]);
+    // Comanda cancelada não cobra nem o couvert.
+    const withCouvert = reportRows([snapshot], { serviceFeePercent: 10, couvertCents: 500 });
+    expect(withCouvert.tabs.map((row) => [row.tab, row.status, row.couvertCents, row.totalCents])).toEqual([
+      ["Ana", "Aberta", 1000, 3860],
+      ["Errada", "Cancelada", 0, 0],
+    ]);
+    expect(rows.tabs.slice(0, 1)).toEqual([
       {
         openedAt: session.openedAt,
         table: "Mesa 2",

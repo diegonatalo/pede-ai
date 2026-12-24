@@ -58,12 +58,15 @@ describe("planilhas do relatório", () => {
           quantity: 2,
           unitPriceCents: 1300,
           totalCents: 2600,
-          status: "Entregue",
+          status: "Cancelado",
+          cancelReason: "Pedido errado",
         },
       ],
       "America/Sao_Paulo",
     );
-    expect(items.slice(1).split("\r\n")[1]).toBe("20/11/2026;20:30;Mesa 2;Ana;Chope;Bar;2;13,00;26,00;Entregue");
+    const [header, row] = items.slice(1).split("\r\n");
+    expect(header).toMatch(/;Situação;Motivo do cancelamento$/);
+    expect(row).toBe("20/11/2026;20:30;Mesa 2;Ana;Chope;Bar;2;13,00;26,00;Cancelado;Pedido errado");
 
     const tabs = tabsCsv(
       [
