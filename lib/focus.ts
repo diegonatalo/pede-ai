@@ -30,16 +30,21 @@ export const afterRender = (callback: () => void) => requestAnimationFrame(() =>
  */
 export const keepFocusInList = (origin: Element | null) => {
   if (!(origin instanceof HTMLElement)) return () => {};
-  const card = origin.closest("li");
-  const list = card?.parentElement ?? null;
-  const index = card && list ? Array.from(list.children).indexOf(card) : -1;
+  // do cartão do botão para fora: numa lista dentro de outra (itens da comanda, comandas da mesa),
+  // se nada sobrou para focar na de dentro, vale o cartão de fora
+  const places: { list: Element; index: number }[] = [];
+  for (let card = origin.closest("li"); card; card = card.parentElement?.closest("li") ?? null) {
+    const list = card.parentElement;
+    if (list) places.push({ list, index: Array.from(list.children).indexOf(card) });
+  }
   const section = origin.closest("section");
 
   return () =>
     afterRender(() => {
       // a página (ou o ambiente de teste) pode ter sido desmontada antes do timer
       if (typeof document === "undefined" || !focusLost()) return;
-      if (list?.isConnected && index >= 0) {
+      for (const { list, index } of places) {
+        if (!list.isConnected) continue;
         const cards = Array.from(list.children);
         const target = cards[Math.min(index, cards.length - 1)]?.querySelector<HTMLElement>(FOCUSABLE);
         if (target) return target.focus();

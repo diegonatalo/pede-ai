@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-12-23";
+const UPDATED_AT = "2026-12-24";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -94,7 +94,7 @@ export const PrivacyPage = () => (
                   RETENTION,
                 ],
                 [
-                  "Pedidos, valores, horários e divisão da conta",
+                  "Pedidos, valores, horários, divisão da conta e motivo dos cancelamentos",
                   "fechar a conta e os números do restaurante",
                   "execução do serviço e legítimo interesse do restaurante (art. 7º, V e IX)",
                   "até o restaurante ser excluído, sem nada que identifique você depois do prazo acima",

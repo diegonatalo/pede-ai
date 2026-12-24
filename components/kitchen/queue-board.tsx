@@ -1,19 +1,26 @@
 "use client";
 
-import { BUTTON, CARD, COUNT, EMPTY } from "@/components/ui/styles";
-import { useMemo } from "react";
+import { AskFirst } from "@/components/ui/ask-first";
+import { ALERT, BUTTON, CARD, COUNT, EMPTY } from "@/components/ui/styles";
+import { useId, useMemo, useState } from "react";
 import { useNow } from "@/hooks/use-now";
 import { cn } from "@/lib/cn";
 import { createEstimator, lateness, type Estimator } from "@/lib/kitchen-eta";
-import { STATION_LABEL } from "@/lib/labels";
+import { KITCHEN_REASON } from "@/lib/cancellation";
+import { CANCEL_REASON_LABEL, STATION_LABEL } from "@/lib/labels";
 import type { PrepStats } from "@/lib/prep-stats";
-import { minutesSince, statusSince, type KitchenQueue, type KitchenTicket } from "@/lib/selectors";
+import { CANCELED_NOTICE_MINUTES, minutesSince, statusSince, type KitchenQueue, type KitchenTicket } from "@/lib/selectors";
 
 type Props = {
   queue: KitchenQueue;
   showStation: boolean;
   busy: string | null;
-  run: (key: string, path: string, body?: unknown) => void;
+  /** Diz se deu certo (`useStaffCommand`). */
+  run: (key: string, path: string, body?: unknown) => Promise<boolean> | void;
+  /** Cancelados quando já estavam em preparo ou prontos: ficam como aviso por alguns minutos. */
+  canceled?: KitchenTicket[];
+  /** Itens à venda agora: só para eles a recusa oferece tirar do cardápio. */
+  onMenu?: ReadonlySet<string>;
   /** Tempos de preparo do restaurante: marcam o que passou do p90. Sem eles, nada é marcado. */
   prepStats?: PrepStats | null;
 };
@@ -45,12 +52,45 @@ const Waited = ({ since, alertAfter }: { since: string; alertAfter: number }) =>
   );
 };
 
-type TicketProps = { ticket: KitchenTicket; column: (typeof COLUMNS)[number]["id"]; estimate: Estimator | null } & Omit<
-  Props,
-  "queue" | "prepStats"
->;
+/** Itens cancelados no meio do preparo: a cozinha precisa parar, e o cartão sumir da fila não diz isso. */
+const CanceledNotices = ({ tickets }: { tickets: KitchenTicket[] }) => {
+  const titleId = useId();
+  const now = useNow();
+  if (!now) return null;
+  const recent = tickets.filter(({ item }) => now - Date.parse(statusSince(item)) < CANCELED_NOTICE_MINUTES * 60_000);
+  if (recent.length === 0) return null;
+  return (
+    <section aria-labelledby={titleId} className={cn(ALERT.danger, "flex flex-col gap-2 p-4")}>
+      <h2 id={titleId} className="text-lg font-bold">
+        Cancelados: pode parar
+      </h2>
+      <ul className="flex flex-col gap-1">
+        {recent.map(({ item, table, tabName }) => (
+          <li key={item.id}>
+            <span className="font-bold">
+              {item.quantity}× {item.nameSnapshot}
+            </span>{" "}
+            · {table.label} · {tabName}
+            {item.cancellation?.reason && ` · ${CANCEL_REASON_LABEL[item.cancellation.reason]}`}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
 
-const Ticket = ({ ticket, column, showStation, busy, run, estimate }: TicketProps) => {
+type Refusal = "refuse" | "refuse_and_hide";
+
+type TicketProps = {
+  ticket: KitchenTicket;
+  column: (typeof COLUMNS)[number]["id"];
+  estimate: Estimator | null;
+  /** O item ainda está à venda. */
+  forSale: boolean;
+  onRefuse: (ticket: KitchenTicket, choice: Refusal) => void;
+} & Omit<Props, "queue" | "prepStats" | "canceled" | "onMenu">;
+
+const Ticket = ({ ticket, column, showStation, busy, run, estimate, forSale, onRefuse }: TicketProps) => {
   const { item, table, tabName } = ticket;
   const status = (to: string) => () => run(item.id, `/api/staff/items/${item.id}/status`, { to });
   const disabled = busy === item.id;
@@ -83,6 +123,20 @@ const Ticket = ({ ticket, column, showStation, busy, run, estimate }: TicketProp
           Começar
         </button>
       )}
+      {column === "sent" && (
+        <AskFirst<Refusal>
+          trigger="Acabou"
+          triggerLabel={`Acabou ${item.nameSnapshot}: recusar o pedido da ${table.label}`}
+          triggerClassName={cn(BUTTON.ghost, "w-full text-sm")}
+          question={`Recusar ${item.quantity}× ${item.nameSnapshot}? O garçom avisa a mesa.`}
+          choices={[
+            ...(forSale ? [{ id: "refuse_and_hide" as const, label: "Recusar e tirar do cardápio" }] : []),
+            { id: "refuse", label: forSale ? "Só recusar este" : "Recusar" },
+          ]}
+          busy={disabled}
+          onChoose={(choice) => onRefuse(ticket, choice)}
+        />
+      )}
       {column === "preparing" && (
         <div className="flex flex-wrap gap-2">
           <button type="button" className={cn(BUTTON.primary, "flex-1")} aria-disabled={disabled} onClick={status("ready")} aria-label={`${item.nameSnapshot} da ${table.label} está pronto`}>
@@ -105,36 +159,59 @@ const Ticket = ({ ticket, column, showStation, busy, run, estimate }: TicketProp
   );
 };
 
+const NOTHING: ReadonlySet<string> = new Set();
+
 /** Três colunas, lado a lado no tablet e uma embaixo da outra no celular. */
-export const QueueBoard = ({ queue, showStation, busy, run, prepStats }: Props) => {
+export const QueueBoard = ({ queue, showStation, busy, run, prepStats, canceled = [], onMenu = NOTHING }: Props) => {
   const estimate = useMemo(() => (prepStats ? createEstimator(prepStats) : null), [prepStats]);
+  const [notice, setNotice] = useState("");
+
+  const refuse = async ({ item }: KitchenTicket, choice: Refusal) => {
+    setNotice("");
+    const refused = await run(item.id, `/api/staff/items/${item.id}/status`, { to: "canceled", reason: KITCHEN_REASON });
+    if (!refused) return;
+    const hidden =
+      choice === "refuse_and_hide" &&
+      (await run(item.menuItemId, `/api/staff/menu/${item.menuItemId}/availability`, { available: false }));
+    setNotice(`${item.nameSnapshot} recusado${hidden ? " e fora do cardápio" : ""}. O garçom vai avisar a mesa.`);
+  };
+
   return (
-    <div className="grid gap-6 md:grid-cols-3">
-      {COLUMNS.map((column) => (
-        <section key={column.id} aria-labelledby={`coluna-${column.id}`} className="flex flex-col gap-3">
-          <h2 id={`coluna-${column.id}`} className="flex items-center gap-2 text-lg font-bold">
-            {column.title}
-            <span className={COUNT}>{queue[column.id].length}</span>
-          </h2>
-          {queue[column.id].length === 0 ? (
-            <p className={EMPTY}>{column.empty}</p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {queue[column.id].map((ticket) => (
-                <Ticket
-                  key={ticket.item.id}
-                  ticket={ticket}
-                  column={column.id}
-                  showStation={showStation}
-                  busy={busy}
-                  run={run}
-                  estimate={estimate}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
+    <div className="flex flex-col gap-6">
+      {/* a região existe antes da mensagem, para o leitor de tela anunciá-la */}
+      <div role="status" className="empty:hidden">
+        {notice && <p className={ALERT.success}>{notice}</p>}
+      </div>
+      <CanceledNotices tickets={canceled} />
+      <div className="grid gap-6 md:grid-cols-3">
+        {COLUMNS.map((column) => (
+          <section key={column.id} aria-labelledby={`coluna-${column.id}`} className="flex flex-col gap-3">
+            <h2 id={`coluna-${column.id}`} className="flex items-center gap-2 text-lg font-bold">
+              {column.title}
+              <span className={COUNT}>{queue[column.id].length}</span>
+            </h2>
+            {queue[column.id].length === 0 ? (
+              <p className={EMPTY}>{column.empty}</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {queue[column.id].map((ticket) => (
+                  <Ticket
+                    key={ticket.item.id}
+                    ticket={ticket}
+                    column={column.id}
+                    showStation={showStation}
+                    busy={busy}
+                    run={run}
+                    estimate={estimate}
+                    forSale={onMenu.has(ticket.item.menuItemId)}
+                    onRefuse={(refused, choice) => void refuse(refused, choice)}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
     </div>
   );
 };

@@ -49,6 +49,20 @@ describe("keepFocusInList", () => {
     expect(document.activeElement?.textContent).toBe("Fila");
   });
 
+  it("numa lista dentro de outra, vai para o cartão de fora quando nada sobrou na de dentro", async () => {
+    document.body.innerHTML = `
+      <main id="conteudo"><section><h2>Mesas</h2><ul>
+        <li><button>Ver comanda</button><ul><li><button>Cancelar</button></li><li>Entregue</li></ul></li>
+      </ul></section></main>`;
+    const cancel = document.querySelectorAll("button")[1];
+    cancel.focus();
+    const restore = keepFocusInList(cancel);
+    cancel.remove();
+    restore();
+    await tick();
+    expect(document.activeElement?.textContent).toBe("Ver comanda");
+  });
+
   it("se o botão continua na tela, o foco fica nele", async () => {
     const [first] = setup();
     first.focus();

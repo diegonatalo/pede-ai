@@ -13,7 +13,7 @@ import { useStaffCommand } from "@/hooks/use-staff-command";
 import { useStaffOverview } from "@/hooks/use-staff-overview";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { cn } from "@/lib/cn";
-import { kitchenQueue, type StationFilter } from "@/lib/selectors";
+import { canceledInKitchen, kitchenQueue, type StationFilter } from "@/lib/selectors";
 import { TabBar } from "@/components/ui/tab-bar";
 import { FlameIcon, ListIcon } from "@/components/ui/icons";
 
@@ -31,15 +31,23 @@ export const KitchenApp = () => {
   const [station, setStation] = useState<StationFilter>("all");
   const { busy, message, run } = useStaffCommand("kitchen", refresh);
 
-  const queue = kitchenQueue(state.status === "ready" ? state.data.sessions : [], station);
-  // Bipe quando chega pedido novo na estação escolhida.
-  const { soundOn, toggleSound } = useAttentionAlert(queue.sent.length);
+  const sessions = state.status === "ready" ? state.data.sessions : [];
+  const queue = kitchenQueue(sessions, station);
+  const canceled = canceledInKitchen(sessions, station);
+  // Bipe quando chega pedido novo na estação escolhida, ou quando cancelam algo já em preparo.
+  const { soundOn, toggleSound } = useAttentionAlert(queue.sent.length + canceled.length);
   // e o aviso para o leitor de tela, que não depende do som
   const arrival = useArrivalAnnouncer(
-    queue.sent.map(({ table, item }) => ({
-      id: item.id,
-      text: `Novo pedido: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
-    })),
+    [
+      ...queue.sent.map(({ table, item }) => ({
+        id: item.id,
+        text: `Novo pedido: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
+      })),
+      ...canceled.map(({ table, item }) => ({
+        id: `canceled:${item.id}`,
+        text: `Cancelado, pode parar: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
+      })),
+    ],
     state.status === "ready",
   );
   useWakeLock(state.status === "ready");
@@ -129,7 +137,9 @@ export const KitchenApp = () => {
             queue={queue}
             showStation={station === "all"}
             busy={busy}
-            run={handleRun}
+            run={run}
+            canceled={canceled}
+            onMenu={new Set(data.menu.items.filter((item) => item.available).map((item) => item.id))}
             prepStats={data.prepStats}
           />
         ) : (

@@ -52,6 +52,13 @@ afterEach(() => {
 });
 
 describe("BillView", () => {
+  it("comanda cancelada não cobra nada, nem o couvert", () => {
+    render(<BillView view={view("canceled")} refresh={vi.fn(async () => {})} />);
+    const bill = screen.getByRole("article", { name: "Conta de Ana e Rui" });
+    expect(bill).toHaveTextContent("Comanda cancelada pelo restaurante. Não há nada a pagar.");
+    expect(within(bill).queryByText("Total")).not.toBeInTheDocument();
+  });
+
   it("soma itens, partes divididas, taxa e couvert por pessoa", () => {
     render(<BillView view={view()} refresh={vi.fn(async () => {})} />);
     const bill = screen.getByRole("article", { name: "Conta de Ana e Rui" });

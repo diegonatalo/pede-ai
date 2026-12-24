@@ -12,7 +12,7 @@ import { useAttentionAlert } from "@/hooks/use-attention-alert";
 import { useStaffCommand } from "@/hooks/use-staff-command";
 import { useStaffOverview } from "@/hooks/use-staff-overview";
 import { useWakeLock } from "@/hooks/use-wake-lock";
-import { activeCalls, pendingApprovals, pickupQueue, tableBoard, waiterAttention } from "@/lib/selectors";
+import { activeCalls, pendingApprovals, pickupQueue, refusedByKitchen, tableBoard, waiterAttention } from "@/lib/selectors";
 import { TabBar } from "@/components/ui/tab-bar";
 import { ClockIcon, TablesIcon } from "@/components/ui/icons";
 
@@ -32,6 +32,10 @@ export const WaiterApp = () => {
       ...pendingApprovals(sessions).map(({ session, tab }) => ({
         id: `tab:${tab.id}`,
         text: `Pedido para confirmar: ${session.table.label}, ${tab.customerName}`,
+      })),
+      ...refusedByKitchen(sessions).map(({ table, item }) => ({
+        id: `refused:${item.id}`,
+        text: `A cozinha recusou: acabou ${item.nameSnapshot}, avise a ${table.label}`,
       })),
       ...pickupQueue(sessions)
         .filter(({ item }) => item.status === "ready")

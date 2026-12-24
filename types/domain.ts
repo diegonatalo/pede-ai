@@ -149,6 +149,26 @@ export type ItemStatus =
   | "delivered"
   | "canceled";
 
+/** Por que a equipe cancelou um item ou recusou um pedido. O cliente vê o motivo no pedido dele. */
+export type CancelReason =
+  | "out_of_stock"
+  | "wrong_order"
+  | "changed_mind"
+  | "dish_problem"
+  /** Só ao recusar o primeiro pedido de uma comanda. */
+  | "not_at_table"
+  | "other";
+
+export type Cancellation = {
+  by: Role;
+  /** Estado em que o item estava: o cancelado no meio do preparo vira aviso na cozinha. */
+  from: ItemStatus;
+  /** Ausente quando o próprio cliente cancelou. */
+  reason?: CancelReason;
+  /** Recusado pela cozinha: quando o garçom avisou a mesa. */
+  toldAt?: IsoDateTime;
+};
+
 /** Parte de um item que cabe a uma comanda. Sem divisão, há uma só, da comanda do pedido. */
 export type ItemShare = {
   tabId: string;
@@ -173,6 +193,8 @@ export type OrderItem = {
    * mantém o começo do preparo). Base dos tempos médios.
    */
   timeline: Partial<Record<ItemStatus, IsoDateTime>>;
+  /** Só nos itens cancelados; ausente nos cancelados antes de o app guardar o motivo. */
+  cancellation?: Cancellation;
 };
 
 export type CallReason = "question" | "bill" | "other";

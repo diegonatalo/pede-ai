@@ -7,6 +7,7 @@ import type {
   Actor,
   CallReason,
   CallStatus,
+  CancelReason,
   Cents,
   IsoDateTime,
   ItemShare,
@@ -75,8 +76,10 @@ export type StoreError =
   | "bill_changed"
   /** Item com parte já paga: a divisão não muda mais. */
   | "split_paid"
-  /** Item com parte já paga: o cliente não cancela mais, só a equipe. */
+  /** Item com parte já paga: ninguém cancela antes de o gerente desfazer o pagamento. */
   | "cancel_paid"
+  /** Comanda que divide um item com outra: refaz a divisão (ou cancela o item) antes de cancelar. */
+  | "tab_shared"
   | SharesError;
 
 /** Falha de uma operação. Nos bloqueios, `retryAt` diz quando dá para tentar de novo (ms). */
@@ -93,6 +96,8 @@ export type EventType =
   /** O gerente desfez um pagamento. */
   | "tab_payment_undone"
   | "order_placed"
+  /** Primeiro pedido de uma comanda recusado pela equipe. */
+  | "order_refused"
   | "item_status_changed"
   | "item_shares_changed"
   | "item_availability_changed"
@@ -187,7 +192,22 @@ export type Store = {
    * `bill_requested`, enquanto a mesa está aberta: os valores gravados saem da comanda, e o registro
    * guarda o pagamento e o desfazer.
    */
-  setTabStatus(tabId: string, to: TabStatus, actor: Actor, expectedTotalCents?: Cents): Promise<Result<Tab>>;
+  setTabStatus(
+    tabId: string,
+    to: Exclude<TabStatus, "canceled">,
+    actor: Actor,
+    expectedTotalCents?: Cents,
+  ): Promise<Result<Tab>>;
+  /**
+   * Recusa os itens que esperam a confirmação. A comanda continua aberta e sem confirmar: o próximo
+   * pedido dela também espera.
+   */
+  refuseOrder(tabId: string, reason: CancelReason, actor: Actor): Promise<Result<Tab>>;
+  /**
+   * Cancela a comanda e todos os itens dela (regras em lib/cancellation.ts). O motivo vai em cada
+   * item; só uma comanda sem itens dispensa.
+   */
+  cancelTab(tabId: string, reason: CancelReason | undefined, actor: Actor): Promise<Result<Tab>>;
 
   /**
    * Com `requestId` (sorteado no celular), reenviar o mesmo pedido devolve o que já foi gravado, com
@@ -197,7 +217,10 @@ export type Store = {
     input: { tabId: string; lines: OrderLineInput[]; requestId?: string },
     actor: Actor,
   ): Promise<Result<{ order: Order; items: OrderItem[]; repeated?: true }>>;
-  setItemStatus(itemId: string, to: ItemStatus, actor: Actor): Promise<Result<OrderItem>>;
+  /** Cancelar pede o motivo, menos ao cliente (regras em lib/cancellation.ts). */
+  setItemStatus(itemId: string, to: ItemStatus, actor: Actor, reason?: CancelReason): Promise<Result<OrderItem>>;
+  /** O garçom avisou a mesa que a cozinha recusou o item. Repetir não muda nada. */
+  markTableTold(itemId: string, actor: Actor): Promise<Result<OrderItem>>;
   setItemShares(itemId: string, shares: ItemShare[], actor: Actor): Promise<Result<OrderItem>>;
 
   createCall(

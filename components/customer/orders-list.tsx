@@ -5,9 +5,9 @@ import { ItemStatusBadge } from "@/components/customer/item-status-badge";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { ClockIcon } from "@/components/ui/icons";
 import { useNow } from "@/hooks/use-now";
-import { isPartlyPaid } from "@/lib/billing";
+import { checkItemCancel } from "@/lib/cancellation";
 import { etaLabel, etaSpeech, type OrderEta } from "@/lib/kitchen-eta";
-import { checkItemTransition } from "@/lib/transitions";
+import { CANCEL_REASON_FOR_CUSTOMER } from "@/lib/labels";
 import type { CustomerView } from "@/lib/views";
 
 type Props = {
@@ -87,10 +87,13 @@ export const OrdersList = ({ view, onCancel, busyItemId, onBrowse, etas = {}, et
                       {item.quantity}× {item.nameSnapshot}
                     </p>
                     {item.note && <p className="text-sm text-muted">{item.note}</p>}
+                    {item.cancellation?.reason && (
+                      <p className="text-sm font-medium">{CANCEL_REASON_FOR_CUSTOMER[item.cancellation.reason]}</p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <ItemStatusBadge status={item.status} />
-                    {checkItemTransition(item.status, "canceled", "customer").ok && !isPartlyPaid(item, view.tabs) && (
+                    {checkItemCancel(item, view.tabs, "customer") === "ok" && (
                       <button
                         type="button"
                         className="text-sm font-semibold text-danger underline-offset-2 hover:underline aria-disabled:opacity-50"

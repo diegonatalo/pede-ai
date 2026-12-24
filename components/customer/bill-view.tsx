@@ -96,6 +96,14 @@ export const BillView = ({ view, refresh }: Props) => {
         </p>
       )}
       {myTabs.map((tab) => {
+        if (tab.status === "canceled") {
+          return (
+            <article key={tab.id} className={cn(CARD, "flex flex-col gap-2 p-4")} aria-label={`Conta de ${tab.customerName}`}>
+              <h3 className="text-lg font-bold">{tab.customerName}</h3>
+              <p className="text-sm text-muted">Comanda cancelada pelo restaurante. Não há nada a pagar.</p>
+            </article>
+          );
+        }
         const bill = computeTabBill(tab, view.items, view.restaurant);
         return (
           <article key={tab.id} className={cn(CARD, "flex flex-col gap-3 p-4")} aria-label={`Conta de ${tab.customerName}`}>

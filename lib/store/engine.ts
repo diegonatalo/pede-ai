@@ -1,6 +1,15 @@
 import { roleOf, staffIdOf } from "@/lib/actor";
 import { isStaffRole } from "@/lib/api/identity";
 import { isPartlyPaid, payBill, validateShares } from "@/lib/billing";
+import {
+  REFUSAL_REASONS,
+  cancelItem,
+  checkItemCancel,
+  checkTabCancel,
+  isReasonAllowed,
+  itemsOrderedBy,
+  needsTelling,
+} from "@/lib/cancellation";
 import { activeTables, applyFloorChange } from "@/lib/floor-editor";
 import { applyMenuChange } from "@/lib/menu-editor";
 import { KITCHEN_TIME_ZONE, prepWindow } from "@/lib/prep-stats";
@@ -31,6 +40,7 @@ import type {
   StaffMember,
   TeamMember,
   Tab,
+  TabStatus,
   Table,
   TableSession,
   WaiterCall,
@@ -351,6 +361,8 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const check = checkTabTransition(tab.status, to, roleOf(actor));
         if (!check.ok) return { result: fail(check.error) };
+        // Cancelar mexe também nos itens: só por `cancelTab`.
+        if ((to as TabStatus) === "canceled") return { result: fail("invalid_input") };
         const updated: Tab = { ...tab, status: to };
         delete updated.paidBill;
         if (to === "paid") {
@@ -361,6 +373,45 @@ export const createStore = (
         }
         const type = tab.status === "paid" ? "tab_payment_undone" : "tab_status_changed";
         return { result: ok(updated), changes: { tabs: [updated] }, event: event(type, actor, tabId, record.session.id) };
+      });
+    },
+
+    async refuseOrder(tabId, reason, actor) {
+      if (!can(actor, STAFF)) return fail("forbidden");
+      if (!REFUSAL_REASONS.includes(reason)) return fail("invalid_input");
+      return mutate(await repo.findSessionId({ tabId }), (record) => {
+        const tab = record.tabs.find((entry) => entry.id === tabId);
+        if (!tab) return { result: fail("not_found") };
+        if (!requireOpen(record)) return { result: fail("session_closed") };
+        const waiting = itemsOrderedBy(record, tabId).filter((item) => item.status === "awaiting_approval");
+        // Outra pessoa da equipe já confirmou ou recusou.
+        if (waiting.length === 0) return { result: fail("invalid_transition") };
+        if (waiting.some((item) => isPartlyPaid(item, record.tabs))) return { result: fail("cancel_paid") };
+        const at = iso();
+        return {
+          result: ok(tab),
+          changes: { items: waiting.map((item) => cancelItem(item, roleOf(actor), reason, at)) },
+          event: event("order_refused", actor, tabId, record.session.id),
+        };
+      });
+    },
+
+    async cancelTab(tabId, reason, actor) {
+      return mutate(await repo.findSessionId({ tabId }), (record) => {
+        const tab = record.tabs.find((entry) => entry.id === tabId);
+        if (!tab) return { result: fail("not_found") };
+        if (!requireOpen(record)) return { result: fail("session_closed") };
+        const check = checkTabCancel(record, tab, roleOf(actor));
+        if (check !== "ok") return { result: fail(check) };
+        const items = itemsOrderedBy(record, tabId).filter((item) => item.status !== "canceled");
+        if (items.length > 0 && !isReasonAllowed(reason, roleOf(actor))) return { result: fail("invalid_input") };
+        const at = iso();
+        const updated: Tab = { ...tab, status: "canceled" };
+        return {
+          result: ok(updated),
+          changes: { tabs: [updated], items: items.map((item) => cancelItem(item, roleOf(actor), reason, at)) },
+          event: event("tab_status_changed", actor, tabId, record.session.id),
+        };
       });
     },
 
@@ -432,19 +483,38 @@ export const createStore = (
       });
     },
 
-    async setItemStatus(itemId, to, actor) {
+    async setItemStatus(itemId, to, actor, reason) {
       return mutate(await repo.findSessionId({ itemId }), (record) => {
         const item = record.items.find((entry) => entry.id === itemId);
         if (!item) return { result: fail("not_found") };
         if (!requireOpen(record)) return { result: fail("session_closed") };
-        const check = checkItemTransition(item.status, to, roleOf(actor));
-        if (!check.ok) return { result: fail(check.error) };
-        // Item pago só a equipe cancela: há dinheiro a devolver.
-        if (to === "canceled" && roleOf(actor) === "customer" && isPartlyPaid(item, record.tabs)) {
-          return { result: fail("cancel_paid") };
-        }
         const at = iso();
-        const updated: OrderItem = { ...item, status: to, updatedAt: at, timeline: nextTimeline(item, to, at) };
+        let updated: OrderItem;
+        if (to === "canceled") {
+          const check = checkItemCancel(item, record.tabs, roleOf(actor));
+          if (check !== "ok") return { result: fail(check) };
+          if (!isReasonAllowed(reason, roleOf(actor))) return { result: fail("invalid_input") };
+          updated = cancelItem(item, roleOf(actor), reason, at);
+        } else {
+          const check = checkItemTransition(item.status, to, roleOf(actor));
+          if (!check.ok) return { result: fail(check.error) };
+          updated = { ...item, status: to, updatedAt: at, timeline: nextTimeline(item, to, at) };
+        }
+        return { result: ok(updated), changes: { items: [updated] }, event: event("item_status_changed", actor, itemId, record.session.id) };
+      });
+    },
+
+    async markTableTold(itemId, actor) {
+      if (!can(actor, STAFF)) return fail("forbidden");
+      return mutate(await repo.findSessionId({ itemId }), (record) => {
+        const item = record.items.find((entry) => entry.id === itemId);
+        if (!item) return { result: fail("not_found") };
+        if (!requireOpen(record)) return { result: fail("session_closed") };
+        if (item.cancellation?.by !== "kitchen") return { result: fail("invalid_transition") };
+        // Dois garçons tocaram em "Avisei": vale o primeiro.
+        if (!needsTelling(item)) return { result: ok(item) };
+        const at = iso();
+        const updated: OrderItem = { ...item, updatedAt: at, cancellation: { ...item.cancellation, toldAt: at } };
         return { result: ok(updated), changes: { items: [updated] }, event: event("item_status_changed", actor, itemId, record.session.id) };
       });
     },

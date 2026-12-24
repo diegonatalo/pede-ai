@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSubscription } from "@/lib/api/schema";
-import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, readyMessage } from "@/lib/push";
+import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, readyMessage, refusedMessage } from "@/lib/push";
 import { TABLES } from "@/lib/seed-data";
 import type { SessionSnapshot } from "@/types/store";
 
@@ -64,6 +64,12 @@ describe("mensagens", () => {
     expect(approvalMessage(snapshot, "outra", "cantina")).toBeNull();
     const item = { id: "i1", quantity: 2, nameSnapshot: "Chope" } as never;
     expect(readyMessage(snapshot, item, "cantina")).toMatchObject({ title: "Pronto para levar", body: "2× Chope · Mesa 3" });
+    expect(refusedMessage(snapshot, item, "cantina")).toEqual({
+      title: "Acabou: avise a mesa",
+      body: "2× Chope · Mesa 3",
+      tag: "recusado-i1",
+      url: "/r/cantina/garcom",
+    });
     const bill = { id: "c1", sessionId: "s1", tabId: "t1", reason: "bill", status: "open", createdAt: AT } as never;
     expect(callMessage(snapshot, bill, "cantina")).toMatchObject({ title: "Pediram a conta", body: "Mesa 3 · Ana · Pedir a conta" });
     const question = { id: "c2", sessionId: "s1", reason: "question", message: "tem sem glúten?", status: "open", createdAt: AT } as never;

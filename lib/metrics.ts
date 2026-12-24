@@ -1,4 +1,5 @@
 import { computeTabBill } from "@/lib/billing";
+import { cancellationLabel } from "@/lib/labels";
 import { sumCents } from "@/lib/money";
 import type { Cents, Restaurant } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
@@ -13,6 +14,8 @@ export type DayReport = {
   closedTables: number;
   itemsSold: number;
   canceledItems: number;
+  /** Os mesmos cancelados, por motivo, do mais comum para o menos. */
+  cancellations: { label: string; count: number }[];
   /** Do início do preparo até ficar pronto. `null` sem dados. */
   averagePrepMinutes: number | null;
   /** Do pedido ir para a cozinha até chegar à mesa. `null` sem dados. */
@@ -48,6 +51,16 @@ export const computeDayReport = (
   const items = sessions.flatMap((session) => session.items);
   const sold = items.filter((item) => item.status !== "canceled");
 
+  const canceled = items.filter((item) => item.status === "canceled");
+  const reasons = new Map<string, number>();
+  for (const { cancellation } of canceled) {
+    const label = cancellationLabel(cancellation);
+    reasons.set(label, (reasons.get(label) ?? 0) + 1);
+  }
+  const cancellations = [...reasons]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"));
+
   const quantities = new Map<string, number>();
   for (const item of sold) quantities.set(item.nameSnapshot, (quantities.get(item.nameSnapshot) ?? 0) + item.quantity);
   const topItems = [...quantities]
@@ -70,7 +83,8 @@ export const computeDayReport = (
     openTables: sessions.filter((session) => session.session.status === "open").length,
     closedTables: sessions.filter((session) => session.session.status === "closed").length,
     itemsSold: sold.reduce((sum, item) => sum + item.quantity, 0),
-    canceledItems: items.filter((item) => item.status === "canceled").length,
+    canceledItems: canceled.length,
+    cancellations,
     averagePrepMinutes: average(prep),
     averageServeMinutes: average(serve),
     topItems,

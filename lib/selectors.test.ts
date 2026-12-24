@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { RESTAURANT, TABLES } from "@/lib/seed-data";
 import {
   activeCalls,
+  canceledInKitchen,
   kitchenQueue,
   minutesSince,
   pendingApprovals,
   pickupQueue,
+  refusedByKitchen,
   statusSince,
   tableBoard,
   waiterAttention,
@@ -167,6 +169,36 @@ describe("kitchenQueue", () => {
     expect(ids).not.toContain("chope");
     expect(ids).not.toContain("agua");
     expect(ids).not.toContain("pudim");
+  });
+});
+
+describe("itens cancelados", () => {
+  const canceled = (id: string, minute: number, cancellation: NonNullable<OrderItem["cancellation"]>): OrderItem => ({
+    ...item(id, "ana", "canceled", minute),
+    timeline: { canceled: at(minute) },
+    cancellation,
+  });
+  const items = [
+    canceled("lasanha", 4, { by: "kitchen", from: "sent", reason: "out_of_stock" }),
+    canceled("nhoque", 2, { by: "kitchen", from: "sent", reason: "out_of_stock" }),
+    canceled("avisado", 1, { by: "kitchen", from: "sent", reason: "out_of_stock", toldAt: at(3) }),
+    canceled("risoto", 5, { by: "manager", from: "preparing", reason: "changed_mind" }),
+    { ...canceled("chope", 6, { by: "manager", from: "ready", reason: "changed_mind" }), station: "bar" as const },
+    canceled("cafe", 6, { by: "customer", from: "sent" }),
+  ];
+  const ids = (entries: { item: OrderItem }[]) => entries.map((entry) => entry.item.id);
+
+  it("o garçom vê os que a cozinha recusou até avisar a mesa, e eles contam na aba", () => {
+    const open = [session(0, [tab("ana", true)], items)];
+    expect(ids(refusedByKitchen(open))).toEqual(["nhoque", "lasanha"]);
+    expect(waiterAttention(open)).toBe(2);
+    expect(refusedByKitchen([session(0, [tab("ana", true, "canceled")], items)])).toEqual([]);
+  });
+
+  it("a cozinha vê os que já estavam em preparo ou prontos, do mais novo para o mais antigo", () => {
+    const open = [session(0, [tab("ana", true)], items)];
+    expect(ids(canceledInKitchen(open, "all"))).toEqual(["chope", "risoto"]);
+    expect(ids(canceledInKitchen(open, "kitchen"))).toEqual(["risoto"]);
   });
 });
 

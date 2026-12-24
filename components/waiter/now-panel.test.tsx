@@ -61,6 +61,29 @@ describe("NowPanel", () => {
     expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/approve");
   });
 
+  it("recusa o primeiro pedido com o motivo, em dois toques", async () => {
+    const run = vi.fn();
+    render(<NowPanel sessions={[session]} busy={null} run={run} />);
+    await userEvent.click(screen.getByRole("button", { name: "Recusar o pedido de Ana (Mesa 3)" }));
+    expect(run).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Não encontrei na mesa" }));
+    expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/refuse", { reason: "not_at_table" });
+  });
+
+  it("pede para avisar a mesa do que a cozinha recusou", async () => {
+    const run = vi.fn();
+    const { rerender } = render(<NowPanel sessions={[session]} busy={null} run={run} />);
+    expect(screen.queryByRole("heading", { name: /^Avisar a mesa/ })).not.toBeInTheDocument();
+    const refused: OrderItem = {
+      ...item("i4", "Nhoque", "bia", "canceled"),
+      cancellation: { by: "kitchen", from: "sent", reason: "out_of_stock" },
+    };
+    rerender(<NowPanel sessions={[{ ...session, items: [refused] }]} busy={null} run={run} />);
+    expect(screen.getByRole("heading", { name: "Acabou: 1× Nhoque" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Avisei a Mesa 3 que acabou Nhoque" }));
+    expect(run).toHaveBeenCalledWith("i4", "/api/staff/items/i4/told");
+  });
+
   it("retira o item pronto e entrega o que está com o garçom", async () => {
     const run = vi.fn();
     render(<NowPanel sessions={[session]} busy={null} run={run} />);

@@ -1,4 +1,5 @@
 import { computeSessionBills, type TabBill } from "@/lib/billing";
+import { needsTelling } from "@/lib/cancellation";
 import { canCloseSession } from "@/lib/transitions";
 import type { OrderItem, Restaurant, Station, Tab, Table, WaiterCall } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
@@ -48,6 +49,16 @@ export const pickupQueue = (sessions: SessionSnapshot[]): PickupEntry[] =>
     )
     .sort((a, b) => statusSince(a.item).localeCompare(statusSince(b.item)));
 
+/** Itens que a cozinha recusou e que ninguém avisou à mesa ainda, do mais antigo para o mais novo. */
+export const refusedByKitchen = (sessions: SessionSnapshot[]): PickupEntry[] =>
+  sessions
+    .flatMap((session) =>
+      session.items
+        .filter((item) => needsTelling(item) && tabOf(session, item)?.status !== "canceled")
+        .map((item) => ({ table: session.table, tabName: tabOf(session, item)?.customerName ?? "", item })),
+    )
+    .sort((a, b) => statusSince(a.item).localeCompare(statusSince(b.item)));
+
 export type CallEntry = { table: Table; tabName?: string; call: WaiterCall };
 
 /** Chamados ainda não resolvidos, do mais antigo para o mais novo. */
@@ -67,6 +78,7 @@ export const activeCalls = (sessions: SessionSnapshot[]): CallEntry[] =>
 /** Quantas coisas pedem a atenção do garçom agora (para o aviso sonoro e o selo da aba). */
 export const waiterAttention = (sessions: SessionSnapshot[]) =>
   pendingApprovals(sessions).length +
+  refusedByKitchen(sessions).length +
   pickupQueue(sessions).filter((entry) => entry.item.status === "ready").length +
   activeCalls(sessions).filter((entry) => entry.call.status === "open").length;
 
@@ -130,6 +142,27 @@ export const kitchenQueue = (sessions: SessionSnapshot[], station: StationFilter
   }
   return queue;
 };
+
+/** Por quanto tempo a cozinha vê o aviso de um item cancelado no meio do preparo. */
+export const CANCELED_NOTICE_MINUTES = 5;
+
+/**
+ * Itens cancelados quando já estavam em preparo ou prontos no balcão, do mais novo para o mais
+ * antigo: sem o aviso, o cartão só sumia da fila, e a cozinha podia terminar o prato à toa.
+ */
+export const canceledInKitchen = (sessions: SessionSnapshot[], station: StationFilter): KitchenTicket[] =>
+  sessions
+    .flatMap((session) =>
+      session.items
+        .filter(
+          ({ status, cancellation, station: itemStation }) =>
+            status === "canceled" &&
+            (cancellation?.from === "preparing" || cancellation?.from === "ready") &&
+            (station === "all" || itemStation === station),
+        )
+        .map((item) => ({ table: session.table, tabName: tabOf(session, item)?.customerName ?? "", item })),
+    )
+    .sort((a, b) => statusSince(b.item).localeCompare(statusSince(a.item)));
 
 /** Minutos inteiros desde `iso` (0 se for no futuro). */
 export const minutesSince = (iso: string, nowMs: number) =>

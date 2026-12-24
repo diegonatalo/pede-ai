@@ -73,6 +73,14 @@ export const readyMessage = (snapshot: SessionSnapshot, item: OrderItem, slug: s
   url: waiterUrl(slug),
 });
 
+/** Item recusado pela cozinha, para o garçom avisar a mesa. */
+export const refusedMessage = (snapshot: SessionSnapshot, item: OrderItem, slug: string): PushMessage => ({
+  title: "Acabou: avise a mesa",
+  body: `${item.quantity}× ${item.nameSnapshot} · ${snapshot.table.label}`,
+  tag: `recusado-${item.id}`,
+  url: waiterUrl(slug),
+});
+
 /** Cliente chamou o garçom (dúvida, conta ou outro motivo). */
 export const callMessage = (snapshot: SessionSnapshot, call: WaiterCall, slug: string): PushMessage => {
   const tab = call.tabId ? snapshot.tabs.find((entry) => entry.id === call.tabId) : undefined;

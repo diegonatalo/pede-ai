@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import type { ItemShare, ItemStatus } from "@/types/domain";
+import type { Cancellation, ItemShare, ItemStatus } from "@/types/domain";
 
 /**
  * Banco do pede-ai (Postgres no Neon). Datas em texto ISO 8601 (UTC), como no domínio;
@@ -196,6 +196,8 @@ export const orderItems = pgTable(
     status: text("status").notNull(),
     shares: jsonb("shares").$type<ItemShare[]>().notNull(),
     timeline: jsonb("timeline").$type<Partial<Record<ItemStatus, string>>>().notNull(),
+    /** Quem cancelou, por quê e em que ponto; nulo nos não cancelados e nos cancelados antes da coluna. */
+    cancellation: jsonb("cancellation").$type<Cancellation>(),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [index("order_items_session").on(table.sessionId)],

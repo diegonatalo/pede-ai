@@ -12,6 +12,7 @@ const report: DayReport = {
   closedTables: 4,
   itemsSold: 5,
   canceledItems: 1,
+  cancellations: [],
   averagePrepMinutes: 12.5,
   averageServeMinutes: null,
   topItems: [
@@ -38,6 +39,13 @@ describe("ReportPanel", () => {
     render(<ReportPanel report={report} />);
     const items = screen.getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["1.Chope3", "2.Risoto1"]);
+  });
+
+  it("mostra os cancelamentos por motivo só quando há algum", () => {
+    const { rerender } = render(<ReportPanel report={report} />);
+    expect(screen.queryByRole("region", { name: "Cancelamentos" })).not.toBeInTheDocument();
+    rerender(<ReportPanel report={{ ...report, cancellations: [{ label: "Acabou", count: 2 }] }} />);
+    expect(screen.getByRole("region", { name: "Cancelamentos" })).toHaveTextContent("Acabou2");
   });
 
   it("avisa quando ainda não vendeu nada", () => {

@@ -9,7 +9,7 @@ import {
   type StaffRole,
 } from "@/lib/api/identity";
 import { prepStatsFor } from "@/lib/api/kitchen";
-import { error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
+import { ERROR_MESSAGES, error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
 import {
   activeBody,
   availabilityBody,
@@ -19,6 +19,7 @@ import {
   parseFloorChange,
   parseMenuChange,
   parseWith,
+  refuseBody,
   settingsBody,
   sharesBody,
   staffLoginBody,
@@ -39,8 +40,8 @@ import {
 } from "@/lib/rate-limit";
 import { reportRows } from "@/lib/report-rows";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
-import type { CallStatus, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
-import type { Store } from "@/types/store";
+import type { CallStatus, CancelReason, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
+import type { Result, Store } from "@/types/store";
 
 /** Serviços das telas da equipe. A pessoa já foi conferida contra o cookie (ver `resolveStaffActor`). */
 
@@ -207,16 +208,52 @@ export const approveTab = async (store: Store, actor: StaffActor, tabId: string)
 
 const readTo = (body: unknown) => parseWith(statusBody, body)?.to ?? null;
 
+/** O texto padrão de "já foi pago" manda o cliente falar com o garçom; aqui quem lê é a equipe. */
+export const STAFF_CANCEL_PAID_MESSAGE =
+  "Este item já foi pago, inteiro ou em parte. Antes de cancelar, o gerente desfaz o pagamento em Salão.";
+export const ITEM_STARTED_MESSAGE = "O preparo já começou. Agora só o gerente cancela.";
+export const TAB_STARTED_MESSAGE = "Já tem item em preparo ou entregue. Só o gerente cancela esta comanda.";
+
+/**
+ * Resposta de um cancelamento. O botão só aparece para quem pode, então `forbidden` quer dizer que o
+ * preparo começou enquanto a tela estava aberta: a mensagem diz isso, e não só "você não pode".
+ */
+const fromCancel = (result: Result<unknown>, startedMessage: string): ApiResult => {
+  if (result.ok) return success(result.value);
+  const message = { forbidden: startedMessage, cancel_paid: STAFF_CANCEL_PAID_MESSAGE }[result.error as string];
+  return message ? error(result.error, { body: { error: result.error, message } }) : error(result.error);
+};
+
 export const setStaffTabStatus = async (store: Store, actor: StaffActor, tabId: string, body: unknown) => {
   const input = parseWith(tabStatusBody, body);
   if (!input?.to) return error("invalid_input");
-  return fromResult(await store.setTabStatus(tabId, input.to as TabStatus, actor, input.totalCents));
+  const to = input.to as TabStatus;
+  if (to === "canceled") {
+    return fromCancel(await store.cancelTab(tabId, input.reason as CancelReason | undefined, actor), TAB_STARTED_MESSAGE);
+  }
+  return fromResult(await store.setTabStatus(tabId, to, actor, input.totalCents));
+};
+
+/** Recusa o primeiro pedido de uma comanda, que continua aberta. */
+export const refuseStaffOrder = async (store: Store, actor: StaffActor, tabId: string, body: unknown) => {
+  const input = parseWith(refuseBody, body);
+  if (!input) return error("invalid_input");
+  return fromCancel(await store.refuseOrder(tabId, input.reason as CancelReason, actor), ERROR_MESSAGES.forbidden);
 };
 
 export const setStaffItemStatus = async (store: Store, actor: StaffActor, itemId: string, body: unknown) => {
-  const to = readTo(body);
-  return to ? fromResult(await store.setItemStatus(itemId, to as ItemStatus, actor)) : error("invalid_input");
+  const input = parseWith(statusBody, body);
+  if (!input?.to) return error("invalid_input");
+  const to = input.to as ItemStatus;
+  if (to === "canceled") {
+    return fromCancel(await store.setItemStatus(itemId, to, actor, input.reason as CancelReason | undefined), ITEM_STARTED_MESSAGE);
+  }
+  return fromResult(await store.setItemStatus(itemId, to, actor));
 };
+
+/** O garçom avisou a mesa que a cozinha recusou o item. */
+export const markStaffTableTold = async (store: Store, actor: StaffActor, itemId: string) =>
+  fromResult(await store.markTableTold(itemId, actor));
 
 export const setStaffCallStatus = async (store: Store, actor: StaffActor, callId: string, body: unknown) => {
   const to = readTo(body);

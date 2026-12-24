@@ -1,9 +1,11 @@
 "use client";
 
+import { AskFirst } from "@/components/ui/ask-first";
 import { BUTTON, CARD, COUNT, EMPTY } from "@/components/ui/styles";
 import { useNow } from "@/hooks/use-now";
-import { CALL_REASON_LABEL, STATION_LABEL } from "@/lib/labels";
-import { activeCalls, minutesSince, pendingApprovals, pickupQueue, statusSince } from "@/lib/selectors";
+import { REFUSAL_REASONS } from "@/lib/cancellation";
+import { CALL_REASON_LABEL, CANCEL_REASON_LABEL, STATION_LABEL } from "@/lib/labels";
+import { activeCalls, minutesSince, pendingApprovals, pickupQueue, refusedByKitchen, statusSince } from "@/lib/selectors";
 import type { SessionSnapshot } from "@/types/store";
 
 type Props = {
@@ -33,9 +35,10 @@ const Section = ({ title, count, children }: { title: string; count: number; chi
   </section>
 );
 
-/** O que o garçom precisa fazer agora: confirmar pedidos, levar itens e atender chamados. */
+/** O que o garçom precisa fazer agora: confirmar ou recusar pedidos, avisar o que a cozinha recusou, levar itens e atender chamados. */
 export const NowPanel = ({ sessions, busy, run }: Props) => {
   const approvals = pendingApprovals(sessions);
+  const refused = refusedByKitchen(sessions);
   const pickups = pickupQueue(sessions);
   const calls = activeCalls(sessions);
 
@@ -70,10 +73,50 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
               >
                 Confirmar comanda de {tab.customerName}
               </button>
+              <AskFirst
+                trigger="Recusar"
+                triggerLabel={`Recusar o pedido de ${tab.customerName} (${session.table.label})`}
+                triggerClassName={`${BUTTON.secondary} w-full`}
+                question={`Por que recusar o pedido de ${tab.customerName}? A comanda continua aberta.`}
+                choices={REFUSAL_REASONS.map((id) => ({ id, label: CANCEL_REASON_LABEL[id] }))}
+                busy={busy === tab.id}
+                onChoose={(reason) => run(tab.id, `/api/staff/tabs/${tab.id}/refuse`, { reason })}
+              />
             </li>
           ))}
         </ul>
       </Section>
+
+      {/* só aparece quando a cozinha recusa algo: é raro, e vazia só ocuparia a tela */}
+      {refused.length > 0 && (
+        <Section title="Avisar a mesa" count={refused.length}>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {refused.map(({ table, tabName, item }) => (
+              <li key={item.id} className={`${CARD} flex flex-col gap-3 border-danger p-4`}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="font-bold">
+                    Acabou: {item.quantity}× {item.nameSnapshot}
+                  </h3>
+                  <Waited since={statusSince(item)} />
+                </div>
+                <p className="text-sm">
+                  {table.label} · {tabName} ·{" "}
+                  <span className="text-muted">Já saiu da conta. Ofereça outra coisa.</span>
+                </p>
+                <button
+                  type="button"
+                  className={BUTTON.primary}
+                  aria-disabled={busy === item.id}
+                  onClick={() => run(item.id, `/api/staff/items/${item.id}/told`)}
+                  aria-label={`Avisei a ${table.label} que acabou ${item.nameSnapshot}`}
+                >
+                  Avisei a mesa
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Para retirar" count={pickups.length}>
         <ul className="grid gap-3 md:grid-cols-2">

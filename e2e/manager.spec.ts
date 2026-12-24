@@ -77,7 +77,7 @@ test("o gerente escolhe o período e baixa as planilhas", async ({ page, playwri
   expect(file.suggestedFilename()).toMatch(/^pede-ai-itens-\d{4}-\d{2}-\d{2}-a-\d{4}-\d{2}-\d{2}\.csv$/);
   const content = (await (await file.createReadStream()).toArray()).join("");
   const lines = content.replace(/^﻿/, "").trim().split("\r\n");
-  expect(lines[0]).toBe("Data;Hora;Mesa;Comanda;Item;Preparo;Quantidade;Preço unitário (R$);Total (R$);Situação");
+  expect(lines[0]).toBe("Data;Hora;Mesa;Comanda;Item;Preparo;Quantidade;Preço unitário (R$);Total (R$);Situação;Motivo do cancelamento");
   expect(lines[1]).toMatch(/;Mesa 3;Ana;Chope;Bar;2;13,00;26,00;/);
   expect(errors).toEqual([]);
 });

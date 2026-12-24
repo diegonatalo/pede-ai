@@ -22,27 +22,32 @@ const ITEM_RULES: Rules<ItemStatus> = {
   },
   sent: {
     preparing: ["kitchen", "manager"],
-    canceled: ["customer", ...STAFF],
+    // A cozinha recusa o que ainda não começou ("acabou").
+    canceled: ["customer", "kitchen", ...STAFF],
   },
   preparing: {
     ready: ["kitchen", "manager"],
     // A cozinha começou o item errado e devolve para a fila.
     sent: ["kitchen", "manager"],
-    canceled: STAFF,
+    // Com o preparo começado, há comida e dinheiro em jogo: só o gerente cancela.
+    canceled: ["manager"],
   },
   ready: {
     picked_up: STAFF,
     // Marcado como pronto sem querer.
     preparing: ["kitchen", "manager"],
-    canceled: STAFF,
+    canceled: ["manager"],
   },
   picked_up: {
     delivered: STAFF,
     // O garçom pegou o item da mesa errada e devolve ao balcão.
     ready: STAFF,
-    canceled: STAFF,
+    canceled: ["manager"],
   },
-  delivered: {},
+  delivered: {
+    // Sai da conta (prato com problema, cobrado errado).
+    canceled: ["manager"],
+  },
   canceled: {},
 };
 
@@ -50,13 +55,14 @@ const TAB_RULES: Rules<TabStatus> = {
   open: {
     bill_requested: ["customer", ...STAFF],
     paid: STAFF,
-    canceled: ["manager"],
+    // O garçom, só enquanto nada começou a ser preparado (ver `checkTabCancel` em lib/cancellation.ts).
+    canceled: STAFF,
   },
   bill_requested: {
     // Pediu a conta e resolveu pedir mais alguma coisa.
     open: ["customer", ...STAFF],
     paid: STAFF,
-    canceled: ["manager"],
+    canceled: STAFF,
   },
   paid: {
     // Marcada como paga por engano. Volta para a conta pedida, e não para aberta: falta receber.

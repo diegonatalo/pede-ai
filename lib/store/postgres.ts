@@ -195,6 +195,7 @@ const toItem = (row: typeof orderItems.$inferSelect): OrderItem => ({
   shares: row.shares,
   updatedAt: row.updatedAt,
   timeline: row.timeline,
+  ...(row.cancellation !== null && { cancellation: row.cancellation }),
 });
 
 const toCall = (row: typeof waiterCalls.$inferSelect): WaiterCall => ({
@@ -607,7 +608,14 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
           queries.push(
             tx
               .insert(orderItems)
-              .values(changes.items.map((item) => ({ ...item, sessionId, note: item.note ?? null })))
+              .values(
+                changes.items.map((item) => ({
+                  ...item,
+                  sessionId,
+                  note: item.note ?? null,
+                  cancellation: item.cancellation ?? null,
+                })),
+              )
               .onConflictDoUpdate({ target: orderItems.id, set: replaceAll(orderItems) }),
           );
         }
