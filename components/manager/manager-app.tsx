@@ -14,6 +14,7 @@ import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { TablesPanel } from "@/components/waiter/tables-panel";
 import { useStaffCommand } from "@/hooks/use-staff-command";
+import { useStaffOrder } from "@/hooks/use-staff-order";
 import { useStaffOverview } from "@/hooks/use-staff-overview";
 import { tableBoard } from "@/lib/selectors";
 import { TabBar, type TabItem } from "@/components/ui/tab-bar";
@@ -38,6 +39,7 @@ export const ManagerApp = () => {
   const { state, refresh } = useStaffOverview("manager");
   const [section, setSection] = useState<Section>("floor");
   const { busy, message, run } = useStaffCommand("manager", refresh);
+  const order = useStaffOrder("manager", refresh);
 
   if (state.status === "loading") {
     return (
@@ -74,13 +76,18 @@ export const ManagerApp = () => {
         role="manager"
         restaurantName={data.restaurant.name}
         personName={data.me?.name}
-        onLoggedOut={() => void refresh()}
+        onLoggedOut={() => {
+          order.reset();
+          void refresh();
+        }}
       />
       <div className="mx-auto w-full max-w-6xl md:px-4 md:pt-3">
         <TabBar
           layout="responsive"
           current={section}
           onSelect={(id) => {
+            // tocar em "Salão" com um pedido aberto volta às mesas (o rascunho fica)
+            if (id === section) order.close();
             setSection(id);
             window.scrollTo({ top: 0 });
           }}
@@ -100,7 +107,7 @@ export const ManagerApp = () => {
               {occupied} de {board.length} mesas ocupadas
               {billRequested > 0 && ` · ${billRequested} pedindo a conta`}
             </p>
-            <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} role="manager" />
+            <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} role="manager" menu={data.menu} order={order} />
           </div>
         )}
         {section === "report" && <ReportSection lastSeq={data.lastSeq} />}

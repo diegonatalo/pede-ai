@@ -11,6 +11,7 @@ import { useArrivalAnnouncer } from "@/hooks/use-arrival-announcer";
 import { useAttentionAlert } from "@/hooks/use-attention-alert";
 import { useStaffCommand } from "@/hooks/use-staff-command";
 import { useStaffOverview } from "@/hooks/use-staff-overview";
+import { useStaffOrder } from "@/hooks/use-staff-order";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { activeCalls, pendingApprovals, pickupQueue, refusedByKitchen, tableBoard, waiterAttention } from "@/lib/selectors";
 import { TabBar } from "@/components/ui/tab-bar";
@@ -22,6 +23,7 @@ export const WaiterApp = () => {
   const { state, refresh } = useStaffOverview("waiter");
   const [section, setSection] = useState<Section>("now");
   const { busy, message, run } = useStaffCommand("waiter", refresh);
+  const order = useStaffOrder("waiter", refresh);
 
   const sessions = state.status === "ready" ? state.data.sessions : [];
   const attention = waiterAttention(sessions);
@@ -88,7 +90,10 @@ export const WaiterApp = () => {
         soundOn={soundOn}
         onToggleSound={toggleSound}
         push
-        onLoggedOut={() => void refresh()}
+        onLoggedOut={() => {
+          order.reset();
+          void refresh();
+        }}
       />
 
       <div className="mx-auto w-full max-w-5xl md:px-4 md:pt-3">
@@ -96,6 +101,8 @@ export const WaiterApp = () => {
           layout="responsive"
           current={section}
           onSelect={(id) => {
+            // tocar em "Mesas" com um pedido aberto volta às mesas (o rascunho fica)
+            if (id === section) order.close();
             setSection(id);
             window.scrollTo({ top: 0 });
           }}
@@ -118,7 +125,7 @@ export const WaiterApp = () => {
         {section === "now" ? (
           <NowPanel sessions={data.sessions} busy={busy} run={(key, path, body) => void run(key, path, body)} />
         ) : (
-          <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} />
+          <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} menu={data.menu} order={order} />
         )}
       </main>
     </div>

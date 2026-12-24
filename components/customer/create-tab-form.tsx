@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { PeopleStepper } from "@/components/ui/people-stepper";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
 import { LIMITS } from "@/lib/store/input";
@@ -59,33 +60,7 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
           placeholder={mode === "self" ? "Ex.: Ana, ou Ana e Rui" : "Ex.: Vó Lúcia"}
         />
       </label>
-      <fieldset className="flex flex-col gap-2">
-        <legend className={LABEL}>Quantas pessoas nesta comanda?</legend>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className={BUTTON.icon}
-            aria-label="Uma pessoa a menos"
-            aria-disabled={people <= 1}
-            onClick={() => setPeople((value) => Math.max(1, value - 1))}
-          >
-            −
-          </button>
-          <output className="min-w-10 text-center text-xl font-bold" aria-live="polite">
-            {people}
-          </output>
-          <button
-            type="button"
-            className={BUTTON.icon}
-            aria-label="Uma pessoa a mais"
-            aria-disabled={people >= LIMITS.peopleCount}
-            onClick={() => setPeople((value) => Math.min(LIMITS.peopleCount, value + 1))}
-          >
-            +
-          </button>
-          <span className="text-sm text-muted">{people === 2 ? "Um casal, por exemplo" : null}</span>
-        </div>
-      </fieldset>
+      <PeopleStepper people={people} onChange={setPeople} />
       {message && (
         <p className="text-sm font-medium text-danger" role="alert">
           {message}

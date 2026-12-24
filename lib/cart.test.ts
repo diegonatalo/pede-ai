@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cartAnnouncement,
   cartCount,
   cartQuantity,
   cartReducer,
@@ -56,6 +57,14 @@ describe("contas do carrinho", () => {
     expect(cartCount(cart)).toBe(3);
     expect(cartTotal(cart, menu)).toBe(2600 + 5800);
     expect(cartQuantity(cart, "agua")).toBe(0);
+  });
+
+  it("descreve a mudança para o leitor de tela", () => {
+    const cart = apply({ type: "add", menuItemId: "chope" }, { type: "add", menuItemId: "chope" });
+    const named = menu.map((item) => ({ ...item, name: item.id === "chope" ? "Chope" : "Burrata" }));
+    expect(cartAnnouncement(cart, "chope", named).replace(/\s/g, " ")).toBe("Chope: 2 no pedido. Total R$ 26,00.");
+    expect(cartAnnouncement(cart, "burrata", named).replace(/\s/g, " ")).toBe("Burrata: 0 no pedido. Total R$ 26,00.");
+    expect(cartAnnouncement(cart, "fantasma", named)).toBe("");
   });
 
   it("monta as linhas sem observação vazia", () => {

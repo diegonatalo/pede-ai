@@ -7,6 +7,7 @@ import type { TabBill } from "@/lib/billing";
 import { checkItemCancel, checkTabCancel, itemsOrderedBy, reasonsFor } from "@/lib/cancellation";
 import { CANCEL_REASON_LABEL, cancellationLabel, ITEM_STATUS_LABEL, TAB_STATUS_LABEL } from "@/lib/labels";
 import { formatCents } from "@/lib/money";
+import { canOrder } from "@/lib/transitions";
 import type { CancelReason, OrderItem, Tab } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
 
@@ -53,7 +54,7 @@ const ItemLine = ({ item, session, where, role, busy, run }: ItemProps) => {
 };
 
 /** Cancelar a comanda inteira. Sem nada pedido, só confirma; com itens, o motivo vai em cada um. */
-const CancelTab = ({ tab, items, session, where, role, busy, run }: Omit<Props, "bill" | "tableLabel"> & { items: OrderItem[]; where: string }) => {
+const CancelTab = ({ tab, items, session, where, role, busy, run }: Pick<Props, "tab" | "session" | "role" | "busy" | "run"> & { items: OrderItem[]; where: string }) => {
   const check = checkTabCancel(session, tab, role);
   if (check === "tab_shared") {
     return (
@@ -101,10 +102,13 @@ type Props = {
   role: FloorRole;
   busy: string | null;
   run: Run;
+  /** Quantos itens já estão num pedido começado e não enviado. */
+  draftCount: number;
+  onOrder: () => void;
 };
 
-/** Uma comanda na mesa: situação e total, receber, e os itens com o que dá para cancelar. */
-export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run }: Props) => {
+/** Uma comanda na mesa: situação e total, lançar pedido, receber, e os itens com o que dá para cancelar. */
+export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftCount, onOrder }: Props) => {
   const detailsId = useId();
   const [open, setOpen] = useState(false);
   const where = `${tab.customerName} (${tableLabel})`;
@@ -137,6 +141,17 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run }: Prop
         >
           Ver comanda
         </button>
+        {canOrder(tab) && (
+          <button
+            type="button"
+            className={BUTTON.small}
+            data-order={tab.id}
+            onClick={onOrder}
+            aria-label={draftCount > 0 ? `Continuar pedido (${draftCount}) de ${where}` : `Lançar pedido de ${where}`}
+          >
+            {draftCount > 0 ? `Continuar pedido (${draftCount})` : "Lançar pedido"}
+          </button>
+        )}
         {payable && (
           <button
             type="button"
@@ -178,6 +193,20 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run }: Prop
                   </li>
                 ))}
               </ul>
+            )}
+            {tab.status === "bill_requested" && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted">A conta já foi pedida.</p>
+                <button
+                  type="button"
+                  className={BUTTON.smallGhost}
+                  aria-disabled={busy === tab.id}
+                  onClick={() => setStatus({ to: "open" })}
+                  aria-label={`Reabrir para pedir mais: comanda de ${where}`}
+                >
+                  Reabrir para pedir mais
+                </button>
+              </div>
             )}
             {payable && <CancelTab tab={tab} items={items} session={session} where={where} role={role} busy={busy} run={run} />}
           </div>
