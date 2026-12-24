@@ -15,6 +15,14 @@ describe("formatLegalDate", () => {
     expect(() => formatLegalDate("2026-13-01")).toThrow();
     expect(() => formatLegalDate("2026-01-00")).toThrow();
   });
+
+  it("recusa dia que o mês não tem", () => {
+    for (const date of ["2026-02-29", "2026-04-31", "2100-02-29", "2026-12-32"]) {
+      expect(() => formatLegalDate(date)).toThrow();
+    }
+    expect(formatLegalDate("2028-02-29")).toBe("29 de fevereiro de 2028");
+    expect(formatLegalDate("2026-12-31")).toBe("31 de dezembro de 2026");
+  });
 });
 
 describe("footerLinks", () => {
