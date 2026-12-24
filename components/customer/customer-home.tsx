@@ -3,6 +3,7 @@
 import { useId, useReducer, useRef, useState } from "react";
 import { BillView } from "@/components/customer/bill-view";
 import { CallWaiter } from "@/components/customer/call-waiter";
+import { CartBar } from "@/components/customer/cart-bar";
 import { CartView } from "@/components/customer/cart-view";
 import { CreateTabForm } from "@/components/customer/create-tab-form";
 import { MenuList } from "@/components/customer/menu-list";
@@ -13,9 +14,7 @@ import type { CustomerData } from "@/hooks/use-customer-view";
 import { useFixedBar } from "@/hooks/use-fixed-bar";
 import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
-import { cartCount, cartQuantity, cartReducer, cartToLines, cartTotal, type CartAction } from "@/lib/cart";
-import { cn } from "@/lib/cn";
-import { formatCents } from "@/lib/money";
+import { cartAnnouncement, cartReducer, cartToLines, type CartAction } from "@/lib/cart";
 import { newRequestId } from "@/lib/request-id";
 import { canOrder } from "@/lib/transitions";
 import { TabBar } from "@/components/ui/tab-bar";
@@ -44,9 +43,8 @@ export const CustomerHome = ({ data, refresh }: Props) => {
   const [cartStatus, setCartStatus] = useState("");
   const main = useRef<HTMLElement>(null);
   const focusAfter = useFocusAfter();
-  // cabeçalho grudado e botão "Ver pedido" fixo: o foco do teclado não fica escondido atrás deles
+  // cabeçalho grudado: o foco do teclado não fica escondido atrás dele
   const header = useFixedBar("top");
-  const cartBar = useFixedBar("bottom");
 
   /** O título da seção aberta (`<h2>` ou o `<h1>` do formulário), que recebe o foco ao trocar de seção. */
   const sectionHeading = () => {
@@ -59,17 +57,12 @@ export const CustomerHome = ({ data, refresh }: Props) => {
     dispatch(action);
     if (action.type !== "add" && action.type !== "decrement") return;
     const next = cartReducer(cart, action);
-    const item = menu.items.find((entry) => entry.id === action.menuItemId);
-    if (!item || next === cart) return;
-    setCartStatus(
-      `${item.name}: ${cartQuantity(next, item.id)} no pedido. Total ${formatCents(cartTotal(next, menu.items))}.`,
-    );
+    if (next !== cart) setCartStatus(cartAnnouncement(next, action.menuItemId, menu.items));
   };
 
   // A comanda escolhida pode ter sido fechada (conta pedida, paga): cai na primeira que aceita pedido.
   const activeTab =
     myTabs.find((tab) => tab.id === chosenTabId && canOrder(tab)) ?? myTabs.find((tab) => canOrder(tab)) ?? myTabs[0];
-  const count = cartCount(cart);
 
   const send = async () => {
     if (!activeTab) return;
@@ -232,18 +225,7 @@ export const CustomerHome = ({ data, refresh }: Props) => {
         )}
       </main>
 
-      {count > 0 && section === "menu" && (
-        <div ref={cartBar} className="fixed inset-x-0 bottom-16 z-20 px-4 md:bottom-20">
-          <button
-            type="button"
-            className={cn(BUTTON.primary, "mx-auto flex w-full max-w-xl justify-between")}
-            onClick={() => go("cart", true)}
-          >
-            <span>Ver pedido ({count})</span>
-            <span>{formatCents(cartTotal(cart, menu.items))}</span>
-          </button>
-        </div>
-      )}
+      {section === "menu" && <CartBar cart={cart} menu={menu} onReview={() => go("cart", true)} className="bottom-16 md:bottom-20" />}
 
       <TabBar
         current={section === "cart" || section === "new-tab" || section === "map" ? "menu" : section}

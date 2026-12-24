@@ -10,17 +10,23 @@ import { cartQuantity, type Cart, type CartAction } from "@/lib/cart";
 import { formatCents } from "@/lib/money";
 import type { Menu } from "@/types/store";
 
-type Props = { menu: Menu; cart: Cart; dispatch: (action: CartAction) => void };
+type Props = {
+  menu: Menu;
+  cart: Cart;
+  dispatch: (action: CartAction) => void;
+  /** Sem foto nem descrição, para a equipe, que já conhece o cardápio, rolar menos. */
+  compact?: boolean;
+};
 
 /** Busca sem acento e sem diferença de maiúsculas. */
 const normalize = (text: string) =>
   text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 /**
- * Cardápio do cliente, com busca. O botão de um item troca ("Adicionar" vira "−/quantidade/+"
+ * Cardápio para montar um pedido, com busca. O botão de um item troca ("Adicionar" vira "−/quantidade/+"
  * e volta ao zerar): o foco vai para o botão novo do mesmo item, e não cai no `<body>`.
  */
-export const MenuList = ({ menu, cart, dispatch }: Props) => {
+export const MenuList = ({ menu, cart, dispatch, compact = false }: Props) => {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const focusAfter = useFocusAfter();
@@ -84,7 +90,7 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
           <h2 id={`titulo-${category.id}`} className="mb-3 text-xl font-bold">
             {category.name}
           </h2>
-          <ul className="flex flex-col gap-3">
+          <ul className={cn("flex flex-col", compact ? "gap-2" : "gap-3")}>
             {items.map((item) => {
               const quantity = cartQuantity(cart, item.id);
               return (
@@ -92,64 +98,68 @@ export const MenuList = ({ menu, cart, dispatch }: Props) => {
                   key={item.id}
                   className={cn(CARD, "flex gap-3 p-3", quantity > 0 && "border-accent/50 ring-1 ring-accent/30")}
                 >
-                  <MenuPhoto
-                    src={item.photoUrl}
-                    alt={item.name}
-                    sizes="104px"
-                    className={cn("size-20 shrink-0 rounded-2xl sm:size-26", !item.available && "opacity-50 grayscale")}
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col">
+                  {!compact && (
+                    <MenuPhoto
+                      src={item.photoUrl}
+                      alt={item.name}
+                      sizes="104px"
+                      className={cn("size-20 shrink-0 rounded-2xl sm:size-26", !item.available && "opacity-50 grayscale")}
+                    />
+                  )}
+                  <div className={cn("min-w-0 flex-1", compact ? "grid grid-cols-[1fr_auto] items-center gap-x-3" : "flex flex-col")}>
                     <h3 className="leading-snug font-semibold">{item.name}</h3>
-                    {item.description && (
+                    {item.description && !compact && (
                       <p className="mt-0.5 line-clamp-2 text-sm text-muted">{item.description}</p>
                     )}
                     {/* quebra a linha em telas estreitas (320 px), em vez de rolar para o lado */}
-                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
-                      <p className="font-bold">{formatCents(item.priceCents)}</p>
-                      {!item.available ? (
-                        <span className={BADGE.neutral}>Esgotado</span>
-                      ) : quantity === 0 ? (
-                        <button
-                          type="button"
-                          className={BUTTON.smallPrimary}
-                          data-add={item.id}
-                          onClick={() => {
-                            dispatch({ type: "add", menuItemId: item.id });
-                            focusAfter(() => button("more", item.id));
-                          }}
-                          aria-label={`Adicionar ${item.name}`}
-                        >
-                          Adicionar
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
+                    <div className={compact ? "contents" : "mt-auto flex flex-wrap items-center justify-between gap-2 pt-2"}>
+                      <p className={compact ? "text-sm text-muted" : "font-bold"}>{formatCents(item.priceCents)}</p>
+                      <div className={cn(compact && "col-start-2 row-span-2 row-start-1")}>
+                        {!item.available ? (
+                          <span className={BADGE.neutral}>Esgotado</span>
+                        ) : quantity === 0 ? (
                           <button
                             type="button"
-                            className={BUTTON.iconSmall}
+                            className={BUTTON.smallPrimary}
+                            data-add={item.id}
                             onClick={() => {
-                              dispatch({ type: "decrement", menuItemId: item.id });
-                              // tirou o último: o "−" some e o foco volta ao "Adicionar"
-                              if (quantity === 1) focusAfter(() => button("add", item.id));
+                              dispatch({ type: "add", menuItemId: item.id });
+                              focusAfter(() => button("more", item.id));
                             }}
-                            aria-label={`Tirar um ${item.name}`}
+                            aria-label={`Adicionar ${item.name}`}
                           >
-                            −
+                            Adicionar
                           </button>
-                          <span className="min-w-6 text-center font-bold">
-                            {quantity}
-                            <span className="sr-only"> no carrinho</span>
-                          </span>
-                          <button
-                            type="button"
-                            className={BUTTON.iconAccent}
-                            data-more={item.id}
-                            onClick={() => dispatch({ type: "add", menuItemId: item.id })}
-                            aria-label={`Mais um ${item.name}`}
-                          >
-                            +
-                          </button>
-                        </div>
-                      )}
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              className={BUTTON.iconSmall}
+                              onClick={() => {
+                                dispatch({ type: "decrement", menuItemId: item.id });
+                                // tirou o último: o "−" some e o foco volta ao "Adicionar"
+                                if (quantity === 1) focusAfter(() => button("add", item.id));
+                              }}
+                              aria-label={`Tirar um ${item.name}`}
+                            >
+                              −
+                            </button>
+                            <span className="min-w-6 text-center font-bold">
+                              {quantity}
+                              <span className="sr-only"> no carrinho</span>
+                            </span>
+                            <button
+                              type="button"
+                              className={BUTTON.iconAccent}
+                              data-more={item.id}
+                              onClick={() => dispatch({ type: "add", menuItemId: item.id })}
+                              aria-label={`Mais um ${item.name}`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </li>

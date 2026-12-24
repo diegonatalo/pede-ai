@@ -1,8 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TablesPanel } from "@/components/waiter/tables-panel";
-import { RESTAURANT, TABLES } from "@/lib/seed-data";
+import { useStaffOrder } from "@/hooks/use-staff-order";
+import { MENU_CATEGORIES, MENU_ITEMS, RESTAURANT, TABLES } from "@/lib/seed-data";
 import { tableBoard } from "@/lib/selectors";
 import type { ItemStatus, Tab } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
@@ -44,16 +46,33 @@ const ana = (status: Tab["status"]): Tab => ({
 
 const board = (tabs: Tab[]) => tableBoard(TABLES.slice(0, 2), [snapshot(tabs)], RESTAURANT, { s1: "4821" });
 
+const menu = { categories: MENU_CATEGORIES, items: MENU_ITEMS };
+const refresh = async () => {};
+
+/** O salão com o lançamento de pedidos de verdade, como nas telas do garçom e do gerente. */
+const Panel = (props: Omit<ComponentProps<typeof TablesPanel>, "menu" | "order">) => (
+  <TablesPanel {...props} menu={menu} order={useStaffOrder(props.role ?? "waiter", refresh)} />
+);
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe("TablesPanel", () => {
   it("abre uma mesa livre", async () => {
     const run = vi.fn();
-    render(<TablesPanel board={board([ana("open")])} busy={null} run={run} />);
+    render(<Panel board={board([ana("open")])} busy={null} run={run} />);
     await userEvent.click(screen.getByRole("button", { name: "Abrir a Mesa 2" }));
     expect(run).toHaveBeenCalledWith("mesa-2", "/api/staff/sessions", { tableId: "mesa-2" });
   });
 
   it("mostra se a mesa está livre ou ocupada, sem a quantidade de lugares (que muda no dia a dia)", () => {
-    render(<TablesPanel board={board([ana("open")])} busy={null} run={vi.fn()} />);
+    render(<Panel board={board([ana("open")])} busy={null} run={vi.fn()} />);
     expect(screen.getByText("Ocupada")).toBeInTheDocument();
     expect(screen.getByText("Livre")).toBeInTheDocument();
     expect(screen.queryByText(/lugares/)).not.toBeInTheDocument();
@@ -61,7 +80,7 @@ describe("TablesPanel", () => {
 
   it("mostra o código, a comanda com o total e recebe", async () => {
     const run = vi.fn();
-    render(<TablesPanel board={board([ana("bill_requested")])} busy={null} run={run} />);
+    render(<Panel board={board([ana("bill_requested")])} busy={null} run={run} />);
     expect(screen.getByText("4821")).toBeInTheDocument();
     expect(screen.getByText(/pediram a conta/)).toBeInTheDocument();
     // 2 × 13,00 + 10% = 28,60
@@ -73,11 +92,11 @@ describe("TablesPanel", () => {
 
   it("só a tela do gerente desfaz um pagamento, em dois passos", async () => {
     const run = vi.fn();
-    const { rerender } = render(<TablesPanel board={board([ana("paid")])} busy={null} run={run} />);
+    const { rerender } = render(<Panel board={board([ana("paid")])} busy={null} run={run} />);
     const undo = { name: "Desfazer o pagamento de Ana (Mesa 1)" };
     expect(screen.queryByRole("button", undo)).not.toBeInTheDocument();
 
-    rerender(<TablesPanel board={board([ana("paid")])} busy={null} run={run} role="manager" />);
+    rerender(<Panel board={board([ana("paid")])} busy={null} run={run} role="manager" />);
     await userEvent.click(screen.getByRole("button", undo));
     expect(run).not.toHaveBeenCalled();
     const confirm = { name: "Confirmar: desfazer o pagamento de Ana (Mesa 1)" };
@@ -100,7 +119,7 @@ describe("TablesPanel", () => {
 
     it("o garçom cancela o item antes do preparo, com o motivo", async () => {
       const run = vi.fn();
-      render(<TablesPanel board={withItem("sent")} busy={null} run={run} />);
+      render(<Panel board={withItem("sent")} busy={null} run={run} />);
       expect(screen.queryByRole("button", cancelItem)).not.toBeInTheDocument();
       await openTab();
       await userEvent.click(screen.getByRole("button", cancelItem));
@@ -110,19 +129,19 @@ describe("TablesPanel", () => {
     });
 
     it("com o preparo começado, o garçom vê que só o gerente cancela", async () => {
-      const { rerender } = render(<TablesPanel board={withItem("preparing")} busy={null} run={vi.fn()} />);
+      const { rerender } = render(<Panel board={withItem("preparing")} busy={null} run={vi.fn()} />);
       await openTab();
       expect(screen.queryByRole("button", { name: /^Cancelar/ })).not.toBeInTheDocument();
       expect(screen.getByText(/Em preparo · Só o gerente cancela/)).toBeInTheDocument();
       expect(screen.getByText(/só o gerente cancela a comanda/)).toBeInTheDocument();
-      rerender(<TablesPanel board={withItem("preparing")} busy={null} run={vi.fn()} role="manager" />);
+      rerender(<Panel board={withItem("preparing")} busy={null} run={vi.fn()} role="manager" />);
       expect(screen.getByRole("button", cancelItem)).toBeInTheDocument();
       expect(screen.getByRole("button", cancelTab)).toBeInTheDocument();
     });
 
     it("o gerente tira da conta o item entregue", async () => {
       const run = vi.fn();
-      render(<TablesPanel board={withItem("delivered")} busy={null} run={run} role="manager" />);
+      render(<Panel board={withItem("delivered")} busy={null} run={run} role="manager" />);
       await openTab();
       await userEvent.click(screen.getByRole("button", { name: "Tirar da conta: Chope de Ana (Mesa 1)" }));
       await userEvent.click(screen.getByRole("button", { name: "Problema no prato" }));
@@ -130,7 +149,7 @@ describe("TablesPanel", () => {
     });
 
     it("não oferece cancelar o que já foi pago", async () => {
-      render(<TablesPanel board={withItem("delivered", [ana("paid")])} busy={null} run={vi.fn()} role="manager" />);
+      render(<Panel board={withItem("delivered", [ana("paid")])} busy={null} run={vi.fn()} role="manager" />);
       await openTab();
       expect(screen.getByText(/Já pago/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^(Cancelar|Tirar)/ })).not.toBeInTheDocument();
@@ -138,14 +157,14 @@ describe("TablesPanel", () => {
 
     it("cancela a comanda com o motivo, ou só confirma quando ela está vazia", async () => {
       const run = vi.fn();
-      const { rerender } = render(<TablesPanel board={withItem("sent")} busy={null} run={run} />);
+      const { rerender } = render(<Panel board={withItem("sent")} busy={null} run={run} />);
       await openTab();
       await userEvent.click(screen.getByRole("button", cancelTab));
       expect(screen.getByText(/O item dela sai junto/)).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Cliente desistiu" }));
       expect(run).toHaveBeenLastCalledWith("ana", "/api/staff/tabs/ana/status", { to: "canceled", reason: "changed_mind" });
 
-      rerender(<TablesPanel board={withItem("canceled")} busy={null} run={run} />);
+      rerender(<Panel board={withItem("canceled")} busy={null} run={run} />);
       await userEvent.click(screen.getByRole("button", { name: "Confirmar: cancelar a comanda de Ana (Mesa 1)" }));
       expect(run).toHaveBeenLastCalledWith("ana", "/api/staff/tabs/ana/status", { to: "canceled", reason: undefined });
     });
@@ -155,7 +174,7 @@ describe("TablesPanel", () => {
       const base = snapshot([ana("open"), bia]);
       const shares = [{ tabId: "ana", parts: 1 }, { tabId: "bia", parts: 1 }];
       const shared = tableBoard(TABLES.slice(0, 1), [{ ...base, items: [{ ...base.items[0], status: "sent", shares }] }], RESTAURANT, {});
-      render(<TablesPanel board={shared} busy={null} run={vi.fn()} role="manager" />);
+      render(<Panel board={shared} busy={null} run={vi.fn()} role="manager" />);
       await userEvent.click(screen.getByRole("button", { name: "Ver comanda de Bia (Mesa 1)" }));
       expect(screen.getByText("Parte de 2× Chope")).toBeInTheDocument();
       expect(screen.getByText(/antes refaça a divisão/)).toBeInTheDocument();
@@ -165,9 +184,123 @@ describe("TablesPanel", () => {
 
   it("fecha a mesa quando está tudo pago", async () => {
     const run = vi.fn();
-    render(<TablesPanel board={board([ana("paid")])} busy={null} run={run} />);
+    render(<Panel board={board([ana("paid")])} busy={null} run={run} />);
     expect(screen.queryByRole("button", { name: /^Marcar como paga/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Fechar a Mesa 1" }));
     expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
+  });
+});
+
+describe("TablesPanel: lançar pedido e abrir comanda", () => {
+  const LAUNCH = { name: "Lançar pedido de Ana (Mesa 1)" };
+  const bodies = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map(([url, init]) => [url, JSON.parse((init as RequestInit).body as string)] as const);
+
+  it("lança o pedido na comanda, volta às mesas e devolve o foco ao botão dela", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+    render(<Panel board={board([ana("open")])} busy={null} run={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", LAUNCH));
+    expect(screen.getByRole("heading", { name: "Pedido de Ana · Mesa 1" })).toHaveFocus();
+    // na versão da equipe não há foto nem descrição
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar Chope" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mais um Chope" }));
+    await userEvent.click(screen.getByRole("button", { name: /Ver pedido \(2\)/ }));
+    expect(screen.getByRole("heading", { name: "Confira o pedido" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Enviar pedido" }));
+
+    expect(await screen.findByText("Pedido de Ana (Mesa 1) enviado para o preparo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", LAUNCH)).toHaveFocus();
+    expect(bodies(spy)).toEqual([
+      [
+        "/api/staff/orders?role=waiter",
+        { tabId: "ana", lines: [{ menuItemId: "chope", quantity: 2 }], requestId: expect.stringMatching(/^[0-9a-f]{32}$/) },
+      ],
+    ]);
+  });
+
+  it("guarda o pedido pela metade ao voltar às mesas", async () => {
+    render(<Panel board={board([ana("open")])} busy={null} run={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", LAUNCH));
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar Chope" }));
+    await userEvent.click(screen.getByRole("button", { name: /Voltar às mesas/ }));
+    const resume = screen.getByRole("button", { name: "Continuar pedido (1) de Ana (Mesa 1)" });
+    expect(resume).toHaveFocus();
+    await userEvent.click(resume);
+    expect(screen.getByRole("button", { name: "Mais um Chope" })).toBeInTheDocument();
+  });
+
+  it("reenvia com o mesmo id depois de uma falha, e com outro se o anterior já tinha chegado", async () => {
+    const failure = (error: string, message: string) => Response.json({ error, message }, { status: 409 });
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(failure("conflict", "Tente de novo."))
+      .mockResolvedValueOnce(failure("order_already_sent", "Já chegou."))
+      .mockResolvedValueOnce(Response.json({}));
+    render(<Panel board={board([ana("open")])} busy={null} run={vi.fn()} role="manager" />);
+    await userEvent.click(screen.getByRole("button", LAUNCH));
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar Chope" }));
+    await userEvent.click(screen.getByRole("button", { name: /Ver pedido/ }));
+    const send = () => userEvent.click(screen.getByRole("button", { name: "Enviar pedido" }));
+    await send();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tente de novo.");
+    await send();
+    expect(await screen.findByText("Já chegou.")).toBeInTheDocument();
+    await send();
+    const sent = bodies(spy);
+    expect(sent.map(([url]) => url)).toEqual(Array(3).fill("/api/staff/orders?role=manager"));
+    const [first, second, third] = sent.map(([, body]) => body.requestId);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("avisa quando a mesa fechou com o pedido aberto", async () => {
+    const { rerender } = render(<Panel board={board([ana("open")])} busy={null} run={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", LAUNCH));
+    rerender(<Panel board={tableBoard(TABLES.slice(0, 2), [], RESTAURANT, {})} busy={null} run={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Esta mesa já foi fechada" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Voltar às mesas/ }));
+    expect(screen.getByRole("button", { name: "Abrir a Mesa 1" })).toBeInTheDocument();
+  });
+
+  it("só lança em comanda aberta; com a conta pedida, reabre antes", async () => {
+    const run = vi.fn();
+    render(<Panel board={board([ana("bill_requested")])} busy={null} run={run} />);
+    expect(screen.queryByRole("button", LAUNCH)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver comanda de Ana (Mesa 1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reabrir para pedir mais: comanda de Ana (Mesa 1)" }));
+    expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "open" });
+  });
+
+  it("abre uma comanda com nome e pessoas, e fecha o formulário", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ ...ana("open"), id: "vo" }));
+    render(<Panel board={board([])} busy={null} run={vi.fn()} />);
+    const trigger = { name: "Abrir comanda na Mesa 1" };
+    await userEvent.click(screen.getByRole("button", trigger));
+    const name = screen.getByLabelText("Nome da pessoa");
+    expect(name).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", trigger)).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", trigger));
+    await userEvent.type(screen.getByLabelText("Nome da pessoa"), "Vó Lúcia");
+    await userEvent.click(screen.getByRole("button", { name: "Uma pessoa a mais" }));
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    expect(await screen.findByRole("button", trigger)).toBeInTheDocument();
+    expect(bodies(spy)).toEqual([
+      ["/api/staff/tabs?role=waiter", { sessionId: "s1", customerName: "Vó Lúcia", peopleCount: 2 }],
+    ]);
+  });
+
+  it("mostra por que a comanda não abriu e mantém o que foi digitado", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ error: "table_full", message: "A mesa está cheia." }, { status: 409 }),
+    );
+    render(<Panel board={board([])} busy={null} run={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda na Mesa 1" }));
+    await userEvent.type(screen.getByLabelText("Nome da pessoa"), "Leo");
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("A mesa está cheia.");
+    expect(screen.getByLabelText("Nome da pessoa")).toHaveValue("Leo");
   });
 });

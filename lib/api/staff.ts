@@ -41,7 +41,7 @@ import {
 import { reportRows } from "@/lib/report-rows";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
 import type { CallStatus, CancelReason, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
-import type { Result, Store } from "@/types/store";
+import type { Result, Store, StoreError } from "@/types/store";
 
 /** Serviços das telas da equipe. A pessoa já foi conferida contra o cookie (ver `resolveStaffActor`). */
 
@@ -260,10 +260,20 @@ export const setStaffCallStatus = async (store: Store, actor: StaffActor, callId
   return to ? fromResult(await store.setCallStatus(callId, to as CallStatus, actor)) : error("invalid_input");
 };
 
+/** Os textos padrão falam com o cliente; aqui quem lê é quem está lançando o pedido. */
+export const STAFF_ORDER_MESSAGES: Partial<Record<StoreError, string>> = {
+  tab_closed: "A conta desta comanda já foi pedida ou fechada. Para lançar mais, volte às mesas e reabra a comanda.",
+  order_already_sent:
+    "O pedido que você tentou enviar antes já chegou. Volte às mesas, veja a comanda e deixe aqui só o que falta.",
+};
+
 export const placeStaffOrder = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
   const input = parseWith(orderBody, body);
   if (!input) return error("invalid_input");
-  return fromResult(await store.placeOrder(input, actor));
+  const result = await store.placeOrder(input, actor);
+  const message = result.ok ? undefined : STAFF_ORDER_MESSAGES[result.error];
+  if (!result.ok && message) return error(result.error, { body: { error: result.error, message } });
+  return fromResult(result);
 };
 
 export const setStaffItemShares = async (

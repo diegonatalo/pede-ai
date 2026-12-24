@@ -1,8 +1,9 @@
+import { formatCents } from "@/lib/money";
 import { LIMITS } from "@/lib/store/input";
 import type { Cents, MenuItem } from "@/types/domain";
 import type { OrderLineInput } from "@/types/store";
 
-/** Carrinho do cliente antes de enviar o pedido. Uma linha por item do cardápio. */
+/** Carrinho (do cliente ou da equipe) antes de enviar o pedido. Uma linha por item do cardápio. */
 export type CartLine = { menuItemId: string; quantity: number; note: string };
 
 export type Cart = CartLine[];
@@ -66,4 +67,10 @@ export const cartToLines = (cart: Cart): OrderLineInput[] =>
 export const unavailableInCart = (cart: Cart, menu: Pick<MenuItem, "id" | "available">[]) => {
   const available = new Map(menu.map((item) => [item.id, item.available]));
   return cart.filter((entry) => available.get(entry.menuItemId) !== true).map((entry) => entry.menuItemId);
+};
+
+/** O que mudou no carrinho, para o leitor de tela: "Chope: 2 no pedido. Total R$ 26,00." */
+export const cartAnnouncement = (cart: Cart, menuItemId: string, menu: Pick<MenuItem, "id" | "name" | "priceCents">[]) => {
+  const item = menu.find((entry) => entry.id === menuItemId);
+  return item ? `${item.name}: ${cartQuantity(cart, item.id)} no pedido. Total ${formatCents(cartTotal(cart, menu))}.` : "";
 };

@@ -10,6 +10,7 @@ import { LIMITS } from "@/lib/store/input";
 import type { Menu } from "@/types/store";
 
 type Props = {
+  title?: string;
   menu: Menu;
   cart: Cart;
   dispatch: (action: CartAction) => void;
@@ -21,7 +22,7 @@ type Props = {
   onBack: () => void;
 };
 
-export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending, message, onSend, onBack }: Props) => {
+export const CartView = ({ title: heading = "Seu pedido", menu, cart, dispatch, tabName, needsApproval, sending, message, onSend, onBack }: Props) => {
   const titleId = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const focusAfter = useFocusAfter();
@@ -47,7 +48,7 @@ export const CartView = ({ menu, cart, dispatch, tabName, needsApproval, sending
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>
       <div>
         <h2 ref={title} id={titleId} tabIndex={-1} className="text-xl font-bold">
-          Seu pedido
+          {heading}
         </h2>
         <p className="text-sm text-muted">Vai para a comanda de {tabName}.</p>
       </div>

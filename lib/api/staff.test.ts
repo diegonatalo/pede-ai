@@ -19,6 +19,7 @@ import {
   resetTeamPin,
   resolveStaffActor,
   setAvailability,
+  STAFF_ORDER_MESSAGES,
   setStaffCallStatus,
   setStaffItemShares,
   setStaffItemStatus,
@@ -377,6 +378,19 @@ describe("fluxo da equipe", () => {
       { tabId: other.id, parts: 1 },
     ];
     expect((await setStaffItemShares(store, "waiter", item.id, { shares })).status).toBe(200);
+  });
+
+  it("ao lançar numa comanda com a conta pedida, diz à equipe para reabrir; reaberta, aceita", async () => {
+    const store = createMemoryStore();
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Vó", peopleCount: 1 }))
+      .body as Tab;
+    const place = () => placeStaffOrder(store, "waiter", { tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] });
+    expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "bill_requested" })).status).toBe(200);
+    const refused = await place();
+    expect(refused).toMatchObject({ status: 409, body: { error: "tab_closed", message: STAFF_ORDER_MESSAGES.tab_closed } });
+    expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "open" })).status).toBe(200);
+    expect((await place()).status).toBe(200);
   });
 
   it("valida o corpo dos comandos", async () => {

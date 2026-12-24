@@ -159,6 +159,21 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expect(page.getByRole("group", { name: /^Por que cancelar/ })).toHaveCount(2);
         await check(page, /^Garçom/, colorScheme);
       });
+      await test.step("garçom: abrir comanda", async () => {
+        await page.getByRole("button", { name: "Abrir comanda na Mesa 3" }).click();
+        await expect(page.getByLabel("Nome da pessoa")).toBeFocused();
+        await check(page, /^Garçom/, colorScheme);
+      });
+      await test.step("garçom: lançar pedido", async () => {
+        await page.getByRole("button", { name: "Lançar pedido de Lia (Mesa 3)" }).click();
+        await page.getByRole("button", { name: "Adicionar Chope" }).click();
+        await check(page, /^Garçom/, colorScheme);
+        await page.getByRole("button", { name: /Ver pedido/ }).click();
+        await expect(page.getByRole("heading", { name: "Confira o pedido" })).toBeFocused();
+        await check(page, /^Garçom/, colorScheme);
+        await page.getByRole("button", { name: /Voltar às mesas/ }).click();
+        await check(page, /^Garçom/, colorScheme);
+      });
       await test.step("garçom: recusar o pedido", async () => {
         await page.getByRole("button", { name: "Agora" }).click();
         await page.getByRole("button", { name: "Recusar o pedido de Rui (Mesa 3)" }).click();
@@ -271,6 +286,13 @@ test.describe("em 320 × 640", () => {
     await page.getByRole("button", { name: `Ver comanda de ${name} (Mesa 1)` }).click();
     await page.getByRole("button", { name: `Cancelar: Lasanha à bolonhesa de ${name} (Mesa 1)` }).click();
     await page.getByRole("button", { name: `Cancelar comanda de ${name} (Mesa 1)` }).click();
+    await page.getByRole("button", { name: "Abrir comanda na Mesa 1" }).click();
+    await expectNoHorizontalScroll(page);
+    await page.getByRole("button", { name: `Lançar pedido de ${name} (Mesa 1)` }).click();
+    await page.getByRole("button", { name: "Adicionar Chope" }).click();
+    await expectNoHorizontalScroll(page);
+    await page.getByRole("button", { name: /Ver pedido/ }).click();
+    await expect(page.getByRole("heading", { name: "Confira o pedido" })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.goto(restaurant.screen("cozinha"));
     await expect(page.getByRole("heading", { level: 1, name: /^Cozinha e bar/ })).toBeVisible();
