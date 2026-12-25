@@ -1136,6 +1136,18 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.createStaff({ name: "Zé", role: "customer" as "waiter" }, manager))).toBe("invalid_input");
     });
 
+    it("encerra as próprias telas em todos os aparelhos sem trocar o PIN", async () => {
+      const { store } = setup();
+      const manager = { role: "manager" as const, staffId: "staff-demo-manager" };
+      const { member, pin } = unwrap(await store.createStaff({ name: "Dona", role: "manager" }, manager));
+      const self = { role: "manager" as const, staffId: member.id };
+      expect(unwrap(await store.endOwnSeats(self)).pinVersion).toBe(1);
+      expect((await store.getStaffMember(member.id))?.pinVersion).toBe(1);
+      expect(unwrap(await store.verifyStaffPin(member.id, pin)).pinVersion).toBe(1);
+      expect((await store.getStaffMember("staff-demo-manager"))?.pinVersion).toBe(0);
+      expect(errorOf(await store.endOwnSeats("manager"))).toBe("not_found");
+    });
+
     it("troca o PIN: o antigo para de funcionar e a versão do PIN sobe", async () => {
       const { store } = setup(["111222", "333444", "555666"]);
       const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));

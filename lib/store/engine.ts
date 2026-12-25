@@ -667,6 +667,14 @@ export const createStore = (
       return fail("conflict");
     },
 
+    async endOwnSeats(actor) {
+      const staffId = staffIdOf(actor);
+      const member = staffId ? await repo.findStaffById(staffId) : null;
+      if (!member) return fail("not_found");
+      await repo.bumpStaffVersion(member.id, event("staff_updated", actor, member.id));
+      return ok({ ...member, pinVersion: member.pinVersion + 1 });
+    },
+
     async unlockStaff(staffId, actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const member = await repo.findStaffById(staffId);

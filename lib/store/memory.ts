@@ -297,6 +297,13 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       return true;
     },
 
+    async bumpStaffVersion(staffId, event) {
+      const entry = state().staff.find((candidate) => candidate.member.id === staffId);
+      if (!entry) return;
+      entry.member.pinVersion += 1;
+      push(event);
+    },
+
     async deleteStaff(staffId, event) {
       const current = state();
       current.staff = current.staff.filter((entry) => entry.member.id !== staffId);

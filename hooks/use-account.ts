@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { apiRequest } from "@/lib/api-client";
 import { authClient } from "@/lib/auth/client";
 
 /** `termsVersion`: versão dos termos que o dono aceitou (`null` se nunca aceitou). */
@@ -34,6 +35,8 @@ export const useAccount = () => {
   }, []);
 
   const signOut = useCallback(async () => {
+    // antes, com a sessão ainda valendo: a tela do gerente do dono sai junto neste aparelho
+    await apiRequest("/api/account/leave", { method: "POST", body: {} });
     await authClient.signOut();
     setState({ status: "guest" });
   }, []);

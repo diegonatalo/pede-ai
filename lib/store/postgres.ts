@@ -789,6 +789,16 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       }
     },
 
+    async bumpStaffVersion(staffId, event) {
+      await atomic(db, (tx) => [
+        tx
+          .update(staffMembers)
+          .set({ pinVersion: sql`${staffMembers.pinVersion} + 1` })
+          .where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),
+        ...appendEvent(tx, event),
+      ] as const);
+    },
+
     async deleteStaff(staffId, event) {
       await atomic(db, (tx) => [
         tx.delete(staffMembers).where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),

@@ -238,6 +238,8 @@ export type Store = {
   /** Cadastra a pessoa e devolve o PIN gerado, que só aparece desta vez. */
   createStaff(input: { name: string; role: StaffRole }, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   resetStaffPin(staffId: string, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
+  /** Encerra as telas em que a própria pessoa entrou, em todos os aparelhos. O PIN continua o mesmo. */
+  endOwnSeats(actor: Actor): Promise<Result<StaffMember>>;
   setStaffActive(staffId: string, active: boolean, actor: Actor): Promise<Result<StaffMember>>;
   /**
    * Tira da equipe, de vez, quem já foi desativado (LGPD): apaga nome, papel e PIN. Os eventos
@@ -374,6 +376,8 @@ export type Repository = {
    * bloqueio dela são zerados. `false` se o PIN novo já é de outra pessoa.
    */
   updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
+  /** Sobe a versão do PIN sem trocar o PIN: os cookies de antes deixam de valer. */
+  bumpStaffVersion(staffId: string, event: NewEvent): Promise<void>;
   /** Apaga a pessoa (nome, papel, chave do PIN e erros). Os eventos guardam só o id dela. */
   deleteStaff(staffId: string, event: NewEvent): Promise<void>;
   /** Soma um PIN errado da pessoa, numa operação só (não trava nada). */

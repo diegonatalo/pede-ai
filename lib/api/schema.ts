@@ -87,6 +87,8 @@ export const newRestaurantBody = z.object({ name: z.string(), slug: z.string() }
 
 export const slugBody = z.object({ slug: z.string() });
 
+export const leaveBody = z.object({ everywhere: z.boolean().optional() });
+
 export const confirmBody = z.object({ confirm: z.string() });
 
 export const endpointBody = z.object({ endpoint: z.string() });

@@ -5,6 +5,7 @@ import {
   deleteOwnRestaurant,
   enterAsOwner,
   exportAccountData,
+  leaveOwnerSeats,
   listOwnRestaurants,
   type AccountDeps,
 } from "@/lib/api/account";
@@ -13,6 +14,7 @@ import { setTeamActive } from "@/lib/api/staff";
 import { MAX_RESTAURANTS_PER_OWNER } from "@/lib/restaurant-template";
 import { createStore } from "@/lib/store/engine";
 import { createMemoryRegistry, createMemoryRepository, createMemoryWorld } from "@/lib/store/memory";
+import type { Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-19T20:00:00.000Z");
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
@@ -105,6 +107,51 @@ describe("dono entra como gerente", () => {
       "restaurant_not_found",
     );
     expect(errorOf(await enterAsOwner(registry, storeFor, ANA, null, {}, NOW))).toBe("restaurant_not_found");
+  });
+
+  describe("ao sair da conta", () => {
+    const entered = async () => {
+      const context = await withRestaurant();
+      const { registry, storeFor, restaurantId } = context;
+      const before = {
+        seats: {
+          "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
+          "demo:manager": { id: "staff-demo-manager", name: "Gerente da demo" },
+        },
+        exp: NOW,
+      };
+      const { staff } = await enterAsOwner(registry, storeFor, ANA, before, { slug: "cantina" }, NOW);
+      return { ...context, before, identity: staff ?? null, key: `${restaurantId}:manager` };
+    };
+    const versionOf = async (store: Store, restaurantId: string) =>
+      (await store.getStaffMember(`${restaurantId}-owner`))?.pinVersion;
+
+    it("tira deste aparelho só a tela do gerente do dono", async () => {
+      const { registry, storeFor, restaurantId, identity, before, key } = await entered();
+      expect(identity?.seats).toHaveProperty([key]);
+      const left = await leaveOwnerSeats(registry, storeFor, ANA, identity, {});
+      expect(left.staff?.seats).toEqual(before.seats);
+      expect(await versionOf(storeFor(restaurantId), restaurantId)).toBe(0);
+
+      // sem mais nenhuma tela, o cookie é apagado; sem cookie, não há o que mudar
+      const seat = { [key]: { id: `${restaurantId}-owner`, name: "Ana" } };
+      expect((await leaveOwnerSeats(registry, storeFor, ANA, { seats: seat, exp: NOW }, {})).staff).toBeNull();
+      expect((await leaveOwnerSeats(registry, storeFor, ANA, null, {})).staff).toBeUndefined();
+    });
+
+    it("não mexe na tela de outro gerente, nem na de outra conta", async () => {
+      const { registry, storeFor, identity, key } = await entered();
+      const other = { seats: { [key]: { id: "gerente-contratado", name: "Rui" } }, exp: NOW };
+      expect((await leaveOwnerSeats(registry, storeFor, ANA, other, {})).staff).toEqual(other);
+      expect((await leaveOwnerSeats(registry, storeFor, RUI, identity, { everywhere: true })).staff).toEqual(identity);
+    });
+
+    it("de todos os aparelhos, derruba a tela do dono também nos outros", async () => {
+      const { registry, storeFor, restaurantId, identity } = await entered();
+      await leaveOwnerSeats(registry, storeFor, ANA, identity, { everywhere: true });
+      expect(await versionOf(storeFor(restaurantId), restaurantId)).toBe(1);
+      expect(errorOf(await leaveOwnerSeats(registry, storeFor, ANA, identity, { everywhere: "sim" }))).toBe("invalid_input");
+    });
   });
 
   it("o dono não pode ser desativado pela equipe", async () => {
