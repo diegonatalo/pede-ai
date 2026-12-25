@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { PeopleStepper } from "@/components/ui/people-stepper";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
 import { useApi } from "@/hooks/use-restaurant";
+import { newRequestId } from "@/lib/request-id";
 import { LIMITS } from "@/lib/store/input";
 import type { Tab } from "@/types/domain";
 
@@ -22,6 +23,9 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
 
+  // guardado até o servidor confirmar: tentar de novo depois de uma queda não abre outra comanda
+  const requestId = useRef<string | null>(null);
+
   const blocked = sending || !name.trim();
 
   const submit = async (event: FormEvent) => {
@@ -29,11 +33,13 @@ export const CreateTabForm = ({ mode, onCreated, onCancel }: Props) => {
     if (blocked) return;
     setSending(true);
     setMessage("");
+    requestId.current ??= newRequestId();
     const response = await apiRequest<Tab>("/api/customer/tabs", {
       method: "POST",
-      body: { customerName: name, peopleCount: people },
+      body: { customerName: name, peopleCount: people, requestId: requestId.current },
     });
     setSending(false);
+    if (response.ok) requestId.current = null;
     if (response.ok) onCreated(response.data);
     else setMessage(response.message);
   };

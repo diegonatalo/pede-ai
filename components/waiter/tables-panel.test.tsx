@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TablesPanel } from "@/components/waiter/tables-panel";
 import { useStaffOrder } from "@/hooks/use-staff-order";
+import { REQUEST_ID } from "@/lib/request-id";
 import { MENU_CATEGORIES, MENU_ITEMS, RESTAURANT, TABLES } from "@/lib/seed-data";
 import { tableBoard } from "@/lib/selectors";
 import type { ItemStatus, Tab } from "@/types/domain";
@@ -308,8 +309,32 @@ describe("TablesPanel: lançar pedido e abrir comanda", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
     expect(await screen.findByRole("button", trigger)).toBeInTheDocument();
     expect(bodies(spy)).toEqual([
-      ["/api/staff/tabs?role=waiter", { sessionId: "s1", customerName: "Vó Lúcia", peopleCount: 2 }],
+      [
+        "/api/staff/tabs?role=waiter",
+        { sessionId: "s1", customerName: "Vó Lúcia", peopleCount: 2, requestId: expect.stringMatching(REQUEST_ID) },
+      ],
     ]);
+  });
+
+  it("tentar de novo manda o mesmo id; a comanda seguinte ganha outro", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockImplementation(async () => Response.json({ ...ana("open"), id: "vo" }));
+    render(<Panel board={board([])} busy={null} run={vi.fn()} />);
+    const openWith = async (name: string) => {
+      await userEvent.click(await screen.findByRole("button", { name: "Abrir comanda na Mesa 1" }));
+      await userEvent.type(screen.getByLabelText("Nome da pessoa"), name);
+      await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    };
+    await openWith("Vó");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão");
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    await openWith("Leo");
+    await screen.findByRole("button", { name: "Abrir comanda na Mesa 1" });
+    const [first, again, next] = bodies(spy).map(([, body]) => body.requestId);
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
   });
 
   it("mostra por que a comanda não abriu e mantém o que foi digitado", async () => {

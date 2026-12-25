@@ -181,8 +181,12 @@ export type Store = {
    */
   getPrepStats(): Promise<PrepStats>;
 
+  /**
+   * Com `requestId` (sorteado no celular), reenviar a mesma criação devolve a comanda que já foi gravada,
+   * com o nome e as pessoas do último envio enquanto ela não tem pedido.
+   */
   createTab(
-    input: { sessionId: string; customerName: string; peopleCount: number },
+    input: { sessionId: string; customerName: string; peopleCount: number; requestId?: string },
     actor: Actor,
   ): Promise<Result<Tab>>;
   approveTab(tabId: string, actor: Actor): Promise<Result<Tab>>;

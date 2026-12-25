@@ -68,7 +68,7 @@ export const useStaffOrder = (role: Extract<StaffRole, "waiter" | "manager">, re
   };
 
   /** Abre a comanda e devolve o id dela, ou a mensagem do que deu errado. */
-  const createTab = async (input: { sessionId: string; customerName: string; peopleCount: number }) => {
+  const createTab = async (input: { sessionId: string; customerName: string; peopleCount: number; requestId: string }) => {
     setNotice("");
     const response = await apiRequest<Tab>(`/api/staff/tabs?role=${role}`, { method: "POST", body: input });
     await refresh();

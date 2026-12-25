@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { roleOf, staffIdOf } from "@/lib/actor";
 import { isStaffRole } from "@/lib/api/identity";
 import { isPartlyPaid, payBill, validateShares } from "@/lib/billing";
@@ -107,6 +108,14 @@ const sameLines = (items: OrderItem[], lines: OrderLineInput[]) =>
     const line = lines[index];
     return menuItemId === line.menuItemId && quantity === line.quantity && note === cleanOptionalText(line.note, LIMITS.note);
   });
+
+/**
+ * Id da comanda a partir do id do envio: o reenvio cai na mesma linha, sem coluna nova. É um hash com a
+ * mesa, e não o próprio `requestId`, para ninguém escolher o id de uma comanda que já existe; e o
+ * `requestId` nunca sai do celular que o sorteou, então ninguém chega à comanda de outra pessoa com ele.
+ */
+const tabIdFor = (sessionId: string, requestId: string) =>
+  createHash("sha256").update(`tab:${sessionId}:${requestId}`).digest("hex").slice(0, 32);
 
 /** Resultado de um comando sobre a mesa: o que devolver e, se deu certo, o que gravar. */
 type Outcome<T> =
@@ -314,13 +323,22 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const customerName = cleanText(input.customerName, LIMITS.customerName);
         if (!customerName || !isIntInRange(input.peopleCount, 1, LIMITS.peopleCount)) return { result: fail("invalid_input") };
+        // Antes dos limites: o reenvio de uma comanda que já entrou não abre outra.
+        const id = input.requestId ? tabIdFor(record.session.id, input.requestId) : newId();
+        const sent = record.tabs.find((tab) => tab.id === id);
+        if (sent) {
+          const same = sent.customerName === customerName && sent.peopleCount === input.peopleCount;
+          if (same || sent.status !== "open" || record.orders.some((order) => order.tabId === id)) return { result: ok(sent) };
+          const fixed: Tab = { ...sent, customerName, peopleCount: input.peopleCount };
+          return { result: ok(fixed), changes: { tabs: [fixed] }, event: event("tab_status_changed", actor, id, record.session.id) };
+        }
         const openTabs = record.tabs.filter((tab) => tab.status === "open" || tab.status === "bill_requested");
         // O cliente para no limite dos celulares; a equipe tem um teto maior (ver LIMITS).
         if (can(actor, STAFF)) {
           if (openTabs.length >= LIMITS.openTabsPerSessionStaff) return { result: fail("table_full") };
         } else if (openTabs.length >= LIMITS.openTabsPerSession) return { result: fail("too_many_tabs") };
         const tab: Tab = {
-          id: newId(),
+          id,
           sessionId: record.session.id,
           customerName,
           peopleCount: input.peopleCount,

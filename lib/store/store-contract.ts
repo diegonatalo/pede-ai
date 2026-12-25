@@ -222,6 +222,47 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       );
       expect(forGrandma.approved).toBe(true);
     });
+
+    describe("comanda reenviada pelo celular", () => {
+      const requestId = "0123456789abcdef0123456789abcdef";
+      const tabsNamed = async (store: Store, sessionId: string, name: string) =>
+        unwrap(await store.getSessionSnapshot(sessionId)).tabs.filter((tab) => tab.customerName === name);
+
+      it("devolve a mesma comanda, também com dois envios ao mesmo tempo, sem registrar outro evento", async () => {
+        const { store, session } = await openTable();
+        const input = { sessionId: session.id, customerName: "Bia", peopleCount: 2, requestId };
+        const [first, twin] = await Promise.all([store.createTab(input, "customer"), store.createTab(input, "customer")]);
+        const created = unwrap(first);
+        expect(unwrap(twin)).toEqual(created);
+        const { lastSeq } = await store.getEvents(0);
+        expect(unwrap(await store.createTab(input, "customer"))).toEqual(created);
+        expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
+        expect(await tabsNamed(store, session.id, "Bia")).toHaveLength(1);
+        // o id não é o que o celular mandou: ninguém escolhe o id de uma comanda
+        expect(created.id).not.toContain(requestId);
+      });
+
+      it("fica com o nome e as pessoas do último envio, até ter pedido", async () => {
+        const { store, session } = await openTable();
+        const send = async (customerName: string, peopleCount: number) =>
+          unwrap(await store.createTab({ sessionId: session.id, customerName, peopleCount, requestId }, "customer"));
+        const first = await send("Bia", 1);
+        const fixed = await send("Bia e Leo", 2);
+        expect(fixed).toEqual({ ...first, customerName: "Bia e Leo", peopleCount: 2 });
+        unwrap(await store.placeOrder({ tabId: first.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "customer"));
+        expect(await send("Outro nome", 5)).toEqual(fixed);
+        expect(unwrap(await store.getSessionSnapshot(session.id)).tabs).toHaveLength(3);
+      });
+
+      it("o mesmo id em outra mesa, ou ids diferentes, são comandas diferentes", async () => {
+        const { store, session } = await openTable();
+        const other = unwrap(await store.openSession("mesa-5", "654321", "waiter"));
+        const create = async (sessionId: string, id: string) =>
+          unwrap(await store.createTab({ sessionId, customerName: "Bia", peopleCount: 1, requestId: id }, "customer")).id;
+        const ids = [await create(session.id, requestId), await create(other.id, requestId), await create(session.id, "f".repeat(32))];
+        expect(new Set(ids).size).toBe(3);
+      });
+    });
   });
 
   describe("pedidos", () => {

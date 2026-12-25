@@ -5,6 +5,7 @@ import { PeopleStepper } from "@/components/ui/people-stepper";
 import { BUTTON, INPUT, LABEL, PANEL } from "@/components/ui/styles";
 import { useFocusAfter } from "@/hooks/use-focus-after";
 import type { StaffOrder } from "@/hooks/use-staff-order";
+import { newRequestId } from "@/lib/request-id";
 import { LIMITS } from "@/lib/store/input";
 
 type Props = { sessionId: string; tableLabel: string; createTab: StaffOrder["createTab"] };
@@ -16,6 +17,8 @@ type Props = { sessionId: string; tableLabel: string; createTab: StaffOrder["cre
 export const NewTabForm = ({ sessionId, tableLabel, createTab }: Props) => {
   const root = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
+  // guardado até o servidor confirmar: tentar de novo depois de uma queda não abre outra comanda
+  const requestId = useRef<string | null>(null);
   const focusAfter = useFocusAfter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -29,6 +32,7 @@ export const NewTabForm = ({ sessionId, tableLabel, createTab }: Props) => {
     setName("");
     setPeople(1);
     setMessage("");
+    requestId.current = null;
     focusAfter(() => root.current?.querySelector<HTMLElement>(next ? "input" : "button"));
   };
 
@@ -39,7 +43,8 @@ export const NewTabForm = ({ sessionId, tableLabel, createTab }: Props) => {
     setBusy(true);
     setMessage("");
     try {
-      const result = await createTab({ sessionId, customerName: name, peopleCount: people });
+      requestId.current ??= newRequestId();
+      const result = await createTab({ sessionId, customerName: name, peopleCount: people, requestId: requestId.current });
       if (!result.ok) return setMessage(result.message);
       toggle(false);
       const trigger = () => root.current?.querySelector<HTMLElement>("button");

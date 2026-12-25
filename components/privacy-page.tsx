@@ -217,8 +217,8 @@ export const PrivacyPage = () => (
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <code>pede-ai-customer</code>: mantém o cliente na mesa e nas comandas dele. Dura até 12 horas e é
-                apagado quando a mesa fecha.
+                <code>pede-ai-customer</code>: mantém o cliente na mesa e nas comandas dele, e guarda as das
+                últimas mesas em que ele esteve, para o caso de voltar. Dura até 12 horas; a mesa que fecha sai dele.
               </li>
               <li>
                 <code>pede-ai-staff</code>: mantém a pessoa da equipe na tela em que entrou com o PIN. Dura até 12 horas

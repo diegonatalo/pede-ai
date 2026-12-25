@@ -32,7 +32,11 @@ export const parseAfter = (value: string | null): number => parseWith(afterSchem
 
 export const joinBody = z.object({ code: z.string() });
 
-export const newTabBody = z.object({ customerName: z.string(), peopleCount: z.number() });
+export const newTabBody = z.object({
+  customerName: z.string(),
+  peopleCount: z.number(),
+  requestId: z.string().regex(REQUEST_ID).optional(),
+});
 
 export const staffTabBody = newTabBody.extend({ sessionId: z.string() });
 
@@ -104,7 +108,9 @@ export const parseSubscription = (value: unknown): { endpoint: string; p256dh: s
 
 // --- Cookies ---
 
-const customerIdentitySchema = z.object({ sessionId: z.string(), tabIds: z.array(z.string()), exp: z.number() });
+const tableTabsSchema = z.object({ sessionId: z.string(), tabIds: z.array(z.string()) });
+
+const customerIdentitySchema = tableTabsSchema.extend({ previous: z.array(tableTabsSchema).optional(), exp: z.number() });
 
 /** Lê o conteúdo do cookie do cliente; `null` se estiver malformado ou vencido. */
 export const parseCustomerIdentity = (value: unknown, nowMs: number): CustomerIdentity | null => {

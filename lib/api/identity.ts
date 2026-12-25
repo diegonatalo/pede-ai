@@ -4,8 +4,35 @@ export type { StaffRole };
 
 export const STAFF_ROLES: readonly StaffRole[] = ["kitchen", "waiter", "manager"];
 
-/** Aparelho do cliente: a mesa em que entrou e as comandas que abriu nela. */
-export type CustomerIdentity = { sessionId: string; tabIds: string[]; exp: number };
+/** Uma mesa (sessão) em que o aparelho entrou e as comandas que abriu nela. */
+export type TableTabs = { sessionId: string; tabIds: string[] };
+
+/**
+ * Aparelho do cliente: a mesa em que está e as comandas que abriu nela. `previous` guarda as mesas de
+ * antes em que ele deixou comanda, da mais recente para a mais antiga: voltando, com o código, elas voltam.
+ */
+export type CustomerIdentity = TableTabs & { previous?: TableTabs[]; exp: number };
+
+/** Mesas de antes guardadas no cookie, e comandas de cada uma: o cookie tem tamanho máximo. */
+export const MAX_PREVIOUS_TABLES = 3;
+const MAX_PREVIOUS_TABS = 5;
+
+/** O aparelho entra numa mesa: a anterior vai para `previous`, e uma já visitada volta com as comandas dela. */
+export const enterTable = (identity: CustomerIdentity | null, sessionId: string): Omit<CustomerIdentity, "exp"> => {
+  const visited: TableTabs[] = identity ? [identity, ...(identity.previous ?? [])] : [];
+  const tabIds = visited.find((entry) => entry.sessionId === sessionId)?.tabIds ?? [];
+  const previous = visited
+    .filter((entry) => entry.sessionId !== sessionId && entry.tabIds.length > 0)
+    .slice(0, MAX_PREVIOUS_TABLES)
+    .map((entry) => ({ sessionId: entry.sessionId, tabIds: entry.tabIds.slice(-MAX_PREVIOUS_TABS) }));
+  return { sessionId, tabIds, ...(previous.length > 0 && { previous }) };
+};
+
+/** A mesa fechou: o aparelho volta para a anterior, se deixou comanda em alguma; senão, sai (`null`). */
+export const leaveTable = ({ previous = [], exp }: CustomerIdentity): CustomerIdentity | null => {
+  const [last, ...rest] = previous;
+  return last ? { ...last, ...(rest.length > 0 && { previous: rest }), exp } : null;
+};
 
 /**
  * Pessoa da equipe que entrou numa tela, com a versão do PIN dela naquele momento: um PIN novo
