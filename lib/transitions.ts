@@ -86,7 +86,8 @@ const CALL_RULES: Rules<CallStatus> = {
 export type TransitionResult = { ok: true } | { ok: false; error: "invalid_transition" | "forbidden" };
 
 const check = <S extends string>(rules: Rules<S>, from: S, to: S, role: Role): TransitionResult => {
-  const allowed = rules[from][to];
+  // `to` vem da requisição: um nome herdado ("constructor") não é um estado.
+  const allowed = Object.hasOwn(rules[from], to) ? rules[from][to] : undefined;
   if (!allowed) return { ok: false, error: "invalid_transition" };
   if (!allowed.includes(role)) return { ok: false, error: "forbidden" };
   return { ok: true };
