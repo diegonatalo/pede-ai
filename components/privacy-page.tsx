@@ -157,7 +157,7 @@ export const PrivacyPage = () => (
                   "Endereço de avisos no celular de quem ativou os avisos",
                   "avisar a equipe de pedidos e chamados",
                   "legítimo interesse do restaurante (art. 7º, IX)",
-                  "até desativar os avisos, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído",
+                  "até desativar os avisos, sair da tela do garçom, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído",
                 ],
               ]}
             />

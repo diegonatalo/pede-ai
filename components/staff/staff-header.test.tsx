@@ -1,0 +1,90 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StaffHeader } from "@/components/staff/staff-header";
+
+const ENDPOINT = "https://fcm.googleapis.com/fcm/send/1";
+
+/** O que aconteceu, na ordem: chamadas à API ("MÉTODO caminho") e o `unsubscribe` do navegador. */
+let log: string[];
+let bodies: Record<string, unknown>;
+
+/** Navegador com Web Push e uma inscrição guardada; `mine` é o que o servidor diz dela. */
+const setup = ({ mine = true, offline = false } = {}) => {
+  const subscription = {
+    endpoint: ENDPOINT,
+    unsubscribe: vi.fn(async () => {
+      log.push("unsubscribe");
+      return true;
+    }),
+  };
+  vi.stubGlobal("PushManager", class {});
+  vi.stubGlobal("Notification", { permission: "granted" });
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => subscription } }) },
+  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const call = `${init?.method ?? "GET"} ${String(input)}`;
+    log.push(call);
+    if (init?.body) bodies[call] = JSON.parse(init.body as string);
+    if (offline && init?.method === "DELETE") throw new TypeError("offline");
+    if (call.startsWith("GET")) return Response.json({ publicKey: "chave" });
+    return Response.json({ subscribed: mine });
+  });
+};
+
+beforeEach(() => {
+  log = [];
+  bodies = {};
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(navigator, "serviceWorker");
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("StaffHeader: avisos do aparelho", () => {
+  const DELETE = "DELETE /api/staff/push?role=waiter";
+  const LOGOUT = "POST /api/staff/logout";
+
+  it("sair desliga os avisos do aparelho antes de apagar o acesso", async () => {
+    setup();
+    const onLoggedOut = vi.fn();
+    render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={onLoggedOut} />);
+    await screen.findByRole("button", { name: "Desligar avisos" });
+    log = [];
+    await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
+    expect(log).toEqual([DELETE, "unsubscribe", LOGOUT]);
+    expect(bodies[DELETE]).toEqual({ endpoint: ENDPOINT });
+  });
+
+  it("se o servidor não responder, a inscrição do navegador sai mesmo assim e a pessoa sai", async () => {
+    setup({ offline: true });
+    const onLoggedOut = vi.fn();
+    render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={onLoggedOut} />);
+    await screen.findByRole("button", { name: "Desligar avisos" });
+    await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
+    expect(log).toContain("unsubscribe");
+  });
+
+  it("com a inscrição de outra pessoa no aparelho, mostra os avisos como desligados", async () => {
+    setup({ mine: false });
+    render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "Ligar avisos" })).toBeInTheDocument();
+    expect(bodies["POST /api/staff/push/check?role=waiter"]).toEqual({ endpoint: ENDPOINT });
+  });
+
+  it("nas telas sem avisos, sair não mexe na inscrição", async () => {
+    setup();
+    const onLoggedOut = vi.fn();
+    render(<StaffHeader role="kitchen" restaurantName="Cantina" onLoggedOut={onLoggedOut} />);
+    await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
+    expect(log).toEqual([LOGOUT]);
+  });
+});

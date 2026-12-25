@@ -28,6 +28,26 @@ export const subscribePush = async (
   return success({ subscribed: true });
 };
 
+/**
+ * Diz se os avisos deste aparelho estão ligados para quem entrou. O navegador só sabe que tem uma
+ * inscrição, não de quem ela é: se ficou a de quem usou o aparelho antes, ela sai aqui, para essa
+ * pessoa não continuar recebendo os avisos num aparelho que agora é de outra.
+ */
+export const checkPush = async (
+  pushStore: PushStore,
+  actor: StaffActor,
+  restaurantId: string,
+  body: unknown,
+): Promise<ApiResult> => {
+  if (!canSubscribe(actor) || typeof actor === "string") return error("forbidden");
+  const endpoint = parseWith(endpointBody, body)?.endpoint;
+  if (!endpoint) return error("invalid_input");
+  const found = (await pushStore.listForRestaurant(restaurantId)).find((entry) => entry.endpoint === endpoint);
+  const mine = found?.staffId === actor.staffId;
+  if (found && !mine) await pushStore.remove(endpoint, restaurantId);
+  return success({ subscribed: mine });
+};
+
 /** Para de mandar avisos para este aparelho (só a inscrição deste restaurante). */
 export const unsubscribePush = async (
   pushStore: PushStore,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getPushConfig, subscribePush, unsubscribePush } from "@/lib/api/push";
+import { checkPush, getPushConfig, subscribePush, unsubscribePush } from "@/lib/api/push";
 import type { ApiResult } from "@/lib/api/result";
 import { createMemoryPushStore } from "@/lib/store/memory";
 
@@ -30,6 +30,30 @@ describe("avisos da equipe", () => {
     const pushStore = createMemoryPushStore();
     await subscribePush(pushStore, waiter, "rest-b", { subscription }, NOW, true);
     expect(errorOf(await unsubscribePush(pushStore, waiter, "demo", { endpoint: subscription.endpoint }))).toBe("ok");
+    expect(await pushStore.listForRestaurant("rest-b")).toHaveLength(1);
+  });
+
+  it("diz se a inscrição do aparelho é de quem entrou, e tira a de quem usou o aparelho antes", async () => {
+    const pushStore = createMemoryPushStore();
+    const body = { endpoint: subscription.endpoint };
+    const next = { ...waiter, staffId: "w2", name: "Dora" };
+    expect((await checkPush(pushStore, waiter, "demo", body)).body).toEqual({ subscribed: false });
+    await subscribePush(pushStore, waiter, "demo", { subscription }, NOW, true);
+    expect((await checkPush(pushStore, waiter, "demo", body)).body).toEqual({ subscribed: true });
+    expect(await pushStore.listForRestaurant("demo")).toHaveLength(1);
+
+    expect((await checkPush(pushStore, next, "demo", body)).body).toEqual({ subscribed: false });
+    expect(await pushStore.listForRestaurant("demo")).toEqual([]);
+    expect(errorOf(await checkPush(pushStore, kitchen, "demo", body))).toBe("forbidden");
+    expect(errorOf(await checkPush(pushStore, waiter, "demo", {}))).toBe("invalid_input");
+  });
+
+  it("não mexe na inscrição do mesmo aparelho em outro restaurante", async () => {
+    const pushStore = createMemoryPushStore();
+    await subscribePush(pushStore, waiter, "rest-b", { subscription }, NOW, true);
+    expect((await checkPush(pushStore, { ...waiter, staffId: "w2" }, "demo", { endpoint: subscription.endpoint })).body).toEqual({
+      subscribed: false,
+    });
     expect(await pushStore.listForRestaurant("rest-b")).toHaveLength(1);
   });
 

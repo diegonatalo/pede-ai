@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useApi } from "@/hooks/use-restaurant";
+import type { Api } from "@/lib/api-client";
 import { decodeBase64Url } from "@/lib/push";
 import type { StaffRole } from "@/types/domain";
 
@@ -14,6 +15,29 @@ export type PushState = "loading" | "unsupported" | "unavailable" | "denied" | "
 
 const supported = () =>
   typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+/** A inscrição que este navegador guarda, se houver. */
+const currentSubscription = async () => {
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  return registration?.pushManager.getSubscription();
+};
+
+/**
+ * Tira a inscrição deste aparelho do servidor e do navegador (desligar os avisos, sair da tela).
+ * Sem rede, a do navegador sai mesmo assim: o endereço deixa de valer, e o servidor o apaga no
+ * próximo envio. Nunca lança, para não prender quem está saindo.
+ */
+export const releasePush = async (apiRequest: Api, role: StaffRole) => {
+  if (!supported()) return;
+  try {
+    const subscription = await currentSubscription();
+    if (!subscription) return;
+    await apiRequest(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint: subscription.endpoint } });
+    await subscription.unsubscribe();
+  } catch (error) {
+    console.error("pede-ai: não deu para desligar os avisos deste aparelho", error);
+  }
+};
 
 /** Liga e desliga os avisos da equipe neste aparelho (só no navegador). */
 export const usePush = (role: StaffRole) => {
@@ -31,9 +55,14 @@ export const usePush = (role: StaffRole) => {
       if (!config.ok || !config.data.publicKey) return setState("unavailable");
       setPublicKey(config.data.publicKey);
       if (Notification.permission === "denied") return setState("denied");
-      const registration = await navigator.serviceWorker.getRegistration("/");
-      const subscription = await registration?.pushManager.getSubscription();
-      if (active) setState(subscription ? "on" : "off");
+      const subscription = await currentSubscription();
+      if (!subscription) return active && setState("off");
+      // a inscrição pode ser de quem usou o aparelho antes: só o servidor sabe de quem ela é
+      const check = await apiRequest<{ subscribed: boolean }>(`/api/staff/push/check?role=${role}`, {
+        method: "POST",
+        body: { endpoint: subscription.endpoint },
+      });
+      if (active) setState(!check.ok || check.data.subscribed ? "on" : "off");
     })();
     return () => {
       active = false;
@@ -71,12 +100,7 @@ export const usePush = (role: StaffRole) => {
 
   const disable = useCallback(async () => {
     setState("busy");
-    const registration = await navigator.serviceWorker.getRegistration("/");
-    const subscription = await registration?.pushManager.getSubscription();
-    if (subscription) {
-      await apiRequest(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint: subscription.endpoint } });
-      await subscription.unsubscribe();
-    }
+    await releasePush(apiRequest, role);
     setState("off");
   }, [apiRequest, role]);
 

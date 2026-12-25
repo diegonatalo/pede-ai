@@ -6,6 +6,7 @@ import { UtensilsIcon } from "@/components/ui/icons";
 import { BUTTON, EYEBROW } from "@/components/ui/styles";
 import type { StaffRole } from "@/lib/api/identity";
 import { useFixedBar } from "@/hooks/use-fixed-bar";
+import { releasePush } from "@/hooks/use-push";
 import { useApi } from "@/hooks/use-restaurant";
 
 type Props = {
@@ -25,6 +26,8 @@ export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggl
   const apiRequest = useApi();
   const header = useFixedBar("top");
   const logout = async () => {
+    // antes de sair, com o acesso ainda valendo: senão o aparelho continuaria recebendo os avisos
+    if (push) await releasePush(apiRequest, role);
     await apiRequest("/api/staff/logout", { method: "POST", body: { role } });
     onLoggedOut();
   };
