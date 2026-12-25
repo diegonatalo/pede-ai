@@ -657,6 +657,27 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return { events: rows.map(toEvent), lastSeq: last?.lastSeq ?? 0 };
     },
 
+    async getFeed(afterSeq, sessionId) {
+      // Uma instrução só: um retrato só do banco, e uma ida só (cada celular aberto faz esta consulta).
+      const own = sql`${events.restaurantId} = ${restaurantId}`;
+      const mine =
+        sessionId === undefined ? sql`true` : sql`(${events.sessionId} = ${sessionId} or ${events.sessionId} is null)`;
+      const open =
+        sessionId === undefined
+          ? sql`false`
+          : sql`exists (select 1 from ${tableSessions} where ${tableSessions.id} = ${sessionId}
+              and ${tableSessions.restaurantId} = ${restaurantId} and ${tableSessions.status} = 'open')`;
+      const result = await db.execute<{ changed: boolean; last_seq: string | number | null; session_open: boolean }>(sql`
+        select
+          exists (select 1 from ${events} where ${own} and ${events.seq} > ${afterSeq} and ${mine}) as changed,
+          (select max(${events.seq}) from ${events} where ${own}) as last_seq,
+          ${open} as session_open
+      `);
+      const [row] = result.rows;
+      // `bigint` chega como texto no driver `pg`
+      return { changed: row.changed, lastSeq: Number(row.last_seq ?? 0), sessionOpen: row.session_open };
+    },
+
     async listStaff() {
       const rows = await db
         .select()

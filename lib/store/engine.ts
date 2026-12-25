@@ -77,6 +77,7 @@ const PIN_DRAWS = 8;
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value: structuredClone(value) });
 const fail = <T>(error: StoreError): Result<T> => ({ ok: false, error });
+const cleanSeq = (seq: number) => Math.max(0, Number.isFinite(seq) ? seq : 0);
 const can = (actor: Actor, allowed: readonly Role[]) => allowed.includes(roleOf(actor));
 
 /**
@@ -720,7 +721,9 @@ export const createStore = (
     },
 
     async getEvents(afterSeq, sessionId) {
-      return structuredClone(await repo.getEvents(Math.max(0, Number.isFinite(afterSeq) ? afterSeq : 0), sessionId));
+      return structuredClone(await repo.getEvents(cleanSeq(afterSeq), sessionId));
     },
+
+    getFeed: (afterSeq, sessionId) => repo.getFeed(cleanSeq(afterSeq), sessionId),
   };
 };

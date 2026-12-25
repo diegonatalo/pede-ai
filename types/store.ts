@@ -264,7 +264,15 @@ export type Store = {
    * mesa e os gerais (cardápio, configuração).
    */
   getEvents(afterSeq: number, sessionId?: string): Promise<{ events: StoreEvent[]; lastSeq: number }>;
+  /**
+   * A consulta periódica das telas: só diz se há evento depois de `afterSeq` (com `sessionId`, os daquela
+   * mesa e os gerais) e se a mesa continua aberta, sem carregar nada.
+   */
+  getFeed(afterSeq: number, sessionId?: string): Promise<FeedStatus>;
 };
+
+/** `sessionOpen`: a mesa pedida existe neste restaurante e está aberta (sempre `false` sem mesa). */
+export type FeedStatus = { changed: boolean; lastSeq: number; sessionOpen: boolean };
 
 /** Dados secretos da mesa: só a equipe vê o código. */
 export type SessionSecret = { joinCode: string };
@@ -341,6 +349,8 @@ export type Repository = {
     event: NewEvent | null,
   ): Promise<boolean>;
   getEvents(afterSeq: number, sessionId?: string): Promise<{ events: StoreEvent[]; lastSeq: number }>;
+  /** Os três valores do mesmo instante: é a consulta mais frequente, feita numa leitura só. */
+  getFeed(afterSeq: number, sessionId?: string): Promise<FeedStatus>;
 
   listStaff(): Promise<StaffMember[]>;
   findStaffByPinKey(pinKey: string): Promise<StaffMember | null>;

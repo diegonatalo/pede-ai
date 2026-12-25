@@ -55,6 +55,8 @@ export const useFeed = (
         setStaleSince(null);
         if (document.visibilityState === "visible") watch();
       }
+      // nada mudou até este `lastSeq`: a próxima consulta parte dele, sem repassar os eventos das outras mesas
+      if (response.ok && !response.data.changed) seq.current = Math.max(seq.current, response.data.lastSeq);
       // 401/409 também acordam a tela: ela descobre que perdeu o acesso ou que a mesa fechou.
       if ((response.ok && response.data.changed) || (!response.ok && response.status >= 400)) {
         handler.current();

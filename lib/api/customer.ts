@@ -232,8 +232,7 @@ export const setCustomerCallStatus = async (
  * responde `changed: true` para a tela reler a visão e descobrir o motivo (sem erro no console).
  */
 export const getCustomerFeed = async (store: Store, identity: Identity, after: number): Promise<ApiResult> => {
-  const result = identity ? await store.getSessionSnapshot(identity.sessionId) : null;
-  if (!result?.ok || result.value.session.status !== "open") return success({ lastSeq: after, changed: true });
-  const { events, lastSeq } = await store.getEvents(after, result.value.session.id);
-  return success({ lastSeq, changed: events.length > 0 });
+  const feed = identity ? await store.getFeed(after, identity.sessionId) : null;
+  if (!feed?.sessionOpen) return success({ lastSeq: after, changed: true });
+  return success({ lastSeq: feed.lastSeq, changed: feed.changed });
 };

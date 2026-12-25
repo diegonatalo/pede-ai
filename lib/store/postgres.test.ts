@@ -298,6 +298,18 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       }
     });
 
+    it("a consulta periódica faz uma leitura só no banco", async () => {
+      const { sessionId } = await setup();
+      const queries: string[] = [];
+      const pool = new Pool({ connectionString: url, max: 1 });
+      pools.push(pool);
+      const counted = drizzle(pool, { schema, logger: { logQuery: (query) => queries.push(query) } });
+      const store = createStore(createPostgresRepository({ restaurantId: RESTAURANT.id, db: counted }));
+      const { lastSeq } = await store.getFeed(0, sessionId);
+      expect(await store.getFeed(lastSeq, sessionId)).toEqual({ changed: false, lastSeq, sessionOpen: true });
+      expect(queries).toHaveLength(2);
+    });
+
     it("deixa só um garçom abrir a mesma mesa", async () => {
       const store = createStore(createPostgresRepository(SAMPLE()));
       const results = await Promise.all([

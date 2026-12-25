@@ -231,6 +231,17 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       };
     },
 
+    async getFeed(afterSeq, sessionId) {
+      const { events, sessions } = state();
+      return {
+        changed: events
+          .slice(afterSeq)
+          .some((event) => sessionId === undefined || event.sessionId === sessionId || event.sessionId === undefined),
+        lastSeq: events.length,
+        sessionOpen: sessionId !== undefined && sessions.get(sessionId)?.session.status === "open",
+      };
+    },
+
     async listStaff() {
       return structuredClone(state().staff.map((entry) => entry.member));
     },

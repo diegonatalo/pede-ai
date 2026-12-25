@@ -124,6 +124,11 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
 
       const [table] = await b.listTables();
       unwrap(await b.openSession(table.id, "432165", "manager"));
+      // a mesa aberta de um restaurante não existe para a consulta periódica do outro
+      const sessionOfA = before.events.find((event) => event.type === "session_opened")?.sessionId;
+      expect(sessionOfA).toBeDefined();
+      expect((await a.getFeed(0, sessionOfA)).sessionOpen).toBe(true);
+      expect((await b.getFeed(0, sessionOfA)).sessionOpen).toBe(false);
       const bEvents = (await b.getEvents(0)).events;
       expect(bEvents.map((event) => event.type)).toEqual(["session_opened"]);
       const aAfter = await a.getEvents(before.lastSeq);

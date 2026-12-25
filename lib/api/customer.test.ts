@@ -440,6 +440,16 @@ describe("chamados e feed", () => {
     expect(feed.changed).toBe(true);
   });
 
+  it("sem novidade, não carrega a mesa nem os eventos", async () => {
+    const { store, couple } = await setup();
+    const { lastSeq } = await store.getFeed(0);
+    const refuse = () => {
+      throw new Error("a consulta periódica não deveria ler isto");
+    };
+    const light: Store = { ...store, getSessionSnapshot: refuse, getEvents: refuse };
+    expect((await getCustomerFeed(light, couple.identity, lastSeq)).body).toEqual({ lastSeq, changed: false });
+  });
+
   it("não acorda com mudanças de outra mesa", async () => {
     const { store, couple } = await setup();
     const { lastSeq } = (await getCustomerFeed(store, couple.identity, 0)).body as { lastSeq: number };

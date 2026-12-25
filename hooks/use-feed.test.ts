@@ -39,6 +39,13 @@ describe("useFeed", () => {
     expect(onChange).toHaveBeenCalledOnce();
   });
 
+  it("sem novidade, a próxima consulta parte do último seq que o servidor viu", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => respond({ lastSeq: 9, changed: false }));
+    renderHook(() => useFeed("/api/customer/feed", 4, vi.fn(), 1000));
+    await tick(2000);
+    expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual(["/api/customer/feed?after=4", "/api/customer/feed?after=9"]);
+  });
+
   it("junta o after a uma URL que já tem parâmetros", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => respond({ lastSeq: 1, changed: false }));
     renderHook(() => useFeed("/api/staff/feed?role=kitchen", 1, vi.fn(), 1000));

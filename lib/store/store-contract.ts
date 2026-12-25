@@ -1191,6 +1191,34 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(newer.events.map((event) => event.seq)).toEqual([4, 5]);
     });
 
+    it("a consulta periódica diz se algo mudou e se a mesa continua aberta, com o mesmo resultado dos eventos", async () => {
+      const { store, session, couple, friend } = await openTable();
+      const { lastSeq } = await store.getEvents(0);
+      expect(await store.getFeed(0, session.id)).toEqual({ changed: true, lastSeq, sessionOpen: true });
+      expect(await store.getFeed(lastSeq, session.id)).toEqual({ changed: false, lastSeq, sessionOpen: true });
+      expect(await store.getFeed(lastSeq)).toEqual({ changed: false, lastSeq, sessionOpen: false });
+
+      // outra mesa não acorda esta, mas acorda a equipe
+      unwrap(await store.openSession("mesa-5", "432165", "waiter"));
+      expect(await store.getFeed(lastSeq, session.id)).toEqual({ changed: false, lastSeq: lastSeq + 1, sessionOpen: true });
+      expect(await store.getFeed(lastSeq)).toMatchObject({ changed: true, lastSeq: lastSeq + 1 });
+
+      // evento geral (cardápio) acorda todas
+      unwrap(await store.setItemAvailability("tiramisu", false, "kitchen"));
+      expect(await store.getFeed(lastSeq + 1, session.id)).toMatchObject({ changed: true });
+
+      for (const tab of [couple, friend]) unwrap(await store.setTabStatus(tab.id, "paid", "waiter"));
+      unwrap(await store.closeSession(session.id, "waiter"));
+      expect(await store.getFeed(0, session.id)).toMatchObject({ sessionOpen: false });
+      expect(await store.getFeed(0, "ninguem")).toMatchObject({ sessionOpen: false });
+    });
+
+    it("sem nenhum evento, a consulta periódica responde zero", async () => {
+      const { store } = setup();
+      expect(await store.getFeed(0)).toEqual({ changed: false, lastSeq: 0, sessionOpen: false });
+      expect(await store.getFeed(Number.NaN, "ninguem")).toEqual({ changed: false, lastSeq: 0, sessionOpen: false });
+    });
+
     it("não registra evento quando o comando falha", async () => {
       const { store } = setup();
       await store.openSession("mesa-1", "1", "waiter");
