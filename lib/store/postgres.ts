@@ -68,8 +68,11 @@ const {
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
- * Roda as consultas em ordem, numa transação só: grava tudo ou nada, e as leituras veem o
- * mesmo instante do banco. As consultas são montadas com o `tx`, senão sairiam da transação.
+ * Roda as consultas em ordem, numa transação só: grava tudo ou nada. As consultas são montadas
+ * com o `tx`, senão sairiam da transação. No isolamento padrão (read committed), cada consulta vê
+ * o que já estava gravado quando ELA começou: uma leitura de várias tabelas pode misturar dois
+ * momentos. Quem grava confere a versão, e as telas leem o último evento antes dos dados, então a
+ * próxima consulta corrige.
  */
 const atomic = <const T extends readonly PromiseLike<unknown>[]>(db: Db, build: (tx: Tx) => T) =>
   db.transaction(async (tx) => {
