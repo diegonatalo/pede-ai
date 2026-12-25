@@ -15,6 +15,8 @@ test("a página inicial apresenta o produto e leva ao cadastro", async ({ page }
   await expect(page).toHaveURL(/#como-funciona$/);
   await expect(page.getByRole("heading", { level: 2, name: "Do QR code à conta paga, todo mundo na mesma página" })).toBeInViewport();
 
+  await expect(page.getByText("um código de 6 números")).toBeVisible();
+
   await page.getByRole("link", { name: "Criar conta grátis" }).first().click();
   await expect(page).toHaveURL("/entrar");
   await expect(page.getByRole("heading", { level: 1, name: "Entrar na sua conta" })).toBeVisible();

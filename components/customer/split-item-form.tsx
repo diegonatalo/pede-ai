@@ -128,7 +128,7 @@ export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
       </p>
       {options.length === 1 && (
         <p className="text-sm text-muted">
-          Só há uma comanda na mesa. Quem está sem celular pode ganhar uma em “Comanda”, no topo da tela.
+          Só há uma comanda na mesa. Quem está sem celular pode ganhar uma em “+ Nova comanda”, no topo da tela.
         </p>
       )}
       {shares.length === 0 && <p className="text-sm text-muted">Marque pelo menos uma comanda.</p>}

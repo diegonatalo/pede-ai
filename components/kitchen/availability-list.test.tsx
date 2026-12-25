@@ -19,6 +19,11 @@ describe("AvailabilityList", () => {
     expect(run).toHaveBeenLastCalledWith("burrata", "/api/staff/menu/burrata/availability", { available: true });
   });
 
+  it("diz o que o cliente vê: o item continua no cardápio como Esgotado", () => {
+    render(<AvailabilityList menu={menu} station="all" busy={null} run={vi.fn()} />);
+    expect(screen.getByText(/aparece como “Esgotado” para os clientes/)).toBeInTheDocument();
+  });
+
   it("mostra só os itens da estação escolhida", () => {
     render(<AvailabilityList menu={menu} station="bar" busy={null} run={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Esgotar Chope" })).toBeInTheDocument();

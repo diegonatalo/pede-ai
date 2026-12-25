@@ -11,6 +11,7 @@ import { InPageLink } from "@/components/skip-link";
 import { BrandMark } from "@/components/ui/brand";
 import { BUTTON } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
+import { JOIN_CODE_LENGTH } from "@/lib/join-code";
 import { SITE_NAME } from "@/lib/site";
 
 /** Botão claro sobre foto escura (o `secondary` depende do tema e some em cima da imagem). */
@@ -29,14 +30,14 @@ const STEPS: Step[] = [
   {
     eyebrow: "1 · Na mesa",
     title: "O cliente pede pelo celular, na hora que quiser",
-    text: "O garçom abre a mesa e passa um código de 4 números. Cada pessoa abre a própria comanda, vê o cardápio com preços e manda o pedido sem esperar alguém passar.",
+    text: `O garçom abre a mesa e passa um código de ${JOIN_CODE_LENGTH} números. Cada pessoa abre a própria comanda, vê o cardápio com preços e manda o pedido sem esperar alguém passar.`,
     image: celular,
     alt: "Pessoa segurando o celular à mesa de um café",
   },
   {
     eyebrow: "2 · Na cozinha e no bar",
     title: "Cada pedido cai direto na fila certa",
-    text: "Pratos vão para a cozinha, drinques para o bar. A fila mostra o que chegou, o que está em preparo e o que está pronto, e o item esgotado sai do cardápio com um toque.",
+    text: "Pratos vão para a cozinha, drinques para o bar. A fila mostra o que chegou, o que está em preparo e o que está pronto, e um toque marca o que esgotou.",
     image: cozinha,
     alt: "Chef montando um prato sob luminárias de cobre",
   },

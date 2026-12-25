@@ -149,7 +149,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
   });
 
   describe("sessão da mesa", () => {
-    it("é aberta só pela equipe, com código de 4 dígitos, uma por mesa", async () => {
+    it("é aberta só pela equipe, com código de 6 dígitos, uma por mesa", async () => {
       const { store } = setup();
       expect(errorOf(await store.openSession("mesa-1", "123456", "customer"))).toBe("forbidden");
       expect(errorOf(await store.openSession("mesa-1", "12", "waiter"))).toBe("invalid_input");
