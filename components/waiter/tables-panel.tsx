@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { AskFirst } from "@/components/ui/ask-first";
 import { ALERT, BUTTON, CARD } from "@/components/ui/styles";
 import { NewTabForm } from "@/components/waiter/new-tab-form";
 import { PlaceOrder } from "@/components/waiter/place-order";
@@ -11,7 +12,7 @@ import { formatCents } from "@/lib/money";
 import { focusHeading } from "@/lib/focus";
 import type { TableSummary } from "@/lib/selectors";
 import { cn } from "@/lib/cn";
-import type { Menu } from "@/types/store";
+import type { Menu, SessionSnapshot } from "@/types/store";
 
 type Props = {
   board: TableSummary[];
@@ -22,6 +23,34 @@ type Props = {
   menu: Menu;
   /** Pedido que a equipe está lançando e comandas novas (`useStaffOrder`). */
   order: StaffOrder;
+};
+
+/**
+ * Fechar a mesa: um toque com tudo entregue. Com item faltando, pergunta antes, porque o pedido sai da
+ * fila da cozinha e não volta.
+ */
+const CloseTable = ({ summary, session, busy, run }: Pick<Props, "busy" | "run"> & { summary: TableSummary; session: SessionSnapshot }) => {
+  const { table, undelivered } = summary;
+  const { id } = session.session;
+  const close = () => run(id, `/api/staff/sessions/${id}/close`);
+  if (undelivered > 0) {
+    return (
+      <AskFirst
+        trigger="Fechar a mesa"
+        triggerLabel={`Fechar a ${table.label}`}
+        triggerClassName={cn(BUTTON.primary, "w-full")}
+        question={`${undelivered === 1 ? "Falta entregar 1 item, que sai" : `Faltam entregar ${undelivered} itens, que saem`} da fila da cozinha e do bar. Fechar a ${table.label} mesmo assim?`}
+        choices={[{ id: "confirm", label: "Fechar mesmo assim", ariaLabel: `Fechar mesmo assim a ${table.label}` }]}
+        busy={busy === id}
+        onChoose={close}
+      />
+    );
+  }
+  return (
+    <button type="button" className={BUTTON.primary} aria-disabled={busy === id} onClick={close} aria-label={`Fechar a ${table.label}`}>
+      Fechar a mesa
+    </button>
+  );
 };
 
 /**
@@ -139,17 +168,7 @@ export const TablesPanel = ({ board, busy, run: runCommand, role = "waiter", men
                     <span className="text-sm text-muted">Total da mesa</span>
                     <span className="font-bold">{formatCents(summary.totalCents)}</span>
                   </div>
-                  {summary.canClose && (
-                    <button
-                      type="button"
-                      className={BUTTON.primary}
-                      aria-disabled={busy === session.session.id}
-                      onClick={() => run(session.session.id, `/api/staff/sessions/${session.session.id}/close`)}
-                      aria-label={`Fechar a ${table.label}`}
-                    >
-                      Fechar a mesa
-                    </button>
-                  )}
+                  {summary.canClose && <CloseTable summary={summary} session={session} busy={busy} run={run} />}
                 </>
               )}
             </li>

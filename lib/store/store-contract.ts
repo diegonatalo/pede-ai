@@ -136,6 +136,46 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect((await store.getEvents(0)).events.filter((event) => event.type === "floor_updated")).toHaveLength(6);
     });
 
+    describe("edições ao mesmo tempo", () => {
+      it("dois itens, ou duas mesas, criados juntos ficam os dois", async () => {
+        const { store } = setup();
+        const category = (await store.getMenu()).categories[0].id;
+        const saveItem = (name: string) =>
+          store.editMenu({ type: "save_item", categoryId: category, name, description: "", priceCents: 1000, station: "kitchen" }, "manager");
+        for (const result of await Promise.all([saveItem("Pastel"), saveItem("Coxinha")])) unwrap(result);
+        expect((await store.getMenu()).items.map((item) => item.name)).toEqual(expect.arrayContaining(["Pastel", "Coxinha"]));
+
+        const saveTable = (label: string) => store.editFloor({ type: "save_table", label }, "manager");
+        for (const result of await Promise.all([saveTable("Varanda"), saveTable("Jardim")])) unwrap(result);
+        expect((await store.listTables()).map((table) => table.label)).toEqual(expect.arrayContaining(["Varanda", "Jardim"]));
+      });
+
+      it("a cozinha marca que esgotou enquanto o gerente edita: ficam as duas mudanças", async () => {
+        const { store } = setup();
+        const [soldOut, edited] = await Promise.all([
+          store.setItemAvailability("tiramisu", false, "kitchen"),
+          store.editMenu({ type: "save_item", id: "chope", categoryId: "bebidas", name: "Chope", description: "", priceCents: 1300, station: "bar" }, "manager"),
+        ]);
+        unwrap(soldOut);
+        unwrap(edited);
+        const { items } = await store.getMenu();
+        expect(items.find((item) => item.id === "tiramisu")?.available).toBe(false);
+        expect(items.find((item) => item.id === "chope")?.priceCents).toBe(1300);
+      });
+
+      it("a mesa não fica arquivada e aberta: só uma das duas ações passa", async () => {
+        const { store } = setup();
+        const [opened, archived] = await Promise.all([
+          store.openSession("mesa-5", "432165", "waiter"),
+          store.editFloor({ type: "archive_table", id: "mesa-5" }, "manager"),
+        ]);
+        expect([opened.ok, archived.ok].filter(Boolean)).toHaveLength(1);
+        if (!opened.ok) expect(opened.error).toBe("not_found");
+        if (!archived.ok) expect(archived.error).toBe("table_in_use");
+        expect((await store.listTables()).some((table) => table.id === "mesa-5")).toBe(opened.ok);
+      });
+    });
+
     it("deixa só o gerente mudar taxa e couvert, dentro dos limites", async () => {
       const { store } = setup();
       expect(errorOf(await store.updateRestaurant({ serviceFeePercent: 12 }, "waiter"))).toBe("forbidden");
@@ -149,7 +189,7 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
   });
 
   describe("sessão da mesa", () => {
-    it("é aberta só pela equipe, com código de 4 dígitos, uma por mesa", async () => {
+    it("é aberta só pela equipe, com código de 6 dígitos, uma por mesa", async () => {
       const { store } = setup();
       expect(errorOf(await store.openSession("mesa-1", "123456", "customer"))).toBe("forbidden");
       expect(errorOf(await store.openSession("mesa-1", "12", "waiter"))).toBe("invalid_input");
@@ -221,6 +261,47 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
         await store.createTab({ sessionId: session.id, customerName: "Vó", peopleCount: 1 }, "waiter"),
       );
       expect(forGrandma.approved).toBe(true);
+    });
+
+    describe("comanda reenviada pelo celular", () => {
+      const requestId = "0123456789abcdef0123456789abcdef";
+      const tabsNamed = async (store: Store, sessionId: string, name: string) =>
+        unwrap(await store.getSessionSnapshot(sessionId)).tabs.filter((tab) => tab.customerName === name);
+
+      it("devolve a mesma comanda, também com dois envios ao mesmo tempo, sem registrar outro evento", async () => {
+        const { store, session } = await openTable();
+        const input = { sessionId: session.id, customerName: "Bia", peopleCount: 2, requestId };
+        const [first, twin] = await Promise.all([store.createTab(input, "customer"), store.createTab(input, "customer")]);
+        const created = unwrap(first);
+        expect(unwrap(twin)).toEqual(created);
+        const { lastSeq } = await store.getEvents(0);
+        expect(unwrap(await store.createTab(input, "customer"))).toEqual(created);
+        expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
+        expect(await tabsNamed(store, session.id, "Bia")).toHaveLength(1);
+        // o id não é o que o celular mandou: ninguém escolhe o id de uma comanda
+        expect(created.id).not.toContain(requestId);
+      });
+
+      it("fica com o nome e as pessoas do último envio, até ter pedido", async () => {
+        const { store, session } = await openTable();
+        const send = async (customerName: string, peopleCount: number) =>
+          unwrap(await store.createTab({ sessionId: session.id, customerName, peopleCount, requestId }, "customer"));
+        const first = await send("Bia", 1);
+        const fixed = await send("Bia e Leo", 2);
+        expect(fixed).toEqual({ ...first, customerName: "Bia e Leo", peopleCount: 2 });
+        unwrap(await store.placeOrder({ tabId: first.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "customer"));
+        expect(await send("Outro nome", 5)).toEqual(fixed);
+        expect(unwrap(await store.getSessionSnapshot(session.id)).tabs).toHaveLength(3);
+      });
+
+      it("o mesmo id em outra mesa, ou ids diferentes, são comandas diferentes", async () => {
+        const { store, session } = await openTable();
+        const other = unwrap(await store.openSession("mesa-5", "654321", "waiter"));
+        const create = async (sessionId: string, id: string) =>
+          unwrap(await store.createTab({ sessionId, customerName: "Bia", peopleCount: 1, requestId: id }, "customer")).id;
+        const ids = [await create(session.id, requestId), await create(other.id, requestId), await create(session.id, "f".repeat(32))];
+        expect(new Set(ids).size).toBe(3);
+      });
     });
   });
 
@@ -1055,6 +1136,18 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(errorOf(await store.createStaff({ name: "Zé", role: "customer" as "waiter" }, manager))).toBe("invalid_input");
     });
 
+    it("encerra as próprias telas em todos os aparelhos sem trocar o PIN", async () => {
+      const { store } = setup();
+      const manager = { role: "manager" as const, staffId: "staff-demo-manager" };
+      const { member, pin } = unwrap(await store.createStaff({ name: "Dona", role: "manager" }, manager));
+      const self = { role: "manager" as const, staffId: member.id };
+      expect(unwrap(await store.endOwnSeats(self)).pinVersion).toBe(1);
+      expect((await store.getStaffMember(member.id))?.pinVersion).toBe(1);
+      expect(unwrap(await store.verifyStaffPin(member.id, pin)).pinVersion).toBe(1);
+      expect((await store.getStaffMember("staff-demo-manager"))?.pinVersion).toBe(0);
+      expect(errorOf(await store.endOwnSeats("manager"))).toBe("not_found");
+    });
+
     it("troca o PIN: o antigo para de funcionar e a versão do PIN sobe", async () => {
       const { store } = setup(["111222", "333444", "555666"]);
       const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
@@ -1148,6 +1241,34 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
 
       const newer = await store.getEvents(3);
       expect(newer.events.map((event) => event.seq)).toEqual([4, 5]);
+    });
+
+    it("a consulta periódica diz se algo mudou e se a mesa continua aberta, com o mesmo resultado dos eventos", async () => {
+      const { store, session, couple, friend } = await openTable();
+      const { lastSeq } = await store.getEvents(0);
+      expect(await store.getFeed(0, session.id)).toEqual({ changed: true, lastSeq, sessionOpen: true });
+      expect(await store.getFeed(lastSeq, session.id)).toEqual({ changed: false, lastSeq, sessionOpen: true });
+      expect(await store.getFeed(lastSeq)).toEqual({ changed: false, lastSeq, sessionOpen: false });
+
+      // outra mesa não acorda esta, mas acorda a equipe
+      unwrap(await store.openSession("mesa-5", "432165", "waiter"));
+      expect(await store.getFeed(lastSeq, session.id)).toEqual({ changed: false, lastSeq: lastSeq + 1, sessionOpen: true });
+      expect(await store.getFeed(lastSeq)).toMatchObject({ changed: true, lastSeq: lastSeq + 1 });
+
+      // evento geral (cardápio) acorda todas
+      unwrap(await store.setItemAvailability("tiramisu", false, "kitchen"));
+      expect(await store.getFeed(lastSeq + 1, session.id)).toMatchObject({ changed: true });
+
+      for (const tab of [couple, friend]) unwrap(await store.setTabStatus(tab.id, "paid", "waiter"));
+      unwrap(await store.closeSession(session.id, "waiter"));
+      expect(await store.getFeed(0, session.id)).toMatchObject({ sessionOpen: false });
+      expect(await store.getFeed(0, "ninguem")).toMatchObject({ sessionOpen: false });
+    });
+
+    it("sem nenhum evento, a consulta periódica responde zero", async () => {
+      const { store } = setup();
+      expect(await store.getFeed(0)).toEqual({ changed: false, lastSeq: 0, sessionOpen: false });
+      expect(await store.getFeed(Number.NaN, "ninguem")).toEqual({ changed: false, lastSeq: 0, sessionOpen: false });
     });
 
     it("não registra evento quando o comando falha", async () => {

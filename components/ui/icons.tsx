@@ -115,13 +115,6 @@ export const SearchIcon = (props: Props) => (
   </Icon>
 );
 
-export const CameraIcon = (props: Props) => (
-  <Icon {...props}>
-    <path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z" />
-    <circle cx="12" cy="13.5" r="3.5" />
-  </Icon>
-);
-
 export const EyeIcon = (props: Props) => (
   <Icon {...props}>
     <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />

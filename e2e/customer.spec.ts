@@ -80,6 +80,22 @@ test("reenviar depois de uma queda de rede não duplica o pedido", async ({ page
   expect(view.items).toHaveLength(1);
 });
 
+test("quem muda de mesa e volta, com o código, encontra a comanda de antes", async ({ page, playwright, baseURL, restaurant }) => {
+  const staff = await playwright.request.newContext({ baseURL });
+  await staffLogin(staff, restaurant, "waiter");
+  const first = await openTable(staff, restaurant, "Mesa 2");
+  const second = await openTable(staff, restaurant, "Mesa 6");
+  await joinAndOpenTab(page, restaurant, "Mesa 2", first.joinCode, "Nina");
+  await joinAndOpenTab(page, restaurant, "Mesa 6", second.joinCode, "Nina");
+
+  await page.goto(restaurant.screen(`mesa/${restaurant.table("Mesa 2")}`));
+  await page.getByRole("textbox", { name: "Código da mesa" }).fill(first.joinCode);
+  await page.getByRole("button", { name: "Entrar na mesa" }).click();
+  // Direto no cardápio, sem pedir para abrir outra comanda.
+  await expect(page.getByRole("searchbox", { name: "Buscar no cardápio" })).toBeVisible();
+  expect(await tabsOf(staff, restaurant, first.session.id)).toHaveLength(1);
+});
+
 test("cancela um item antes do preparo", async ({ page, playwright, baseURL, restaurant }) => {
   const staff = await playwright.request.newContext({ baseURL });
   await staffLogin(staff, restaurant, "waiter");

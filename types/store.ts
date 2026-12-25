@@ -181,8 +181,12 @@ export type Store = {
    */
   getPrepStats(): Promise<PrepStats>;
 
+  /**
+   * Com `requestId` (sorteado no celular), reenviar a mesma criação devolve a comanda que já foi gravada,
+   * com o nome e as pessoas do último envio enquanto ela não tem pedido.
+   */
   createTab(
-    input: { sessionId: string; customerName: string; peopleCount: number },
+    input: { sessionId: string; customerName: string; peopleCount: number; requestId?: string },
     actor: Actor,
   ): Promise<Result<Tab>>;
   approveTab(tabId: string, actor: Actor): Promise<Result<Tab>>;
@@ -234,6 +238,8 @@ export type Store = {
   /** Cadastra a pessoa e devolve o PIN gerado, que só aparece desta vez. */
   createStaff(input: { name: string; role: StaffRole }, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
   resetStaffPin(staffId: string, actor: Actor): Promise<Result<{ member: StaffMember; pin: string }>>;
+  /** Encerra as telas em que a própria pessoa entrou, em todos os aparelhos. O PIN continua o mesmo. */
+  endOwnSeats(actor: Actor): Promise<Result<StaffMember>>;
   setStaffActive(staffId: string, active: boolean, actor: Actor): Promise<Result<StaffMember>>;
   /**
    * Tira da equipe, de vez, quem já foi desativado (LGPD): apaga nome, papel e PIN. Os eventos
@@ -260,7 +266,15 @@ export type Store = {
    * mesa e os gerais (cardápio, configuração).
    */
   getEvents(afterSeq: number, sessionId?: string): Promise<{ events: StoreEvent[]; lastSeq: number }>;
+  /**
+   * A consulta periódica das telas: só diz se há evento depois de `afterSeq` (com `sessionId`, os daquela
+   * mesa e os gerais) e se a mesa continua aberta, sem carregar nada.
+   */
+  getFeed(afterSeq: number, sessionId?: string): Promise<FeedStatus>;
 };
+
+/** `sessionOpen`: a mesa pedida existe neste restaurante e está aberta (sempre `false` sem mesa). */
+export type FeedStatus = { changed: boolean; lastSeq: number; sessionOpen: boolean };
 
 /** Dados secretos da mesa: só a equipe vê o código. */
 export type SessionSecret = { joinCode: string };
@@ -288,6 +302,9 @@ export type SessionChanges = {
 
 export type NewEvent = Omit<StoreEvent, "seq">;
 
+/** O que se edita inteiro, e os eventos que mudam cada um. Abrir mesa conta no salão: mesa aberta não é arquivada. */
+export type SetupScope = "menu" | "floor";
+
 /** PINs errados de uma pessoa desde o último acerto, para a lista do gerente. */
 export type StaffGuard = { failedAttempts: number };
 
@@ -306,12 +323,21 @@ export type Repository = {
   /** Todas as mesas, inclusive as arquivadas (o histórico precisa delas). */
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
-  /** Troca mesas e mapa de uma vez (a ordem das mesas é a ordem do salão). */
-  saveFloor(floor: Floor, event: NewEvent): Promise<void>;
+  /**
+   * `seq` do último evento que mexeu no cardápio ou no salão (0 sem nenhum). Lido ANTES dos dados, vai em
+   * `expectedSeq` ao gravar: se outra pessoa gravou depois, a gravação é recusada, e nada dela se perde.
+   */
+  setupSeq(scope: SetupScope): Promise<number>;
+  /** Troca mesas e mapa de uma vez (a ordem das mesas é a ordem do salão). `false` se mudou depois de `expectedSeq`. */
+  saveFloor(floor: Floor, event: NewEvent, expectedSeq: number): Promise<boolean>;
   getMenu(): Promise<Menu>;
-  saveMenuItem(item: MenuItem, event: NewEvent): Promise<void>;
-  /** Troca o cardápio inteiro (a ordem das listas é a ordem de exibição), numa gravação só. */
-  saveMenu(menu: Menu, event: NewEvent): Promise<void>;
+  /** Marca só o esgotado de um item, sem tocar no resto dele. `false` se o item não existe mais. */
+  saveItemAvailability(menuItemId: string, available: boolean, event: NewEvent): Promise<boolean>;
+  /**
+   * Troca o cardápio inteiro (a ordem das listas é a ordem de exibição), numa gravação só. `false` se
+   * mudou depois de `expectedSeq`.
+   */
+  saveMenu(menu: Menu, event: NewEvent, expectedSeq: number): Promise<boolean>;
 
   findSessionId(ref: SessionRef): Promise<string | null>;
   loadSession(sessionId: string): Promise<SessionRecord | null>;
@@ -324,8 +350,8 @@ export type Repository = {
   prepStats(filter: { since: IsoDateTime; sessionsSince: IsoDateTime; timeZone: string }): Promise<PrepStats>;
   /** Id e código de cada mesa aberta, sem carregar comandas e itens. */
   listOpenJoinCodes(): Promise<{ sessionId: string; joinCode: string }[]>;
-  /** Cria a mesa. `false` se a mesa já tem uma sessão aberta. */
-  insertSession(record: Omit<SessionRecord, "version">, event: NewEvent): Promise<boolean>;
+  /** Cria a sessão, conferindo na própria gravação se a mesa ainda está no salão e se não está aberta. */
+  insertSession(record: Omit<SessionRecord, "version">, event: NewEvent): Promise<"created" | "already_open" | "not_found">;
   /**
    * Grava as mudanças só se a mesa ainda está na versão `expectedVersion` (ninguém mexeu
    * desde a leitura). `false` em caso de conflito; quem chama lê de novo e tenta outra vez.
@@ -337,6 +363,8 @@ export type Repository = {
     event: NewEvent | null,
   ): Promise<boolean>;
   getEvents(afterSeq: number, sessionId?: string): Promise<{ events: StoreEvent[]; lastSeq: number }>;
+  /** Os três valores do mesmo instante: é a consulta mais frequente, feita numa leitura só. */
+  getFeed(afterSeq: number, sessionId?: string): Promise<FeedStatus>;
 
   listStaff(): Promise<StaffMember[]>;
   findStaffByPinKey(pinKey: string): Promise<StaffMember | null>;
@@ -348,6 +376,8 @@ export type Repository = {
    * bloqueio dela são zerados. `false` se o PIN novo já é de outra pessoa.
    */
   updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
+  /** Sobe a versão do PIN sem trocar o PIN: os cookies de antes deixam de valer. */
+  bumpStaffVersion(staffId: string, event: NewEvent): Promise<void>;
   /** Apaga a pessoa (nome, papel, chave do PIN e erros). Os eventos guardam só o id dela. */
   deleteStaff(staffId: string, event: NewEvent): Promise<void>;
   /** Soma um PIN errado da pessoa, numa operação só (não trava nada). */

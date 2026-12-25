@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CameraIcon } from "@/components/ui/icons";
 import { MenuPhoto } from "@/components/ui/menu-photo";
 import { BUTTON, INPUT, LABEL, SELECT } from "@/components/ui/styles";
 import { STATION_LABEL } from "@/lib/labels";
@@ -66,12 +65,8 @@ export const MenuItemForm = ({ categories, item, categoryId, busy, onSubmit, onC
         <div className="flex flex-col gap-1">
           <p className={LABEL}>Foto</p>
           <p className="text-sm text-muted">
-            {item?.photoUrl ? "Foto do item no cardápio." : "Por enquanto aparece esta ilustração. O envio de fotos chega na próxima versão."}
+            {item?.photoUrl ? "Foto do item no cardápio." : "O item aparece no cardápio com esta ilustração."}
           </p>
-          <button type="button" className={`${BUTTON.small} mt-1 self-start`} disabled>
-            <CameraIcon className="size-4" />
-            Enviar foto (em breve)
-          </button>
         </div>
       </div>
       <label className="flex flex-col gap-1">

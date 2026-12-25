@@ -9,7 +9,7 @@ import {
   isFinalItemStatus,
   nextItemStatuses,
 } from "@/lib/transitions";
-import type { ItemStatus, Role } from "@/types/domain";
+import type { CallStatus, ItemStatus, Role, TabStatus } from "@/types/domain";
 
 const ok = { ok: true };
 const invalid = { ok: false, error: "invalid_transition" };
@@ -25,6 +25,14 @@ describe("checkItemTransition", () => {
       ["picked_up", "delivered", "waiter"],
     ];
     for (const [from, to, role] of path) expect(checkItemTransition(from, to, role)).toEqual(ok);
+  });
+
+  it("recusa nomes herdados de Object como estado, sem quebrar", () => {
+    for (const name of ["constructor", "toString", "__proto__", "inexistente"]) {
+      expect(checkItemTransition("sent", name as ItemStatus, "customer")).toEqual(invalid);
+      expect(checkTabTransition("open", name as TabStatus, "waiter")).toEqual(invalid);
+      expect(checkCallTransition("open", name as CallStatus, "waiter")).toEqual(invalid);
+    }
   });
 
   it("deixa o gerente fazer qualquer passo do caminho", () => {

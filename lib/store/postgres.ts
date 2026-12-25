@@ -1,6 +1,7 @@
 import {
   and,
   asc,
+  desc,
   eq,
   getTableColumns,
   gt,
@@ -25,6 +26,7 @@ import type { PushStore } from "@/lib/push";
 import { JOIN_LIMIT, windowStatus, type CountAttempt, type RateLimitConfig, type RateLimiter } from "@/lib/rate-limit";
 import type { RestaurantData } from "@/lib/restaurant-template";
 import { defaultStaffPinKey, type StaffPinKey } from "@/lib/staff-pin";
+import { SETUP_EVENTS } from "@/lib/store/setup-events";
 import type {
   MapSpot,
   MenuItem,
@@ -45,6 +47,7 @@ import type {
   RestaurantRegistry,
   SessionRecord,
   SessionSecret,
+  SetupScope,
   StoreEvent,
 } from "@/types/store";
 
@@ -68,8 +71,11 @@ const {
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
- * Roda as consultas em ordem, numa transação só: grava tudo ou nada, e as leituras veem o
- * mesmo instante do banco. As consultas são montadas com o `tx`, senão sairiam da transação.
+ * Roda as consultas em ordem, numa transação só: grava tudo ou nada. As consultas são montadas
+ * com o `tx`, senão sairiam da transação. No isolamento padrão (read committed), cada consulta vê
+ * o que já estava gravado quando ELA começou: uma leitura de várias tabelas pode misturar dois
+ * momentos. Quem grava confere a versão, e as telas leem o último evento antes dos dados, então a
+ * próxima consulta corrige.
  */
 const atomic = <const T extends readonly PromiseLike<unknown>[]>(db: Db, build: (tx: Tx) => T) =>
   db.transaction(async (tx) => {
@@ -287,7 +293,26 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       tx.insert(events).values(eventRow(event, restaurantId)),
     ] as const;
 
-  // Mesas, mapa e categorias não mudam com o app rodando: ficam guardados no processo.
+  const readSetupSeq = async (tx: Tx | Db, scope: SetupScope) => {
+    const [row] = await tx
+      .select({ seq: events.seq })
+      .from(events)
+      .where(and(eq(events.restaurantId, restaurantId), inArray(events.type, [...SETUP_EVENTS[scope]])))
+      .orderBy(desc(events.seq))
+      .limit(1);
+    return row?.seq ?? 0;
+  };
+
+  /**
+   * Mudanças de cardápio e salão e abertura de mesa, uma de cada vez por restaurante: quem entra já vê
+   * o que a anterior gravou, então o que `write` confere continua valendo até o commit. Esta trava é
+   * sempre a primeira da transação, e a dos eventos (`appendEvent`) a última: não há como cruzarem.
+   */
+  const withSetupLock = <T>(write: (tx: Tx) => Promise<T>) =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pede-ai:setup:${restaurantId}`}, 0))`);
+      return write(tx);
+    });
 
   const loadRecords = async (condition: SQL): Promise<SessionRecord[]> => {
     // Nunca carrega mesa de outro restaurante, nem pelo id.
@@ -343,11 +368,14 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return rows.map(toSpot);
     },
 
-    async saveFloor(floor, event) {
+    setupSeq: (scope) => readSetupSeq(db, scope),
+
+    async saveFloor(floor, event, expectedSeq) {
       const ownTable = eq(diningTables.restaurantId, restaurantId);
       const ownSpot = eq(mapSpots.restaurantId, restaurantId);
       const spotIds = floor.mapSpots.map((spot) => spot.id);
-      await atomic(db, (tx) => {
+      return withSetupLock(async (tx) => {
+        if ((await readSetupSeq(tx, "floor")) !== expectedSeq) return false;
         const writes: PromiseLike<unknown>[] = [];
         // Mesas não são apagadas (as sessões antigas apontam para elas): arquivar é marcar `archived`.
         if (floor.tables.length > 0) {
@@ -368,7 +396,8 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
           );
         }
         writes.push(...appendEvent(tx, event));
-        return writes;
+        for (const query of writes) await query;
+        return true;
       });
     },
 
@@ -384,20 +413,26 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return { categories, items: items.map(toMenuItem) };
     },
 
-    async saveMenuItem(item, event) {
-      const { id, ...fields } = item;
-      await atomic(db, (tx) => [
-        tx.update(menuItems).set(fields).where(and(eq(menuItems.id, id), eq(menuItems.restaurantId, restaurantId))),
-        ...appendEvent(tx, event),
-      ] as const);
+    async saveItemAvailability(menuItemId, available, event) {
+      return withSetupLock(async (tx) => {
+        const updated = await tx
+          .update(menuItems)
+          .set({ available })
+          .where(and(eq(menuItems.id, menuItemId), eq(menuItems.restaurantId, restaurantId)))
+          .returning({ id: menuItems.id });
+        if (updated.length === 0) return false;
+        for (const query of appendEvent(tx, event)) await query;
+        return true;
+      });
     },
 
-    async saveMenu(menu, event) {
+    async saveMenu(menu, event, expectedSeq) {
       const ownCategory = eq(menuCategories.restaurantId, restaurantId);
       const ownItem = eq(menuItems.restaurantId, restaurantId);
       const categoryIds = menu.categories.map((category) => category.id);
       const itemIds = menu.items.map((item) => item.id);
-      await atomic(db, (tx) => {
+      return withSetupLock(async (tx) => {
+        if ((await readSetupSeq(tx, "menu")) !== expectedSeq) return false;
         const writes: PromiseLike<unknown>[] = [];
         // Upsert só troca linhas do próprio restaurante (`setWhere`); ids de outro ficam como estão.
         if (menu.categories.length > 0) {
@@ -423,7 +458,8 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
             .where(categoryIds.length > 0 ? and(ownCategory, notInArray(menuCategories.id, categoryIds)) : ownCategory),
           ...appendEvent(tx, event),
         );
-        return writes;
+        for (const query of writes) await query;
+        return true;
       });
     },
 
@@ -560,19 +596,30 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
 
     async insertSession({ session, secret }, event) {
       try {
-        await atomic(db, (tx) => [
-          tx.insert(tableSessions).values({
+        return await withSetupLock(async (tx) => {
+          const [table] = await tx
+            .select({ id: diningTables.id })
+            .from(diningTables)
+            .where(
+              and(
+                eq(diningTables.id, session.tableId),
+                eq(diningTables.restaurantId, restaurantId),
+                eq(diningTables.archived, false),
+              ),
+            );
+          if (!table) return "not_found" as const;
+          await tx.insert(tableSessions).values({
             ...session,
             closedAt: session.closedAt ?? null,
             joinCode: secret.joinCode,
             version: 1,
-          }),
-          ...appendEvent(tx, event),
-        ] as const);
-        return true;
+          });
+          for (const query of appendEvent(tx, event)) await query;
+          return "created" as const;
+        });
       } catch (error) {
         // Índice "uma sessão aberta por mesa": outro garçom abriu a mesa antes.
-        if (pgError(error).code === "23505") return false;
+        if (pgError(error).code === "23505") return "already_open";
         throw error;
       }
     },
@@ -654,6 +701,27 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return { events: rows.map(toEvent), lastSeq: last?.lastSeq ?? 0 };
     },
 
+    async getFeed(afterSeq, sessionId) {
+      // Uma instrução só: um retrato só do banco, e uma ida só (cada celular aberto faz esta consulta).
+      const own = sql`${events.restaurantId} = ${restaurantId}`;
+      const mine =
+        sessionId === undefined ? sql`true` : sql`(${events.sessionId} = ${sessionId} or ${events.sessionId} is null)`;
+      const open =
+        sessionId === undefined
+          ? sql`false`
+          : sql`exists (select 1 from ${tableSessions} where ${tableSessions.id} = ${sessionId}
+              and ${tableSessions.restaurantId} = ${restaurantId} and ${tableSessions.status} = 'open')`;
+      const result = await db.execute<{ changed: boolean; last_seq: string | number | null; session_open: boolean }>(sql`
+        select
+          exists (select 1 from ${events} where ${own} and ${events.seq} > ${afterSeq} and ${mine}) as changed,
+          (select max(${events.seq}) from ${events} where ${own}) as last_seq,
+          ${open} as session_open
+      `);
+      const [row] = result.rows;
+      // `bigint` chega como texto no driver `pg`
+      return { changed: row.changed, lastSeq: Number(row.last_seq ?? 0), sessionOpen: row.session_open };
+    },
+
     async listStaff() {
       const rows = await db
         .select()
@@ -719,6 +787,16 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
         if (pgError(error).code === "23505") return false;
         throw error;
       }
+    },
+
+    async bumpStaffVersion(staffId, event) {
+      await atomic(db, (tx) => [
+        tx
+          .update(staffMembers)
+          .set({ pinVersion: sql`${staffMembers.pinVersion} + 1` })
+          .where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),
+        ...appendEvent(tx, event),
+      ] as const);
     },
 
     async deleteStaff(staffId, event) {

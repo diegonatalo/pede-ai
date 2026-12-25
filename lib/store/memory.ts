@@ -13,12 +13,14 @@ import {
 import { RESTAURANT } from "@/lib/seed-data";
 import { defaultStaffPinKey, type StaffPinKey } from "@/lib/staff-pin";
 import { createStore, type EngineOptions } from "@/lib/store/engine";
+import { SETUP_EVENTS } from "@/lib/store/setup-events";
 import type { MapSpot, MenuCategory, MenuItem, Restaurant, StaffMember, Table } from "@/types/domain";
 import type {
   Repository,
   RestaurantRegistry,
   SessionChanges,
   SessionRecord,
+  SetupScope,
   StaffGuard,
   Store,
   StoreEvent,
@@ -111,6 +113,10 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
     events.push({ ...event, seq: events.length + 1 });
   };
 
+  // Síncrono, como tudo aqui: conferir e gravar acontece sem nada no meio.
+  const lastSetupSeq = (scope: SetupScope) =>
+    state().events.findLast((event) => SETUP_EVENTS[scope].includes(event.type))?.seq ?? 0;
+
   return {
     async getRestaurant() {
       return structuredClone(state().restaurant);
@@ -129,22 +135,29 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       const { categories, menuItems } = state();
       return structuredClone({ categories, items: menuItems });
     },
-    async saveMenuItem(item, event) {
-      const current = state();
-      current.menuItems = upsert(current.menuItems, [structuredClone(item)]);
+    async saveItemAvailability(menuItemId, available, event) {
+      const item = state().menuItems.find((entry) => entry.id === menuItemId);
+      if (!item) return false;
+      item.available = available;
       push(event);
+      return true;
     },
-    async saveFloor(floor, event) {
+    setupSeq: async (scope) => lastSetupSeq(scope),
+    async saveFloor(floor, event, expectedSeq) {
+      if (lastSetupSeq("floor") !== expectedSeq) return false;
       const current = state();
       current.tables = structuredClone(floor.tables);
       current.mapSpots = structuredClone(floor.mapSpots);
       push(event);
+      return true;
     },
-    async saveMenu(menu, event) {
+    async saveMenu(menu, event, expectedSeq) {
+      if (lastSetupSeq("menu") !== expectedSeq) return false;
       const current = state();
       current.categories = structuredClone(menu.categories);
       current.menuItems = structuredClone(menu.items);
       push(event);
+      return true;
     },
 
     async findSessionId(ref) {
@@ -197,14 +210,15 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
     },
 
     async insertSession(record, event) {
-      const { sessions } = state();
+      const { sessions, tables } = state();
+      if (!tables.some((table) => table.id === record.session.tableId && !table.archived)) return "not_found";
       const busy = [...sessions.values()].some(
         (entry) => entry.session.tableId === record.session.tableId && entry.session.status === "open",
       );
-      if (busy) return false;
+      if (busy) return "already_open";
       sessions.set(record.session.id, { ...structuredClone(record), version: 1 });
       push(event);
-      return true;
+      return "created";
     },
 
     async saveSession(sessionId, expectedVersion, changes, event) {
@@ -228,6 +242,17 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
               after.filter((event) => event.sessionId === sessionId || event.sessionId === undefined),
         ),
         lastSeq: events.length,
+      };
+    },
+
+    async getFeed(afterSeq, sessionId) {
+      const { events, sessions } = state();
+      return {
+        changed: events
+          .slice(afterSeq)
+          .some((event) => sessionId === undefined || event.sessionId === sessionId || event.sessionId === undefined),
+        lastSeq: events.length,
+        sessionOpen: sessionId !== undefined && sessions.get(sessionId)?.session.status === "open",
       };
     },
 
@@ -270,6 +295,13 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       );
       push(event);
       return true;
+    },
+
+    async bumpStaffVersion(staffId, event) {
+      const entry = state().staff.find((candidate) => candidate.member.id === staffId);
+      if (!entry) return;
+      entry.member.pinVersion += 1;
+      push(event);
     },
 
     async deleteStaff(staffId, event) {

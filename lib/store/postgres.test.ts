@@ -281,8 +281,7 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
         for each row execute function pede_ai_test_slow_event()`);
       try {
         const at = "2026-11-18T20:00:00.000Z";
-        const [item] = (await store.getMenu()).items;
-        const slow = repo.saveMenuItem(item, { type: "item_availability_changed", at, actor: "kitchen", entityId: "lenta" });
+        const slow = repo.saveRestaurant(await store.getRestaurant(), { type: "restaurant_updated", at, actor: "manager", entityId: "lenta" });
         await new Promise((resolve) => setTimeout(resolve, 300));
         const opened = await store.openSession("mesa-2", "123456", "waiter");
         if (!opened.ok) throw new Error(opened.error);
@@ -296,6 +295,34 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
         await db.execute(sql`drop trigger pede_ai_test_slow_event on events`);
         await db.execute(sql`drop function pede_ai_test_slow_event()`);
       }
+    });
+
+    it("quem leu o cardápio ou o salão antes de outra gravação não grava por cima", async () => {
+      const repo = createPostgresRepository(SAMPLE());
+      const store = createStore(repo);
+      const [menu, tables, mapSpots] = [await repo.getMenu(), await repo.listTables(), await repo.listMapSpots()];
+      const [menuSeq, floorSeq] = [await repo.setupSeq("menu"), await repo.setupSeq("floor")];
+      const added = await store.editMenu({ type: "save_category", name: "Vinhos" }, "manager");
+      const opened = await store.openSession("mesa-2", "123456", "waiter");
+      expect(added.ok && opened.ok).toBe(true);
+      const { lastSeq } = await store.getEvents(0);
+      const event = { type: "menu_updated" as const, at: "2026-11-18T20:00:00.000Z", actor: "manager" as const, entityId: "x" };
+      expect(await repo.saveMenu(menu, event, menuSeq)).toBe(false);
+      expect(await repo.saveFloor({ tables, mapSpots }, { ...event, type: "floor_updated" }, floorSeq)).toBe(false);
+      expect((await repo.getMenu()).categories.map((category) => category.name)).toContain("Vinhos");
+      expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
+    });
+
+    it("a consulta periódica faz uma leitura só no banco", async () => {
+      const { sessionId } = await setup();
+      const queries: string[] = [];
+      const pool = new Pool({ connectionString: url, max: 1 });
+      pools.push(pool);
+      const counted = drizzle(pool, { schema, logger: { logQuery: (query) => queries.push(query) } });
+      const store = createStore(createPostgresRepository({ restaurantId: RESTAURANT.id, db: counted }));
+      const { lastSeq } = await store.getFeed(0, sessionId);
+      expect(await store.getFeed(lastSeq, sessionId)).toEqual({ changed: false, lastSeq, sessionOpen: true });
+      expect(queries).toHaveLength(2);
     });
 
     it("deixa só um garçom abrir a mesma mesa", async () => {

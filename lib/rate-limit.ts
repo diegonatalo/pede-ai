@@ -22,6 +22,13 @@ export const JOIN_HARD_LIMIT = { failures: JOIN_LIMIT.failures * 2, windowMs: JO
 export const hardScope = (scope: string) => `${scope}-hard`;
 
 /**
+ * Leituras públicas (cardápio, situação da mesa, nomes do login) por endereço e por minuto. Cada uma
+ * consulta o banco e não pede identidade. O teto é alto de propósito: o Wi-Fi do restaurante e o CGNAT
+ * põem o salão inteiro no mesmo endereço, e as telas abertas não passam por aqui (só o carregamento).
+ */
+export const PUBLIC_READ_LIMIT = { failures: 1200, windowMs: 60_000 } as const;
+
+/**
  * PINs errados de um mesmo endereço contra uma mesma pessoa da equipe. É a única trava por pessoa:
  * passou do limite, aquele endereço nem tem o PIN conferido para ela até a janela acabar, mas os
  * outros endereços continuam entrando com o PIN certo. Uma trava só por pessoa deixava qualquer um,

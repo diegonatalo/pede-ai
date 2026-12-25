@@ -26,7 +26,7 @@ const STATIONS: [StationFilter, string][] = [
 ];
 
 export const KitchenApp = () => {
-  const { state, refresh } = useStaffOverview("kitchen");
+  const { state, refresh, staleSince } = useStaffOverview("kitchen");
   const [section, setSection] = useState<Section>("queue");
   const [station, setStation] = useState<StationFilter>("all");
   const { busy, message, run } = useStaffCommand("kitchen", refresh);
@@ -85,6 +85,7 @@ export const KitchenApp = () => {
         role="kitchen"
         restaurantName={data.restaurant.name}
         personName={data.me?.name}
+        staleSince={staleSince}
         soundOn={soundOn}
         onToggleSound={toggleSound}
         onLoggedOut={() => void refresh()}

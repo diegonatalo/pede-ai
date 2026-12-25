@@ -350,9 +350,9 @@ export const editFloor = async (store: Store, actor: StaffActor, body: unknown):
 };
 
 export const getStaffFeed = async (store: Store, after: number): Promise<ApiResult> => {
-  const { events, lastSeq } = await store.getEvents(after);
+  const { changed, lastSeq } = await store.getFeed(after);
   // Contagem menor que a da tela: os eventos foram apagados ou reiniciados; a tela relê tudo.
-  return success({ lastSeq, changed: events.length > 0 || lastSeq < after });
+  return success({ lastSeq, changed: changed || lastSeq < after });
 };
 
 // --- Equipe (só o gerente; o store confere) ---

@@ -1,4 +1,4 @@
-import { confirmBody, newRestaurantBody, parseWith, slugBody } from "@/lib/api/schema";
+import { confirmBody, leaveBody, newRestaurantBody, parseWith, slugBody } from "@/lib/api/schema";
 import { IDENTITY_TTL_MS, seatKey, type StaffIdentity } from "@/lib/api/identity";
 import { error, success, type ApiResult } from "@/lib/api/result";
 import {
@@ -103,6 +103,33 @@ export const enterAsOwner = async (
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
   const seats = { ...(identity?.seats ?? {}), [seatKey(record.id, "manager")]: seat };
   return success({ slug: record.slug }, { staff: { seats, exp: nowMs + IDENTITY_TTL_MS } });
+};
+
+/**
+ * O dono vai sair da conta: a tela do gerente em que ele entrou, nos restaurantes dele, sai do cookie
+ * deste aparelho (as telas de outras pessoas ficam). Com `everywhere`, sai também dos outros aparelhos;
+ * o PIN dele continua o mesmo.
+ */
+export const leaveOwnerSeats = async (
+  registry: RestaurantRegistry,
+  storeFor: (restaurantId: string) => Store,
+  user: AccountUser,
+  identity: StaffIdentity | null,
+  body: unknown,
+): Promise<ApiResult> => {
+  const input = parseWith(leaveBody, body);
+  if (!input) return error("invalid_input");
+  const owned = await registry.listByOwner(user.id);
+  if (input.everywhere) {
+    for (const { id } of owned) await storeFor(id).endOwnSeats({ role: "manager", staffId: ownerStaffIdFor(id) });
+  }
+  if (!identity) return success({ left: true });
+  const seats = Object.fromEntries(
+    Object.entries(identity.seats).filter(
+      ([key, seat]) => !owned.some(({ id }) => key === seatKey(id, "manager") && seat?.id === ownerStaffIdFor(id)),
+    ),
+  );
+  return success({ left: true }, { staff: Object.keys(seats).length > 0 ? { seats, exp: identity.exp } : null });
 };
 
 /** O que a conta tem além do id e do nome (da sessão do Better Auth). */

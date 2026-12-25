@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { roleOf, staffIdOf } from "@/lib/actor";
 import { isStaffRole } from "@/lib/api/identity";
 import { isPartlyPaid, payBill, validateShares } from "@/lib/billing";
@@ -68,7 +69,7 @@ export type EngineOptions = {
   pinKey?: StaffPinKey;
 };
 
-/** Quantas vezes um comando relê a mesa e tenta de novo quando outra pessoa gravou antes. */
+/** Quantas vezes um comando relê a mesa (ou o cardápio, ou o salão) e tenta de novo quando outra pessoa gravou antes. */
 const MAX_ATTEMPTS = 3;
 
 /** Quantos PINs sortear antes de desistir quando o sorteado já é de outra pessoa. */
@@ -76,6 +77,7 @@ const PIN_DRAWS = 8;
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value: structuredClone(value) });
 const fail = <T>(error: StoreError): Result<T> => ({ ok: false, error });
+const cleanSeq = (seq: number) => Math.max(0, Number.isFinite(seq) ? seq : 0);
 const can = (actor: Actor, allowed: readonly Role[]) => allowed.includes(roleOf(actor));
 
 /**
@@ -107,6 +109,14 @@ const sameLines = (items: OrderItem[], lines: OrderLineInput[]) =>
     const line = lines[index];
     return menuItemId === line.menuItemId && quantity === line.quantity && note === cleanOptionalText(line.note, LIMITS.note);
   });
+
+/**
+ * Id da comanda a partir do id do envio: o reenvio cai na mesma linha, sem coluna nova. É um hash com a
+ * mesa, e não o próprio `requestId`, para ninguém escolher o id de uma comanda que já existe; e o
+ * `requestId` nunca sai do celular que o sorteou, então ninguém chega à comanda de outra pessoa com ele.
+ */
+const tabIdFor = (sessionId: string, requestId: string) =>
+  createHash("sha256").update(`tab:${sessionId}:${requestId}`).digest("hex").slice(0, 32);
 
 /** Resultado de um comando sobre a mesa: o que devolver e, se deu certo, o que gravar. */
 type Outcome<T> =
@@ -200,34 +210,37 @@ export const createStore = (
       const menuItem = (await repo.getMenu()).items.find((item) => item.id === menuItemId);
       if (!menuItem) return fail("not_found");
       if (typeof available !== "boolean") return fail("invalid_input");
-      const updated: MenuItem = { ...menuItem, available };
-      await repo.saveMenuItem(updated, event("item_availability_changed", actor, menuItemId));
-      return ok(updated);
+      const saved = await repo.saveItemAvailability(menuItemId, available, event("item_availability_changed", actor, menuItemId));
+      return saved ? ok<MenuItem>({ ...menuItem, available }) : fail("not_found");
     },
 
     async editFloor(change, actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
-      const [restaurant, tables, mapSpots, open] = await Promise.all([
-        repo.getRestaurant(),
-        repo.listTables(),
-        repo.listMapSpots(),
-        repo.listSessions({}),
-      ]);
-      const openTableIds = new Set(open.map((record) => record.session.tableId));
-      const applied = applyFloorChange({ tables, mapSpots }, change, { restaurantId: restaurant.id, newId, openTableIds });
-      if (!applied.ok) return applied;
-      const { floor, entityId } = applied.value;
-      await repo.saveFloor(floor, event("floor_updated", actor, entityId));
-      return ok({ tables: activeTables(floor.tables), mapSpots: floor.mapSpots });
+      const restaurant = await repo.getRestaurant();
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        const seq = await repo.setupSeq("floor");
+        const [tables, mapSpots, open] = await Promise.all([repo.listTables(), repo.listMapSpots(), repo.listSessions({})]);
+        const openTableIds = new Set(open.map((record) => record.session.tableId));
+        const applied = applyFloorChange({ tables, mapSpots }, change, { restaurantId: restaurant.id, newId, openTableIds });
+        if (!applied.ok) return applied;
+        const { floor, entityId } = applied.value;
+        if (await repo.saveFloor(floor, event("floor_updated", actor, entityId), seq))
+          return ok({ tables: activeTables(floor.tables), mapSpots: floor.mapSpots });
+      }
+      return fail("conflict");
     },
 
     async editMenu(change, actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const restaurant = await repo.getRestaurant();
-      const applied = applyMenuChange(await repo.getMenu(), change, { restaurantId: restaurant.id, newId });
-      if (!applied.ok) return applied;
-      await repo.saveMenu(applied.value.menu, event("menu_updated", actor, applied.value.entityId));
-      return ok(applied.value.menu);
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        const seq = await repo.setupSeq("menu");
+        const applied = applyMenuChange(await repo.getMenu(), change, { restaurantId: restaurant.id, newId });
+        if (!applied.ok) return applied;
+        const { menu, entityId } = applied.value;
+        if (await repo.saveMenu(menu, event("menu_updated", actor, entityId), seq)) return ok(menu);
+      }
+      return fail("conflict");
     },
 
     async openSession(tableId, joinCode, actor) {
@@ -246,7 +259,7 @@ export const createStore = (
         { session, secret: { joinCode }, tabs: [], orders: [], items: [], calls: [] },
         event("session_opened", actor, session.id, session.id),
       );
-      return created ? ok(session) : fail("already_open");
+      return created === "created" ? ok(session) : fail(created);
     },
 
     async getJoinCode(sessionId, actor) {
@@ -314,13 +327,22 @@ export const createStore = (
         if (!requireOpen(record)) return { result: fail("session_closed") };
         const customerName = cleanText(input.customerName, LIMITS.customerName);
         if (!customerName || !isIntInRange(input.peopleCount, 1, LIMITS.peopleCount)) return { result: fail("invalid_input") };
+        // Antes dos limites: o reenvio de uma comanda que já entrou não abre outra.
+        const id = input.requestId ? tabIdFor(record.session.id, input.requestId) : newId();
+        const sent = record.tabs.find((tab) => tab.id === id);
+        if (sent) {
+          const same = sent.customerName === customerName && sent.peopleCount === input.peopleCount;
+          if (same || sent.status !== "open" || record.orders.some((order) => order.tabId === id)) return { result: ok(sent) };
+          const fixed: Tab = { ...sent, customerName, peopleCount: input.peopleCount };
+          return { result: ok(fixed), changes: { tabs: [fixed] }, event: event("tab_status_changed", actor, id, record.session.id) };
+        }
         const openTabs = record.tabs.filter((tab) => tab.status === "open" || tab.status === "bill_requested");
         // O cliente para no limite dos celulares; a equipe tem um teto maior (ver LIMITS).
         if (can(actor, STAFF)) {
           if (openTabs.length >= LIMITS.openTabsPerSessionStaff) return { result: fail("table_full") };
         } else if (openTabs.length >= LIMITS.openTabsPerSession) return { result: fail("too_many_tabs") };
         const tab: Tab = {
-          id: newId(),
+          id,
           sessionId: record.session.id,
           customerName,
           peopleCount: input.peopleCount,
@@ -645,6 +667,14 @@ export const createStore = (
       return fail("conflict");
     },
 
+    async endOwnSeats(actor) {
+      const staffId = staffIdOf(actor);
+      const member = staffId ? await repo.findStaffById(staffId) : null;
+      if (!member) return fail("not_found");
+      await repo.bumpStaffVersion(member.id, event("staff_updated", actor, member.id));
+      return ok({ ...member, pinVersion: member.pinVersion + 1 });
+    },
+
     async unlockStaff(staffId, actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const member = await repo.findStaffById(staffId);
@@ -702,7 +732,9 @@ export const createStore = (
     },
 
     async getEvents(afterSeq, sessionId) {
-      return structuredClone(await repo.getEvents(Math.max(0, Number.isFinite(afterSeq) ? afterSeq : 0), sessionId));
+      return structuredClone(await repo.getEvents(cleanSeq(afterSeq), sessionId));
     },
+
+    getFeed: (afterSeq, sessionId) => repo.getFeed(cleanSeq(afterSeq), sessionId),
   };
 };

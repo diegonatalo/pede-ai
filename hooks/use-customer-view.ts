@@ -63,7 +63,7 @@ export const useCustomerView = () => {
   }, [apiRequest]);
 
   const lastSeq = state.status === "ready" ? state.data.view.lastSeq : 0;
-  useFeed(state.status === "ready" ? "/api/customer/feed" : null, lastSeq, refresh);
+  const staleSince = useFeed(state.status === "ready" ? "/api/customer/feed" : null, lastSeq, refresh);
 
-  return { state, refresh };
+  return { state, refresh, staleSince };
 };

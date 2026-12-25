@@ -157,7 +157,7 @@ export const PrivacyPage = () => (
                   "Endereço de avisos no celular de quem ativou os avisos",
                   "avisar a equipe de pedidos e chamados",
                   "legítimo interesse do restaurante (art. 7º, IX)",
-                  "até desativar os avisos, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído",
+                  "até desativar os avisos, sair da tela do garçom, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído",
                 ],
               ]}
             />
@@ -196,9 +196,10 @@ export const PrivacyPage = () => (
         content: (
           <p>
             Para barrar abusos, contamos por endereço de internet (IP) os códigos de mesa errados, os PINs errados da
-            equipe (no total e contra cada pessoa) e as chamadas ao login das contas, com base no legítimo interesse
+            equipe (no total e contra cada pessoa), as chamadas ao login das contas e as consultas públicas ao cardápio,
+            à situação da mesa e aos nomes do login da equipe, com base no legítimo interesse
             (segurança). Nessas contagens o IP nunca é guardado: ele vira uma chave embaralhada (HMAC), junto com o
-            número de tentativas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
+            número de tentativas ou consultas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
             automaticamente. Além disso, sem IP, o cadastro de cada pessoa da equipe guarda quantos PINs errados seguidos
             houve no nome dela, só para o gerente ver: esse número não trava o login e volta a zero quando ela acerta o
             PIN ou o gerente a destrava ou gera um PIN novo.
@@ -217,8 +218,8 @@ export const PrivacyPage = () => (
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <code>pede-ai-customer</code>: mantém o cliente na mesa e nas comandas dele. Dura até 12 horas e é
-                apagado quando a mesa fecha.
+                <code>pede-ai-customer</code>: mantém o cliente na mesa e nas comandas dele, e guarda as das
+                últimas mesas em que ele esteve, para o caso de voltar. Dura até 12 horas; a mesa que fecha sai dele.
               </li>
               <li>
                 <code>pede-ai-staff</code>: mantém a pessoa da equipe na tela em que entrou com o PIN. Dura até 12 horas

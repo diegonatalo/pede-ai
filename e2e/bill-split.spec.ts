@@ -74,9 +74,13 @@ test("dois casais e uma amiga na mesma mesa: comandas separadas e vinho dividido
 
   for (const name of ["Ana e Rui", "Bia e Leo", "Lia"]) {
     await waiter.getByRole("button", { name: `Marcar como paga a comanda de ${name} (Mesa 3)` }).click();
+    await waiter.getByRole("button", { name: `Confirmar: marcar como paga a comanda de ${name} (Mesa 3)` }).click();
   }
   await expect(friend.getByText("Conta paga. Obrigado!")).toBeVisible({ timeout: 10_000 });
+  // Nada foi entregue neste teste: a tela pergunta antes de fechar.
   await waiter.getByRole("button", { name: "Fechar a Mesa 3" }).click();
+  await expect(waiter.getByText(/^Faltam entregar \d+ itens/)).toBeVisible();
+  await waiter.getByRole("button", { name: "Fechar mesmo assim a Mesa 3" }).click();
   await expect(couple1.getByRole("heading", { name: "Mesa fechada. Obrigado pela visita!" })).toBeVisible({
     timeout: 10_000,
   });

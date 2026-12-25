@@ -8,14 +8,15 @@ import {
   seatPinVersion,
   type StaffActor,
 } from "@/lib/api/identity";
-import { error, type ApiResult } from "@/lib/api/result";
+import { error, lockedError, type ApiResult } from "@/lib/api/result";
 import { parseCustomerIdentity, parseStaffIdentity } from "@/lib/api/schema";
 import { resolveStaffActor } from "@/lib/api/staff";
 import { privacyCleanupDeps } from "@/lib/api/privacy";
 import { getAuth } from "@/lib/auth/server";
 import { schedulePrivacyCleanup } from "@/lib/privacy-cleanup";
+import { clientIp, guardFor, PUBLIC_READ_LIMIT, rateKey } from "@/lib/rate-limit";
 import { signToken, verifyToken } from "@/lib/signed-token";
-import { getRegistry, getStore } from "@/lib/store";
+import { getRateLimiter, getRegistry, getStore } from "@/lib/store";
 import type { Store } from "@/types/store";
 
 /** Ponte entre os Route Handlers e os serviços de `lib/api`: cookies, JSON e respostas. */
@@ -39,13 +40,19 @@ const readStaff = async (request: NextRequest) =>
 export const isJsonContentType = (value: string | null) =>
   value?.split(";")[0]?.trim().toLowerCase() === "application/json";
 
+/** Maior corpo aceito, em bytes: o salão inteiro (100 mesas e 150 pontos no mapa) cabe com folga. */
+export const MAX_BODY_BYTES = 64 * 1024;
+
 /**
  * Lê o corpo em JSON. Exigir `application/json` impede que um formulário de outro site
  * faça a requisição com os cookies da pessoa (o navegador não manda JSON sem CORS).
+ * O tamanho declarado é recusado antes de ler; sem ele (envio em partes), vale o que chegou.
  */
 const readJson = async (request: Request): Promise<{ ok: true; body: unknown } | { ok: false; result: ApiResult }> => {
   if (!isJsonContentType(request.headers.get("content-type"))) return { ok: false, result: error("unsupported_media_type") };
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return { ok: false, result: error("payload_too_large") };
   const text = await request.text();
+  if (Buffer.byteLength(text) > MAX_BODY_BYTES) return { ok: false, result: error("payload_too_large") };
   if (!text) return { ok: true, body: {} };
   try {
     return { ok: true, body: JSON.parse(text) };
@@ -104,11 +111,21 @@ const readBody = async (request: NextRequest, json: boolean) => {
   return readJson(request);
 };
 
-/** Rota pública (cardápio, mesa): só o restaurante. */
+/** Conta a leitura pública do endereço; acima do teto, devolve o bloqueio com o tempo de espera. */
+const publicReadBlock = async (request: NextRequest): Promise<ApiResult | null> => {
+  const guard = guardFor(getRateLimiter(PUBLIC_READ_LIMIT), rateKey("public-read", clientIp(request.headers), secret()));
+  if (await guard.claim()) return null;
+  const window = await guard.peek?.();
+  return lockedError(window?.until, Date.now(), (wait) => `Muitos acessos desta rede. Espere ${wait} e tente de novo.`);
+};
+
+/** Rota pública (cardápio, mesa): só o restaurante, com um teto por endereço. */
 export const handlePublic = async (
   request: NextRequest,
   run: (store: Store) => Promise<ApiResult> | ApiResult,
 ) => {
+  const blocked = await publicReadBlock(request);
+  if (blocked) return respond(blocked);
   const restaurant = await resolveRestaurant(request);
   if (!restaurant) return respond(error("restaurant_not_found"));
   return respond(await run(restaurant.store));

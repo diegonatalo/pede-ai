@@ -52,4 +52,14 @@ test("o dono cadastra o restaurante, entra como gerente pela conta e a equipe us
   await expect(device.getByText("PIN errado.")).toBeVisible();
   await fillStaffLogin(device, "Diego", pin);
   await expect(device.getByRole("heading", { level: 1, name: "Garçom · Diego" })).toBeVisible();
+
+  // Sair da conta fecha a tela do gerente neste aparelho; a do garçom, no outro, continua.
+  await page.goto("/conta");
+  await page.getByRole("button", { name: "Sair", exact: true }).click();
+  await expect(page).toHaveURL("/entrar");
+  await page.goto(`/r/${slug}/gerente`);
+  await expect(page.getByRole("combobox", { name: "Quem é você?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Gerente · Diego" })).toHaveCount(0);
+  await device.reload();
+  await expect(device.getByRole("heading", { level: 1, name: "Garçom · Diego" })).toBeVisible();
 });

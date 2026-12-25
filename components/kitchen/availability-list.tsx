@@ -12,7 +12,7 @@ type Props = {
   run: (key: string, path: string, body?: unknown) => void;
 };
 
-/** Cardápio da estação: esgotar um item tira ele do celular dos clientes na hora. */
+/** Cardápio da estação: o item esgotado aparece como Esgotado para os clientes na hora, e ninguém consegue pedir. */
 export const AvailabilityList = ({ menu, station, busy, run }: Props) => {
   const sections = [...menu.categories]
     .sort((a, b) => a.position - b.position)
@@ -26,7 +26,7 @@ export const AvailabilityList = ({ menu, station, busy, run }: Props) => {
 
   return (
     <div className="flex flex-col gap-6">
-      <p className="text-muted">Item esgotado some do cardápio dos clientes. Pedidos já feitos continuam na fila.</p>
+      <p className="text-muted">Item esgotado aparece como “Esgotado” para os clientes, que não conseguem pedir. Pedidos já feitos continuam na fila.</p>
       {sections.map(({ category, items }) => (
         <section key={category.id} aria-labelledby={`estoque-${category.id}`}>
           <h2 id={`estoque-${category.id}`} className="mb-3 text-lg font-bold">

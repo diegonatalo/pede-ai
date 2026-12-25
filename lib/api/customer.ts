@@ -1,4 +1,4 @@
-import { IDENTITY_TTL_MS, type CustomerIdentity } from "@/lib/api/identity";
+import { enterTable, IDENTITY_TTL_MS, leaveTable, type CustomerIdentity } from "@/lib/api/identity";
 import { customerEtas } from "@/lib/api/kitchen";
 import { error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
 import { callBody, joinBody, newTabBody, orderBody, parseWith, sharesBody, statusBody } from "@/lib/api/schema";
@@ -17,15 +17,18 @@ const renew = (identity: Omit<CustomerIdentity, "exp">, now: number): CustomerId
   exp: now + IDENTITY_TTL_MS,
 });
 
-/** Carrega a mesa do cliente; mesa fechada ou sumida apaga o cookie. */
+/**
+ * Carrega a mesa do cliente; a que fechou sai do cookie. A que não existe aqui pode ser de outro
+ * restaurante, onde a comanda continua aberta: o cookie fica (ele vence sozinho).
+ */
 const loadMine = async (
   store: Store,
   identity: Identity,
 ): Promise<{ snapshot: SessionSnapshot; identity: CustomerIdentity } | ApiResult> => {
   if (!identity) return error("not_joined");
   const result = await store.getSessionSnapshot(identity.sessionId);
-  if (!result.ok) return error("not_joined", { customer: null });
-  if (result.value.session.status !== "open") return error("session_closed", { customer: null });
+  if (!result.ok) return error("not_joined");
+  if (result.value.session.status !== "open") return error("session_closed", { customer: leaveTable(identity) });
   return { snapshot: result.value, identity };
 };
 
@@ -71,9 +74,8 @@ export const joinTable = async (
     if (level === "over" && verified.error === "wrong_code") return lockedError(await guard?.overUntil?.(), now);
     return error(verified.error);
   }
-  // Quem já estava nesta mesa mantém as comandas; outra mesa começa do zero.
-  const tabIds = identity?.sessionId === session.id ? identity.tabIds : [];
-  return success({ sessionId: session.id }, { customer: renew({ sessionId: session.id, tabIds }, now) });
+  // Quem já esteve nesta mesa mantém as comandas dela; as da mesa de onde veio ficam guardadas.
+  return success({ sessionId: session.id }, { customer: renew(enterTable(identity, session.id), now) });
 };
 
 /**
@@ -86,8 +88,9 @@ export const getCustomerView = async (store: Store, identity: Identity, now = Da
   // Antes dos dados: o que for gravado durante a leitura fica depois deste `lastSeq`, e o feed avisa.
   const { lastSeq } = await store.getEvents(Number.MAX_SAFE_INTEGER);
   const result = await store.getSessionSnapshot(identity.sessionId);
-  if (!result.ok) return success({ state: "guest" }, { customer: null });
-  if (result.value.session.status !== "open") return success({ state: "closed" }, { customer: null });
+  // Mesa de outro restaurante: aqui é um visitante, e o cookie fica para quando voltar lá.
+  if (!result.ok) return success({ state: "guest" });
+  if (result.value.session.status !== "open") return success({ state: "closed" }, { customer: leaveTable(identity) });
   const [restaurant, mapSpots] = await Promise.all([store.getRestaurant(), store.listMapSpots()]);
   const view = customerView(result.value, restaurant, identity.tabIds, mapSpots);
   const etas = await customerEtas(store, view, now);
@@ -111,12 +114,13 @@ export const createCustomerTab = async (
   ).length;
   if (openOnDevice >= LIMITS.openTabsPerDevice) return error("too_many_device_tabs");
   const result = await store.createTab(
-    { sessionId: loaded.snapshot.session.id, customerName: input.customerName, peopleCount: input.peopleCount },
+    { sessionId: loaded.snapshot.session.id, ...input },
     "customer",
   );
   if (!result.ok) return error(result.error);
-  const tabIds = [...loaded.identity.tabIds, result.value.id];
-  return success(result.value, { customer: renew({ sessionId: loaded.identity.sessionId, tabIds }, now) });
+  // O reenvio devolve a mesma comanda, que pode já estar no cookie.
+  const tabIds = [...new Set([...loaded.identity.tabIds, result.value.id])];
+  return success(result.value, { customer: renew({ ...loaded.identity, tabIds }, now) });
 };
 
 export const placeCustomerOrder = async (
@@ -228,8 +232,7 @@ export const setCustomerCallStatus = async (
  * responde `changed: true` para a tela reler a visão e descobrir o motivo (sem erro no console).
  */
 export const getCustomerFeed = async (store: Store, identity: Identity, after: number): Promise<ApiResult> => {
-  const result = identity ? await store.getSessionSnapshot(identity.sessionId) : null;
-  if (!result?.ok || result.value.session.status !== "open") return success({ lastSeq: after, changed: true });
-  const { events, lastSeq } = await store.getEvents(after, result.value.session.id);
-  return success({ lastSeq, changed: events.length > 0 });
+  const feed = identity ? await store.getFeed(after, identity.sessionId) : null;
+  if (!feed?.sessionOpen) return success({ lastSeq: after, changed: true });
+  return success({ lastSeq: feed.lastSeq, changed: feed.changed });
 };

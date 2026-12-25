@@ -13,8 +13,10 @@ import { SITE_URL } from "@/lib/site";
  * Os limites do Better Auth contam por IP; com vários IPs, alguém ainda mandaria e-mail
  * sem parar para um endereço (ou gastaria a cota do Resend, que é a mesma para os apps
  * do domínio). Por isso cada envio passa também por `allow` (ACCOUNT_EMAIL_LIMITS): por
- * destinatário e um teto diário do app. Passando do limite, o e-mail não sai, sem erro:
- * a tela responde igual, para não revelar o limite nem quem tem conta.
+ * destinatário e por um teto diário do app. O teto é dividido em dois: qualquer pessoa pode
+ * provocar os e-mails de cadastro, então eles não gastam a parte de quem já confirmou a
+ * conta e quer trocar a senha. Passando do limite, o e-mail não sai, sem erro: a tela
+ * responde igual, para não revelar o limite nem quem tem conta.
  *
  * As telas ficam em /recuperar-senha, /redefinir-senha e /confirmar-email.
  */
@@ -34,21 +36,35 @@ type User = { id: string; name: string; email: string; emailVerified: boolean };
 /** Quantos pedidos (`max`) cabem em cada janela de `windowMs` milissegundos. */
 type Limit = { windowMs: number; max: number };
 
-/** Os limites de envio: por destinatário e o teto do app por dia. */
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Os limites de envio: por destinatário e o teto do app por dia. Os dois tetos somam 50,
+ * para caber na cota diária do Resend, que é uma só para todos os apps.
+ */
 export const ACCOUNT_EMAIL_LIMITS = {
   perRecipient: { windowMs: 60 * 60_000, max: 3 },
-  daily: { windowMs: 24 * 60 * 60_000, max: 50 },
+  /** Cadastro, confirmação de e-mail e aviso de cadastro repetido. */
+  newAccountsDaily: { windowMs: DAY_MS, max: 30 },
+  /** Troca de senha de quem já confirmou o e-mail. */
+  confirmedAccountsDaily: { windowMs: DAY_MS, max: 20 },
 } satisfies Record<string, Limit>;
 
 /** Chave do limite de um destinatário: o e-mail não fica no banco, só o hash dele. */
 export const recipientLimitKey = (email: string) =>
   `email:to:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
 
-/** Chave do teto diário de envios do app. */
-export const DAILY_EMAIL_LIMIT_KEY = "email:daily";
+/** De qual teto diário sai o e-mail. */
+export type EmailBudget = "newAccounts" | "confirmedAccounts";
+
+/** Chave de cada teto diário de envios do app. */
+export const DAILY_EMAIL_LIMIT_KEYS = {
+  newAccounts: "email:daily:new",
+  confirmedAccounts: "email:daily:confirmed",
+} satisfies Record<EmailBudget, string>;
 
 /** Diz se um e-mail para `to` ainda pode sair; conta o envio quando pode. */
-export type EmailAllowance = (to: string) => Promise<boolean>;
+export type EmailAllowance = (to: string, budget: EmailBudget) => Promise<boolean>;
 
 /**
  * O `allow` de accountEmails a partir de um contador (o `consumeRateLimit` de
@@ -57,9 +73,9 @@ export type EmailAllowance = (to: string) => Promise<boolean>;
  */
 export const accountEmailAllowance =
   (consume: (key: string, limit: Limit) => Promise<boolean>): EmailAllowance =>
-  async (to) =>
+  async (to, budget) =>
     (await consume(recipientLimitKey(to), ACCOUNT_EMAIL_LIMITS.perRecipient)) &&
-    (await consume(DAILY_EMAIL_LIMIT_KEY, ACCOUNT_EMAIL_LIMITS.daily));
+    (await consume(DAILY_EMAIL_LIMIT_KEYS[budget], ACCOUNT_EMAIL_LIMITS[`${budget}Daily`]));
 
 /** O pedaço do contexto do Better Auth usado aqui (`auth.$context`). */
 type AuthContext = {
@@ -72,9 +88,9 @@ type AuthContext = {
  * `accountEmails(() => auth.$context, accountEmailAllowance(consumeRateLimit))`).
  */
 export const accountEmails = (getContext: () => Promise<AuthContext>, allow: EmailAllowance) => {
-  const send = async (to: string, content: Parameters<typeof sendEmail>[1]) => {
+  const send = async (to: string, budget: EmailBudget, content: Parameters<typeof sendEmail>[1]) => {
     // sem o endereço no log: o limite é o que importa saber
-    if (!(await allow(to))) return console.warn("E-mail da conta não enviado: limite de envios.");
+    if (!(await allow(to, budget))) return console.warn(`E-mail da conta não enviado: limite de envios (${budget}).`);
     await sendEmail(to, content);
   };
   return {
@@ -86,7 +102,8 @@ export const accountEmails = (getContext: () => Promise<AuthContext>, allow: Ema
     // trocar a senha tira da conta os outros aparelhos (quem tinha a senha antiga)
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }: { user: User; url: string }) => {
-      await send(user.email, resetPasswordMessage({ url }));
+      // quem não confirmou o e-mail pode ser um cadastro falso: não gasta a parte reservada
+      await send(user.email, user.emailVerified ? "confirmedAccounts" : "newAccounts", resetPasswordMessage({ url }));
     },
     // quem trocou a senha pelo link do e-mail provou que lê esse e-mail
     onPasswordReset: async ({ user }: { user: User }) => {
@@ -97,7 +114,7 @@ export const accountEmails = (getContext: () => Promise<AuthContext>, allow: Ema
     // quem tem conta); o aviso vai para o e-mail
     onExistingUserSignUp: async ({ user }: { user: User }) => {
       const url = `${siteUrl()}${FORGOT_PASSWORD_PATH}`;
-      await send(user.email, existingAccountMessage({ url }));
+      await send(user.email, "newAccounts", existingAccountMessage({ url }));
     },
   },
   emailVerification: {
@@ -108,7 +125,7 @@ export const accountEmails = (getContext: () => Promise<AuthContext>, allow: Ema
     autoSignInAfterVerification: true,
     expiresIn: VERIFY_EMAIL_EXPIRES_IN,
     sendVerificationEmail: async ({ user, url }: { user: User; url: string }) => {
-      await send(user.email, verifyEmailMessage({ url }));
+      await send(user.email, "newAccounts", verifyEmailMessage({ url }));
     },
   },
   };

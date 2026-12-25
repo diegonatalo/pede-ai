@@ -136,7 +136,17 @@ describe("tableBoard", () => {
 
   it("deixa fechar quando todas as comandas estão pagas", () => {
     const paid = session(4, [tab("lia", true, "paid")], [item("cafe", "lia", "delivered", 1)]);
-    expect(tableBoard(TABLES, [paid], RESTAURANT, {})[4].canClose).toBe(true);
+    expect(tableBoard(TABLES, [paid], RESTAURANT, {})[4]).toMatchObject({ canClose: true, undelivered: 0 });
+  });
+
+  it("conta os itens que ainda não chegaram à mesa, sem os entregues e os cancelados", () => {
+    const paid = session(4, [tab("lia", true, "paid")], [
+      item("cafe", "lia", "delivered", 1),
+      item("risoto", "lia", "preparing", 2),
+      item("chope", "lia", "awaiting_approval", 3),
+      item("pudim", "lia", "canceled", 4),
+    ]);
+    expect(tableBoard(TABLES, [paid], RESTAURANT, {})[4]).toMatchObject({ canClose: true, undelivered: 2 });
   });
 });
 

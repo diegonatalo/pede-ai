@@ -3,9 +3,11 @@
 import { PushToggle } from "@/components/staff/push-toggle";
 import { ROLE_LABEL } from "@/components/staff/staff-login";
 import { UtensilsIcon } from "@/components/ui/icons";
+import { StaleNotice } from "@/components/ui/stale-notice";
 import { BUTTON, EYEBROW } from "@/components/ui/styles";
 import type { StaffRole } from "@/lib/api/identity";
 import { useFixedBar } from "@/hooks/use-fixed-bar";
+import { releasePush } from "@/hooks/use-push";
 import { useApi } from "@/hooks/use-restaurant";
 
 type Props = {
@@ -18,13 +20,17 @@ type Props = {
   onToggleSound?: () => void;
   /** Mostra o botão de avisos no celular (tela do garçom). */
   push?: boolean;
+  /** Desde quando a tela está sem resposta do servidor (`useStaffOverview`). */
+  staleSince?: number | null;
   onLoggedOut: () => void;
 };
 
-export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggleSound, push, onLoggedOut }: Props) => {
+export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggleSound, push, staleSince, onLoggedOut }: Props) => {
   const apiRequest = useApi();
   const header = useFixedBar("top");
   const logout = async () => {
+    // antes de sair, com o acesso ainda valendo: senão o aparelho continuaria recebendo os avisos
+    if (push) await releasePush(apiRequest, role);
     await apiRequest("/api/staff/logout", { method: "POST", body: { role } });
     onLoggedOut();
   };
@@ -61,6 +67,7 @@ export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggl
           </button>
         </div>
       </div>
+      <StaleNotice since={staleSince} />
     </header>
   );
 };

@@ -36,7 +36,7 @@ export const ManagerApp = () => {
   const mapTitleId = useId();
   const settingsTitleId = useId();
   const qrTitleId = useId();
-  const { state, refresh } = useStaffOverview("manager");
+  const { state, refresh, staleSince } = useStaffOverview("manager");
   const [section, setSection] = useState<Section>("floor");
   const { busy, message, run } = useStaffCommand("manager", refresh);
   const order = useStaffOrder("manager", refresh);
@@ -76,6 +76,7 @@ export const ManagerApp = () => {
         role="manager"
         restaurantName={data.restaurant.name}
         personName={data.me?.name}
+        staleSince={staleSince}
         onLoggedOut={() => {
           order.reset();
           void refresh();

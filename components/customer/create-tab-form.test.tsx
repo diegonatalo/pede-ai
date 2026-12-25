@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CreateTabForm } from "@/components/customer/create-tab-form";
+import { REQUEST_ID } from "@/lib/request-id";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -26,7 +27,26 @@ describe("CreateTabForm", () => {
     expect(onCreated).toHaveBeenCalledWith(tab);
     const [url, init] = spy.mock.calls[0];
     expect(url).toBe("/api/customer/tabs");
-    expect(init?.body).toBe(JSON.stringify({ customerName: "Ana e Rui", peopleCount: 2 }));
+    expect(JSON.parse(init?.body as string)).toEqual({
+      customerName: "Ana e Rui",
+      peopleCount: 2,
+      requestId: expect.stringMatching(REQUEST_ID),
+    });
+  });
+
+  it("tentar de novo depois de uma queda manda o mesmo id, para não abrir outra comanda", async () => {
+    const tab = { id: "t1", customerName: "Ana", peopleCount: 1 };
+    const spy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("offline")).mockResolvedValue(Response.json(tab));
+    const onCreated = vi.fn();
+    render(<CreateTabForm mode="self" onCreated={onCreated} />);
+    await userEvent.type(screen.getByLabelText("Como podemos te chamar?"), "Ana");
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão");
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    expect(onCreated).toHaveBeenCalledOnce();
+    const [first, second] = spy.mock.calls.map(([, init]) => JSON.parse(init?.body as string).requestId);
+    expect(first).toMatch(REQUEST_ID);
+    expect(second).toBe(first);
   });
 
   it("mostra o erro e deixa voltar no modo para outra pessoa", async () => {

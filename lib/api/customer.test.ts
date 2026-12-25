@@ -13,8 +13,9 @@ import {
   setCustomerItemStatus,
   setCustomerTabStatus,
 } from "@/lib/api/customer";
-import type { CustomerIdentity } from "@/lib/api/identity";
+import { enterTable, MAX_PREVIOUS_TABLES, type CustomerIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
+import { parseCustomerIdentity } from "@/lib/api/schema";
 import { LIMITS } from "@/lib/store/input";
 import type { EngineOptions } from "@/lib/store/engine";
 import { createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
@@ -125,6 +126,67 @@ describe("entrada na mesa", () => {
     const again = await joinTable(store, couple.identity, "mesa-3", { code: "123456" }, NOW);
     expect(again.customer?.tabIds).toEqual(couple.identity.tabIds);
   });
+
+  describe("trocar de mesa", () => {
+    /** O casal da mesa 3 entra também na mesa 4 (código 654321). */
+    const moveToTable4 = async () => {
+      const context = await setup();
+      const { store, couple } = context;
+      const table4 = await store.openSession("mesa-4", "654321", "waiter");
+      if (!table4.ok) throw new Error(table4.error);
+      const moved = (await joinTable(store, couple.identity, "mesa-4", { code: "654321" }, NOW)).customer as CustomerIdentity;
+      return { ...context, table4: table4.value, moved };
+    };
+
+    it("ir a outra mesa e voltar, com o código, mantém a comanda", async () => {
+      const { store, sessionId, couple, table4, moved, openTab } = await moveToTable4();
+      expect(moved).toMatchObject({ sessionId: table4.id, tabIds: [] });
+      // na mesa nova, a comanda antiga não é dela: não aparece nem aceita pedido por aqui
+      const view = (await getCustomerView(store, moved)).body as CustomerView;
+      expect(view.tabs).toEqual([]);
+      expect(errorOf(await setCustomerTabStatus(store, moved, couple.tab.id, { to: "bill_requested" }))).toBe("forbidden");
+
+      const atTable4 = await openTab(moved, "Ana e Rui");
+      const back = (await joinTable(store, atTable4.identity, "mesa-3", { code: "123456" }, NOW)).customer as CustomerIdentity;
+      expect(back).toMatchObject({ sessionId, tabIds: [couple.tab.id] });
+      expect(back.previous).toEqual([{ sessionId: table4.id, tabIds: [atTable4.tab.id] }]);
+      expect(parseCustomerIdentity(back, NOW)).toEqual(back);
+    });
+
+    it("voltar continua pedindo o código da mesa", async () => {
+      const { store, moved } = await moveToTable4();
+      const wrong = await joinTable(store, moved, "mesa-3", { code: "000000" }, NOW);
+      expect(errorOf(wrong)).toBe("wrong_code");
+      expect(wrong.customer).toBeUndefined();
+    });
+
+    it("quando a mesa nova fecha, o aparelho volta para a comanda da anterior", async () => {
+      const { store, sessionId, couple, table4, moved } = await moveToTable4();
+      await store.closeSession(table4.id, "waiter");
+      const closed = await getCustomerView(store, moved);
+      expect(closed.body).toEqual({ state: "closed" });
+      expect(closed.customer).toEqual({ sessionId, tabIds: [couple.tab.id], exp: moved.exp });
+    });
+
+    it("guarda só as últimas mesas com comanda", () => {
+      let identity: CustomerIdentity | null = null;
+      for (let table = 1; table <= 6; table += 1) {
+        identity = { ...enterTable(identity, `s${table}`), exp: NOW };
+        // na mesa 5 ninguém abriu comanda: não há o que guardar
+        if (table !== 5) identity.tabIds = [`t${table}`];
+      }
+      expect(identity?.previous?.map((entry) => entry.sessionId)).toEqual(["s4", "s3", "s2"]);
+      expect(identity?.previous).toHaveLength(MAX_PREVIOUS_TABLES);
+    });
+
+    it("abrir a mesa de outro restaurante não apaga a comanda daqui", async () => {
+      const { couple } = await setup();
+      const elsewhere = createMemoryStore();
+      const guest = await getCustomerView(elsewhere, couple.identity);
+      expect(guest.body).toEqual({ state: "guest" });
+      expect(guest.customer).toBeUndefined();
+    });
+  });
 });
 
 describe("comanda e visão do cliente", () => {
@@ -142,6 +204,21 @@ describe("comanda e visão do cliente", () => {
     const { couple, openTab } = await setup();
     const forGrandma = await openTab(couple.identity, "Vó");
     expect(forGrandma.identity.tabIds).toEqual([couple.tab.id, forGrandma.tab.id]);
+  });
+
+  it("reenviar a criação com o cookie de antes devolve a mesma comanda, uma vez só no cookie", async () => {
+    const { store, sessionId, join } = await setup();
+    const before = await join();
+    const body = { customerName: "Zé", peopleCount: 1, requestId: "0123456789abcdef0123456789abcdef" };
+    const first = await createCustomerTab(store, before, body, NOW);
+    const again = await createCustomerTab(store, before, body, NOW);
+    expect(again.body).toEqual(first.body);
+    expect(again.customer?.tabIds).toEqual([(first.body as Tab).id]);
+    const withCookie = await createCustomerTab(store, first.customer as CustomerIdentity, body, NOW);
+    expect(withCookie.customer?.tabIds).toEqual([(first.body as Tab).id]);
+    const snapshot = await store.getSessionSnapshot(sessionId);
+    expect(snapshot.ok && snapshot.value.tabs.filter((tab) => tab.customerName === "Zé")).toHaveLength(1);
+    expect(errorOf(await createCustomerTab(store, before, { ...body, requestId: "curto" }, NOW))).toBe("invalid_input");
   });
 
   it("mostra os nomes da mesa, mas só os próprios pedidos", async () => {
@@ -361,6 +438,16 @@ describe("chamados e feed", () => {
     await store.setItemAvailability("tiramisu", false, "kitchen");
     const feed = (await getCustomerFeed(store, couple.identity, lastSeq)).body as { changed: boolean };
     expect(feed.changed).toBe(true);
+  });
+
+  it("sem novidade, não carrega a mesa nem os eventos", async () => {
+    const { store, couple } = await setup();
+    const { lastSeq } = await store.getFeed(0);
+    const refuse = () => {
+      throw new Error("a consulta periódica não deveria ler isto");
+    };
+    const light: Store = { ...store, getSessionSnapshot: refuse, getEvents: refuse };
+    expect((await getCustomerFeed(light, couple.identity, lastSeq)).body).toEqual({ lastSeq, changed: false });
   });
 
   it("não acorda com mudanças de outra mesa", async () => {

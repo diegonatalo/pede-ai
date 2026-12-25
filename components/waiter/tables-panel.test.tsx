@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TablesPanel } from "@/components/waiter/tables-panel";
 import { useStaffOrder } from "@/hooks/use-staff-order";
+import { REQUEST_ID } from "@/lib/request-id";
 import { MENU_CATEGORIES, MENU_ITEMS, RESTAURANT, TABLES } from "@/lib/seed-data";
 import { tableBoard } from "@/lib/selectors";
 import type { ItemStatus, Tab } from "@/types/domain";
@@ -86,7 +87,11 @@ describe("TablesPanel", () => {
     // 2 × 13,00 + 10% = 28,60
     expect(screen.getByText(/Conta pedida · R\$\s28,60/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fechar a Mesa 1" })).not.toBeInTheDocument();
+    // o primeiro toque só pergunta, com o nome e o valor
     await userEvent.click(screen.getByRole("button", { name: "Marcar como paga a comanda de Ana (Mesa 1)" }));
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: /^Recebeu R\$\s28,60 de Ana\?$/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar: marcar como paga a comanda de Ana (Mesa 1)" }));
     expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "paid", totalCents: 2860 });
   });
 
@@ -189,6 +194,22 @@ describe("TablesPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Fechar a Mesa 1" }));
     expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
   });
+
+  it("com item não entregue, pergunta antes de fechar e diz quantos faltam", async () => {
+    const run = vi.fn();
+    const base = snapshot([ana("paid")]);
+    const items = [base.items[0], { ...base.items[0], id: "i2", status: "preparing" as const }];
+    const { rerender } = render(<Panel board={tableBoard(TABLES.slice(0, 1), [{ ...base, items }], RESTAURANT, {})} busy={null} run={run} />);
+    await userEvent.click(screen.getByRole("button", { name: "Fechar a Mesa 1" }));
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: /^Falta entregar 1 item, .* Fechar a Mesa 1 mesmo assim\?$/ })).toBeInTheDocument();
+
+    const three = [...items, { ...items[1], id: "i3" }];
+    rerender(<Panel board={tableBoard(TABLES.slice(0, 1), [{ ...base, items: three }], RESTAURANT, {})} busy={null} run={run} />);
+    expect(screen.getByRole("group", { name: /^Faltam entregar 2 itens/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Fechar mesmo assim a Mesa 1" }));
+    expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
+  });
 });
 
 describe("TablesPanel: lançar pedido e abrir comanda", () => {
@@ -288,8 +309,32 @@ describe("TablesPanel: lançar pedido e abrir comanda", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
     expect(await screen.findByRole("button", trigger)).toBeInTheDocument();
     expect(bodies(spy)).toEqual([
-      ["/api/staff/tabs?role=waiter", { sessionId: "s1", customerName: "Vó Lúcia", peopleCount: 2 }],
+      [
+        "/api/staff/tabs?role=waiter",
+        { sessionId: "s1", customerName: "Vó Lúcia", peopleCount: 2, requestId: expect.stringMatching(REQUEST_ID) },
+      ],
     ]);
+  });
+
+  it("tentar de novo manda o mesmo id; a comanda seguinte ganha outro", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockImplementation(async () => Response.json({ ...ana("open"), id: "vo" }));
+    render(<Panel board={board([])} busy={null} run={vi.fn()} />);
+    const openWith = async (name: string) => {
+      await userEvent.click(await screen.findByRole("button", { name: "Abrir comanda na Mesa 1" }));
+      await userEvent.type(screen.getByLabelText("Nome da pessoa"), name);
+      await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    };
+    await openWith("Vó");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão");
+    await userEvent.click(screen.getByRole("button", { name: "Abrir comanda" }));
+    await openWith("Leo");
+    await screen.findByRole("button", { name: "Abrir comanda na Mesa 1" });
+    const [first, again, next] = bodies(spy).map(([, body]) => body.requestId);
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
   });
 
   it("mostra por que a comanda não abriu e mantém o que foi digitado", async () => {
