@@ -196,9 +196,10 @@ export const PrivacyPage = () => (
         content: (
           <p>
             Para barrar abusos, contamos por endereço de internet (IP) os códigos de mesa errados, os PINs errados da
-            equipe (no total e contra cada pessoa) e as chamadas ao login das contas, com base no legítimo interesse
+            equipe (no total e contra cada pessoa), as chamadas ao login das contas e as consultas públicas ao cardápio,
+            à situação da mesa e aos nomes do login da equipe, com base no legítimo interesse
             (segurança). Nessas contagens o IP nunca é guardado: ele vira uma chave embaralhada (HMAC), junto com o
-            número de tentativas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
+            número de tentativas ou consultas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
             automaticamente. Além disso, sem IP, o cadastro de cada pessoa da equipe guarda quantos PINs errados seguidos
             houve no nome dela, só para o gerente ver: esse número não trava o login e volta a zero quando ela acerta o
             PIN ou o gerente a destrava ou gera um PIN novo.

@@ -6,6 +6,7 @@ import type { Result, StoreError } from "@/types/store";
 export type ApiError =
   | StoreError
   | "unsupported_media_type"
+  | "payload_too_large"
   | "not_joined"
   | "not_logged_in"
   | "wrong_pin"
@@ -73,6 +74,7 @@ const STATUS: Record<ApiError, number> = {
   menu_full: 409,
   conflict: 409,
   unsupported_media_type: 415,
+  payload_too_large: 413,
   locked: 429,
 };
 
@@ -127,6 +129,7 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   menu_full: "O cardápio chegou ao limite de 30 categorias ou 300 itens.",
   conflict: "Outra pessoa mexeu nesta mesa ao mesmo tempo. Tente de novo.",
   unsupported_media_type: "Envie os dados em JSON.",
+  payload_too_large: "O envio é grande demais. Diminua o texto e tente de novo.",
   locked: joinLockedMessage("alguns minutos"),
 };
 

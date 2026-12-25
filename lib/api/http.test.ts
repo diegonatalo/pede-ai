@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { CUSTOMER_COOKIE, STAFF_COOKIE, handleCustomer, handleStaff, respond } from "@/lib/api/http";
+import { CUSTOMER_COOKIE, STAFF_COOKIE, handleCustomer, handlePublic, handleStaff, MAX_BODY_BYTES, respond } from "@/lib/api/http";
+import { readSessionSecret } from "@/lib/api/config";
 import type { StaffIdentity } from "@/lib/api/identity";
 import { error, success } from "@/lib/api/result";
+import { PUBLIC_READ_LIMIT, rateKey } from "@/lib/rate-limit";
 import { newRestaurantData, sampleRestaurantData } from "@/lib/restaurant-template";
-import { getRegistry, getStore } from "@/lib/store";
+import { getRateLimiter, getRegistry, getStore } from "@/lib/store";
 
 // Fora do Next, o `server-only` sempre lança: aqui ele não faz nada, como no servidor.
 vi.mock("server-only", () => ({}));
@@ -85,6 +87,46 @@ describe("handleCustomer", () => {
     const request = new NextRequest(URL_BASE, { headers: { cookie: `${CUSTOMER_COOKIE}=eyJ4IjoxfQ.assinatura` } });
     const response = await handleCustomer(request, (read) => success({ read }));
     expect(await response.json()).toEqual({ read: null });
+  });
+});
+
+describe("tamanho do corpo", () => {
+  const small = JSON.stringify({ note: "x".repeat(MAX_BODY_BYTES - 100) });
+  const big = JSON.stringify({ note: "x".repeat(MAX_BODY_BYTES) });
+
+  it("recusa 1 MB declarado sem ler o corpo nem chamar o serviço", async () => {
+    const run = vi.fn(() => success({}));
+    const request = post("{}", { "content-type": "application/json", "content-length": "1000000" });
+    const read = vi.spyOn(request, "text");
+    const response = await handleCustomer(request, run);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "payload_too_large" });
+    expect(read).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("sem o tamanho declarado, confere o que chegou; dentro do limite passa", async () => {
+    expect((await handleCustomer(post(big), () => success({}))).status).toBe(413);
+    expect((await handleCustomer(post(small), () => success({}))).status).toBe(200);
+  });
+});
+
+describe("handlePublic", () => {
+  const read = (ip: string) =>
+    handlePublic(new NextRequest(URL_BASE, { headers: { "x-forwarded-for": ip } }), () => success({ ok: true }));
+
+  it("responde 429 acima do teto do endereço, com o tempo de espera, sem afetar os outros", async () => {
+    const limiter = getRateLimiter(PUBLIC_READ_LIMIT);
+    const key = rateKey("public-read", "203.0.113.7", readSessionSecret(process.env));
+    for (let index = 1; index < PUBLIC_READ_LIMIT.failures; index += 1) await limiter.claim(key, Date.now());
+    expect((await read("203.0.113.7")).status).toBe(200);
+    const blocked = await read("203.0.113.7");
+    expect(blocked.status).toBe(429);
+    const body = await blocked.json();
+    expect(body).toMatchObject({ error: "locked", message: expect.stringMatching(/^Muitos acessos desta rede\. Espere /) });
+    expect(body.retryAfter).toBeGreaterThan(0);
+    expect(body.retryAfter).toBeLessThanOrEqual(60);
+    expect((await read("203.0.113.8")).status).toBe(200);
   });
 });
 
