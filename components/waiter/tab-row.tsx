@@ -118,6 +118,14 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
   const received = session.items.filter(
     (item) => item.status !== "canceled" && !items.includes(item) && item.shares.some((share) => share.tabId === tab.id),
   );
+  // Pedido sem confirmação está na conta, mas não foi para a cozinha: receber agora cobra o que não vai chegar.
+  const unconfirmed = session.items.filter(
+    (item) => item.status === "awaiting_approval" && item.shares.some((share) => share.tabId === tab.id),
+  ).length;
+  const warning =
+    unconfirmed === 0
+      ? ""
+      : `${unconfirmed === 1 ? "1 item espera a confirmação e ainda não foi" : `${unconfirmed} itens esperam a confirmação e ainda não foram`} para o preparo. `;
   const setStatus = (body: unknown) => run(tab.id, `/api/staff/tabs/${tab.id}/status`, body);
 
   return (
@@ -127,6 +135,7 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
         <p className="text-sm text-muted">
           {TAB_STATUS_LABEL[tab.status]}
           {bill && tab.status !== "canceled" && ` · ${formatCents(bill.totalCents)}`}
+          {tab.serviceFeeWaived && tab.status !== "canceled" && " · sem taxa de serviço"}
           {bill && bill.pendingCount > 0 && ` · ${bill.pendingCount} a entregar`}
         </p>
       </div>
@@ -158,7 +167,7 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
             triggerLabel={`Marcar como paga a comanda de ${where}`}
             triggerClassName={BUTTON.small}
             // o nome e o valor: a comanda errada, paga por engano, só o gerente desfaz
-            question={bill ? `Recebeu ${formatCents(bill.totalCents)} de ${tab.customerName}?` : `Recebeu a conta de ${tab.customerName}?`}
+            question={`${warning}${bill ? `Recebeu ${formatCents(bill.totalCents)}` : "Recebeu a conta"} de ${tab.customerName}?`}
             choices={[{ id: "confirm", label: "Confirmar", ariaLabel: `Confirmar: marcar como paga a comanda de ${where}` }]}
             busy={busy === tab.id}
             onChoose={() => setStatus({ to: "paid", totalCents: bill?.totalCents })}
@@ -206,6 +215,23 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
                   aria-label={`Reabrir para pedir mais: comanda de ${where}`}
                 >
                   Reabrir para pedir mais
+                </button>
+              </div>
+            )}
+            {payable && (tab.serviceFeeWaived || (bill !== undefined && bill.serviceFeePercent > 0)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* a região já existe antes do toque, para o leitor de tela anunciar a mudança */}
+                <p role="status" className="text-sm text-muted">
+                  {tab.serviceFeeWaived ? "Sem taxa de serviço." : `Com taxa de serviço de ${bill?.serviceFeePercent}%.`}
+                </p>
+                <button
+                  type="button"
+                  className={BUTTON.smallGhost}
+                  aria-disabled={busy === tab.id}
+                  onClick={() => run(tab.id, `/api/staff/tabs/${tab.id}/service-fee`, { waived: !tab.serviceFeeWaived })}
+                  aria-label={`${tab.serviceFeeWaived ? "Cobrar a taxa de serviço" : "Tirar a taxa de serviço"}: comanda de ${where}`}
+                >
+                  {tab.serviceFeeWaived ? "Cobrar a taxa de serviço" : "Tirar a taxa de serviço"}
                 </button>
               </div>
             )}

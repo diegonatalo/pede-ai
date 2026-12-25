@@ -56,9 +56,14 @@ export const refuseBody = z.object({ reason: z.string() });
 /** `totalCents`: o total que a tela mostrava ao marcar como paga (telas abertas antes disso não mandam). */
 export const tabStatusBody = statusBody.extend({ totalCents: z.number().int().optional() });
 
+export const serviceFeeBody = z.object({ waived: z.boolean() });
+
 export const callBody = z.object({ tabId: z.string(), reason: z.string(), message: z.string().optional() });
 
 export const openTableBody = z.object({ tableId: z.string() });
+
+/** `confirmUndelivered`: a pessoa já confirmou que fecha a mesa com itens não entregues. */
+export const closeTableBody = z.object({ confirmUndelivered: z.boolean().optional() });
 
 export const availabilityBody = z.object({ available: z.boolean() });
 

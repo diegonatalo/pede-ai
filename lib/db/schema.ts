@@ -141,6 +141,8 @@ export const tabs = pgTable(
     status: text("status").notNull(),
     approved: boolean("approved").notNull(),
     createdAt: text("created_at").notNull(),
+    /** A equipe tirou a taxa de serviço desta comanda; o evento diz quem. */
+    serviceFeeWaived: boolean("service_fee_waived").notNull().default(false),
     // A conta como foi paga (`PaidBill`), gravada junto com o status `paid`. Nulas nas comandas em
     // aberto e nas pagas antes de as colunas existirem, que não foram preenchidas.
     paidAt: text("paid_at"),

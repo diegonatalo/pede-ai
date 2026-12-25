@@ -167,6 +167,31 @@ describe("computeTabBill", () => {
     const bill = computeTabBill({ id: "ana", peopleCount: 1 }, [], withFees);
     expect(bill).toMatchObject({ lines: [], subtotalCents: 0, serviceFeeCents: 0, totalCents: 1500 });
   });
+
+  it("sem a taxa de serviço, cobra só os itens e o couvert", () => {
+    const items = [makeItem("risoto", 6400, only("ana"))];
+    const ana = { id: "ana", peopleCount: 1, serviceFeeWaived: true };
+    expect(computeTabBill(ana, items, { ...withFees, couvertCents: 0 })).toMatchObject({
+      subtotalCents: 6400,
+      serviceFeePercent: 0,
+      serviceFeeCents: 0,
+      totalCents: 6400,
+    });
+    expect(computeTabBill(ana, items, withFees).totalCents).toBe(6400 + 1500);
+  });
+
+  it("tirar a taxa de uma comanda não muda a da outra que divide o item", () => {
+    const items = [makeItem("vinho", 12900, split("ana", "bia"))];
+    const { bills } = computeSessionBills(
+      [
+        { id: "ana", peopleCount: 1, status: "open", serviceFeeWaived: true },
+        { id: "bia", peopleCount: 1, status: "open" },
+      ],
+      items,
+      { ...withFees, couvertCents: 0 },
+    );
+    expect(bills.map((bill) => bill.totalCents)).toEqual([6450, 7095]);
+  });
 });
 
 describe("conta paga", () => {

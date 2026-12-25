@@ -89,11 +89,11 @@ const canceledAfterPayment = (item: OrderItem, paidBill: PaidBill | undefined) =
 
 /**
  * Conta de uma comanda: itens próprios e partes de itens divididos (cancelados ficam de fora),
- * taxa de serviço sobre os itens e couvert por pessoa (sem taxa). Comanda paga usa os valores
+ * taxa de serviço sobre os itens (0% se a equipe tirou a taxa) e couvert por pessoa (sem taxa). Comanda paga usa os valores
  * gravados no pagamento; as pagas antes de eles existirem seguem calculadas com `config`.
  */
 export const computeTabBill = (
-  tab: Pick<Tab, "id" | "peopleCount" | "paidBill">,
+  tab: Pick<Tab, "id" | "peopleCount" | "paidBill" | "serviceFeeWaived">,
   items: OrderItem[],
   config: BillConfig,
 ): TabBill => {
@@ -124,14 +124,15 @@ export const computeTabBill = (
   }
 
   const subtotalCents = sumCents(lines.map((line) => line.amountCents));
-  const serviceFeeCents = percentOf(subtotalCents, config.serviceFeePercent);
+  const serviceFeePercent = tab.serviceFeeWaived ? 0 : config.serviceFeePercent;
+  const serviceFeeCents = percentOf(subtotalCents, serviceFeePercent);
   const couvertCents = config.couvertCents * tab.peopleCount;
 
   return {
     tabId: tab.id,
     lines,
     subtotalCents,
-    serviceFeePercent: config.serviceFeePercent,
+    serviceFeePercent,
     serviceFeeCents,
     couvertCents,
     totalCents: subtotalCents + serviceFeeCents + couvertCents,
@@ -147,7 +148,7 @@ export const payBill = (tab: Tab, items: OrderItem[], config: BillConfig, at: st
 
 /** Contas de todas as comandas da mesa, para o garçom e o gerente. */
 export const computeSessionBills = (
-  tabs: Pick<Tab, "id" | "peopleCount" | "status" | "paidBill">[],
+  tabs: Pick<Tab, "id" | "peopleCount" | "status" | "paidBill" | "serviceFeeWaived">[],
   items: OrderItem[],
   config: BillConfig,
 ): { bills: TabBill[]; totalCents: Cents } => {

@@ -136,7 +136,7 @@ const PAGES = [
   { path: "/recuperar-senha", heading: "Esqueci minha senha" },
   { path: "/redefinir-senha?token=qualquer", heading: "Senha nova" },
   { path: "/redefinir-senha?error=INVALID_TOKEN", heading: "Senha nova" },
-  { path: "/confirmar-email", heading: "E-mail confirmado" },
+  { path: "/confirmar-email", heading: "Já está com o e-mail confirmado?" },
   { path: "/confirmar-email?error=INVALID_TOKEN", heading: "Link vencido" },
 ];
 

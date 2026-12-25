@@ -241,6 +241,23 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       // A mesa pode ser aberta de novo.
       unwrap(await store.openSession("mesa-3", "999999", "waiter"));
     });
+
+    it("com item não entregue, só fecha com a confirmação", async () => {
+      const { store, session, couple, friend } = await openTable();
+      // a amiga paga um pedido que o garçom ainda não confirmou; o casal, um que está no preparo
+      unwrap(await store.placeOrder({ tabId: friend.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "customer"));
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.setItemStatus(items[0].id, "preparing", "kitchen"));
+      // a confirmação não passa por cima da conta em aberto
+      expect(errorOf(await store.closeSession(session.id, "waiter", true))).toBe("cannot_close");
+      for (const { id } of [couple, friend]) unwrap(await store.setTabStatus(id, "paid", "waiter"));
+
+      expect(errorOf(await store.closeSession(session.id, "waiter"))).toBe("items_undelivered");
+      expect(errorOf(await store.closeSession(session.id, "manager", false))).toBe("items_undelivered");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).session.status).toBe("open");
+      expect(errorOf(await store.closeSession(session.id, "customer", true))).toBe("forbidden");
+      expect(unwrap(await store.closeSession(session.id, "waiter", true)).status).toBe("closed");
+    });
   });
 
   describe("comandas", () => {
@@ -720,6 +737,47 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
       unwrap(await store.updateRestaurant({ serviceFeePercent: 12 }, "manager"));
       expect(errorOf(await store.setTabStatus(couple.id, "paid", "waiter", 7040))).toBe("bill_changed");
+    });
+
+    it("a equipe tira a taxa de serviço de uma comanda e volta a cobrar, e o registro diz quem fez", async () => {
+      const { store, session, couple, friend } = await openTable();
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      const { lastSeq } = await store.getEvents(0);
+      for (const actor of ["customer", "kitchen"] as const)
+        expect(errorOf(await store.setServiceFeeWaived(couple.id, true, actor))).toBe("forbidden");
+      expect(errorOf(await store.setServiceFeeWaived("ninguem", true, "waiter"))).toBe("not_found");
+
+      const bruno = { role: "waiter", staffId: "staff-demo-waiter" } as const;
+      expect(unwrap(await store.setServiceFeeWaived(couple.id, true, bruno)).serviceFeeWaived).toBe(true);
+      // repetir não grava nem registra de novo
+      unwrap(await store.setServiceFeeWaived(couple.id, true, bruno));
+      const tabs = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tabs.find((tab) => tab.id === couple.id)?.serviceFeeWaived).toBe(true);
+      expect(tabs.find((tab) => tab.id === friend.id)).not.toHaveProperty("serviceFeeWaived");
+      expect((await store.getEvents(lastSeq)).events).toEqual([
+        expect.objectContaining({ type: "tab_service_fee_waived", actor: "waiter", actorStaffId: "staff-demo-waiter", entityId: couple.id }),
+      ]);
+
+      // o total de antes, com a taxa, não vale mais; e a opção continua com a conta pedida
+      expect(errorOf(await store.setTabStatus(couple.id, "paid", "waiter", 7040))).toBe("bill_changed");
+      expect(unwrap(await store.setTabStatus(couple.id, "bill_requested", "customer")).serviceFeeWaived).toBe(true);
+      expect(unwrap(await store.setServiceFeeWaived(couple.id, false, "manager"))).not.toHaveProperty("serviceFeeWaived");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).tabs[0]).not.toHaveProperty("serviceFeeWaived");
+      expect((await store.getEvents(0)).events.at(-1)).toMatchObject({ type: "tab_service_fee_restored", actor: "manager" });
+    });
+
+    it("sem a taxa, a conta paga guarda 0% e o total dos itens, e não muda mais", async () => {
+      const { store, session, couple } = await openTable();
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.setServiceFeeWaived(couple.id, true, "waiter"));
+      const paid = unwrap(await store.setTabStatus(couple.id, "paid", "waiter", 6400));
+      expect(paid).toMatchObject({
+        serviceFeeWaived: true,
+        paidBill: { subtotalCents: 6400, serviceFeePercent: 0, serviceFeeCents: 0, totalCents: 6400 },
+      });
+      for (const actor of ["waiter", "manager"] as const)
+        expect(errorOf(await store.setServiceFeeWaived(couple.id, false, actor))).toBe("invalid_transition");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).tabs.find((tab) => tab.id === couple.id)).toEqual(paid);
     });
 
     it("só o gerente desfaz o pagamento: a comanda volta a esperar a conta, sem os valores gravados", async () => {

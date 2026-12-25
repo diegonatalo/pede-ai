@@ -1,0 +1,1 @@
+ALTER TABLE "tabs" ADD COLUMN "service_fee_waived" boolean DEFAULT false NOT NULL;

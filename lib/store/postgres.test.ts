@@ -187,6 +187,7 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       const [tab] = (await snapshot()).tabs;
       expect(tab.status).toBe("paid");
       expect(tab).not.toHaveProperty("paidBill");
+      expect(tab).not.toHaveProperty("serviceFeeWaived");
       expect(computeDayReport([await snapshot()], { serviceFeePercent: 10, couvertCents: 700 }).revenueCents).toBe(1400);
     });
 
@@ -196,14 +197,16 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       if (!opened.ok) throw new Error(opened.error);
       const created = await store.createTab({ sessionId: opened.value.id, customerName: "Ana", peopleCount: 1 }, "waiter");
       if (!created.ok) throw new Error(created.error);
+      await store.setServiceFeeWaived(created.value.id, true, "waiter");
       const paid = await store.setTabStatus(created.value.id, "paid", "waiter");
       if (!paid.ok) throw new Error(paid.error);
       expect(paid.value.paidBill).toBeDefined();
+      expect(paid.value.serviceFeeWaived).toBe(true);
       await db.execute(sql`insert into tabs (id, session_id, customer_name, people_count, status, approved, created_at)
         values (${created.value.id}, ${opened.value.id}, 'Ana', 1, 'paid', true, ${created.value.createdAt})
         on conflict (id) do update set status = excluded.status, approved = excluded.approved`);
       const after = await store.getSessionSnapshot(opened.value.id);
-      expect(after.ok && after.value.tabs[0].paidBill).toEqual(paid.value.paidBill);
+      expect(after.ok && after.value.tabs[0]).toEqual(paid.value);
     });
   });
 

@@ -5,7 +5,7 @@ import { ConfirmEmailScreen } from "@/components/account/confirm-email-screen";
 import { ForgotPasswordScreen } from "@/components/account/forgot-password-screen";
 import { ResetPasswordScreen } from "@/components/account/reset-password-screen";
 
-const auth = vi.hoisted(() => ({ requestPasswordReset: vi.fn(), resetPassword: vi.fn() }));
+const auth = vi.hoisted(() => ({ requestPasswordReset: vi.fn(), resetPassword: vi.fn(), getSession: vi.fn() }));
 vi.mock("@/lib/auth/client", () => ({ authClient: auth }));
 
 const openAt = (search: string) => window.history.replaceState(null, "", `/tela${search}`);
@@ -69,16 +69,35 @@ describe("ResetPasswordScreen", () => {
 });
 
 describe("ConfirmEmailScreen", () => {
-  it("com o link válido, abre a conta", () => {
+  const title = (name: string) => screen.findByRole("heading", { level: 1, name });
+
+  it("vindo do link, com a sessão aberta, confirma e abre a conta", async () => {
+    auth.getSession.mockResolvedValue({ data: { user: { email: "dono@exemplo.com" } } });
     render(<ConfirmEmailScreen />);
-    expect(screen.getByRole("heading", { level: 1, name: "E-mail confirmado" })).toBeInTheDocument();
+    expect(await title("E-mail confirmado")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Abrir o app" })).toHaveAttribute("href", "/conta");
   });
 
-  it("com o link vencido, manda entrar de novo", () => {
+  it("aberta sem sessão, não diz que a conta foi confirmada e manda entrar", async () => {
+    auth.getSession.mockResolvedValue({ data: null });
+    render(<ConfirmEmailScreen />);
+    expect(await title("Já está com o e-mail confirmado?")).toBeInTheDocument();
+    expect(screen.queryByText(/Sua conta está confirmada/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Abrir o app" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/entrar");
+  });
+
+  it("se a conferência falhar, também não afirma nada", async () => {
+    auth.getSession.mockRejectedValue(new Error("offline"));
+    render(<ConfirmEmailScreen />);
+    expect(await title("Já está com o e-mail confirmado?")).toBeInTheDocument();
+  });
+
+  it("com o link vencido, manda entrar de novo", async () => {
+    auth.getSession.mockResolvedValue({ data: null });
     openAt("?error=INVALID_TOKEN");
     render(<ConfirmEmailScreen />);
-    expect(screen.getByRole("heading", { level: 1, name: "Link vencido" })).toBeInTheDocument();
+    expect(await title("Link vencido")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/entrar");
   });
 });

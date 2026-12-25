@@ -30,6 +30,7 @@ import {
   checkItemTransition,
   checkTabTransition,
   initialItemStatus,
+  undeliveredCount,
 } from "@/lib/transitions";
 import type {
   Actor,
@@ -310,11 +311,12 @@ export const createStore = (
 
     getPrepStats: () => repo.prepStats({ ...prepWindow(now().getTime()), timeZone: KITCHEN_TIME_ZONE }),
 
-    async closeSession(sessionId, actor) {
+    async closeSession(sessionId, actor, confirmUndelivered = false) {
       if (!can(actor, STAFF)) return fail("forbidden");
       return mutate(sessionId, (record) => {
         if (!requireOpen(record)) return { result: fail("session_closed") };
         if (!canCloseSession(record.tabs)) return { result: fail("cannot_close") };
+        if (!confirmUndelivered && undeliveredCount(record.items) > 0) return { result: fail("items_undelivered") };
         const closed: TableSession = { ...record.session, status: "closed", closedAt: iso() };
         return { result: ok(closed), changes: { session: closed }, event: event("session_closed", actor, sessionId, sessionId) };
       });
@@ -394,6 +396,24 @@ export const createStore = (
           }
         }
         const type = tab.status === "paid" ? "tab_payment_undone" : "tab_status_changed";
+        return { result: ok(updated), changes: { tabs: [updated] }, event: event(type, actor, tabId, record.session.id) };
+      });
+    },
+
+    async setServiceFeeWaived(tabId, waived, actor) {
+      if (!can(actor, STAFF)) return fail("forbidden");
+      if (typeof waived !== "boolean") return fail("invalid_input");
+      return mutate(await repo.findSessionId({ tabId }), (record) => {
+        const tab = record.tabs.find((entry) => entry.id === tabId);
+        if (!tab) return { result: fail("not_found") };
+        if (!requireOpen(record)) return { result: fail("session_closed") };
+        if (tab.status !== "open" && tab.status !== "bill_requested") return { result: fail("invalid_transition") };
+        // Dois toques, ou duas pessoas da equipe: vale o primeiro.
+        if (Boolean(tab.serviceFeeWaived) === waived) return { result: ok(tab) };
+        const updated: Tab = { ...tab };
+        if (waived) updated.serviceFeeWaived = true;
+        else delete updated.serviceFeeWaived;
+        const type = waived ? "tab_service_fee_waived" : "tab_service_fee_restored";
         return { result: ok(updated), changes: { tabs: [updated] }, event: event(type, actor, tabId, record.session.id) };
       });
     },

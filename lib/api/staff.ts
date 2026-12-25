@@ -13,6 +13,7 @@ import { ERROR_MESSAGES, error, fromResult, lockedError, success, type ApiResult
 import {
   activeBody,
   availabilityBody,
+  closeTableBody,
   logoutBody,
   openTableBody,
   orderBody,
@@ -20,6 +21,7 @@ import {
   parseMenuChange,
   parseWith,
   refuseBody,
+  serviceFeeBody,
   settingsBody,
   sharesBody,
   staffLoginBody,
@@ -194,8 +196,11 @@ export const openTable = async (store: Store, actor: StaffActor, body: unknown):
   }));
 };
 
-export const closeTable = async (store: Store, actor: StaffActor, sessionId: string) =>
-  fromResult(await store.closeSession(sessionId, actor));
+export const closeTable = async (store: Store, actor: StaffActor, sessionId: string, body: unknown): Promise<ApiResult> => {
+  const input = parseWith(closeTableBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.closeSession(sessionId, actor, input.confirmUndelivered));
+};
 
 export const createStaffTab = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
   const input = parseWith(staffTabBody, body);
@@ -232,6 +237,13 @@ export const setStaffTabStatus = async (store: Store, actor: StaffActor, tabId: 
     return fromCancel(await store.cancelTab(tabId, input.reason as CancelReason | undefined, actor), TAB_STARTED_MESSAGE);
   }
   return fromResult(await store.setTabStatus(tabId, to, actor, input.totalCents));
+};
+
+/** Tira a taxa de serviço de uma comanda, ou volta a cobrar. */
+export const setStaffServiceFee = async (store: Store, actor: StaffActor, tabId: string, body: unknown): Promise<ApiResult> => {
+  const input = parseWith(serviceFeeBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setServiceFeeWaived(tabId, input.waived, actor));
 };
 
 /** Recusa o primeiro pedido de uma comanda, que continua aberta. */

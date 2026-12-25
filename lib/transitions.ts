@@ -1,6 +1,7 @@
 import type {
   CallStatus,
   ItemStatus,
+  OrderItem,
   Restaurant,
   Role,
   Tab,
@@ -124,3 +125,7 @@ export const canOrder = (tab: Pick<Tab, "status">) => tab.status === "open";
 /** A mesa só fecha quando todas as comandas foram pagas ou canceladas. */
 export const canCloseSession = (tabs: Pick<Tab, "status">[]) =>
   tabs.every((tab) => tab.status === "paid" || tab.status === "canceled");
+
+/** Itens que ainda não chegaram à mesa: fechar tira eles da fila da cozinha e do bar, sem volta. */
+export const undeliveredCount = (items: Pick<OrderItem, "status">[]) =>
+  items.filter(({ status }) => status !== "delivered" && status !== "canceled").length;

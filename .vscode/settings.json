@@ -11,5 +11,5 @@
     "typescriptreact",
     "javascriptreact"
   ],
-  "tailwindCSS.classFunctions": ["cva", "cx"]
+  "tailwindCSS.classFunctions": ["cn", "cva", "cx"]
 }
