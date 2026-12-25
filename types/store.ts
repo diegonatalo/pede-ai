@@ -97,6 +97,9 @@ export type EventType =
   | "tab_status_changed"
   /** O gerente desfez um pagamento. */
   | "tab_payment_undone"
+  /** A equipe tirou a taxa de serviço de uma comanda, ou voltou a cobrar. */
+  | "tab_service_fee_waived"
+  | "tab_service_fee_restored"
   | "order_placed"
   /** Primeiro pedido de uma comanda recusado pela equipe. */
   | "order_refused"
@@ -208,6 +211,11 @@ export type Store = {
     actor: Actor,
     expectedTotalCents?: Cents,
   ): Promise<Result<Tab>>;
+  /**
+   * Tira a taxa de serviço de uma comanda, ou volta a cobrar (só a equipe). Só antes do pagamento: a
+   * conta paga não muda. Repetir não muda nada.
+   */
+  setServiceFeeWaived(tabId: string, waived: boolean, actor: Actor): Promise<Result<Tab>>;
   /**
    * Recusa os itens que esperam a confirmação. A comanda continua aberta e sem confirmar: o próximo
    * pedido dela também espera.

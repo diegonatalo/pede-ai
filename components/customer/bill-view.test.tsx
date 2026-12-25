@@ -132,6 +132,15 @@ describe("BillView", () => {
     expect(screen.getByText("Total").nextSibling).toHaveTextContent(/177,75/);
   });
 
+  it("sem a taxa de serviço, a linha dela some e o total é itens mais couvert", () => {
+    const waived = view();
+    waived.tabs[0].serviceFeeWaived = true;
+    render(<BillView view={waived} refresh={vi.fn(async () => {})} />);
+    const bill = screen.getByRole("article", { name: "Conta de Ana e Rui" });
+    expect(within(bill).queryByText(/Taxa de serviço/)).not.toBeInTheDocument();
+    expect(within(bill).getByText("Total").nextSibling).toHaveTextContent(/162,50/);
+  });
+
   it("agradece quando a conta está paga e não deixa dividir", () => {
     render(<BillView view={view("paid")} refresh={vi.fn(async () => {})} />);
     expect(screen.getByText("Conta paga. Obrigado!")).toBeInTheDocument();

@@ -135,6 +135,7 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
         <p className="text-sm text-muted">
           {TAB_STATUS_LABEL[tab.status]}
           {bill && tab.status !== "canceled" && ` · ${formatCents(bill.totalCents)}`}
+          {tab.serviceFeeWaived && tab.status !== "canceled" && " · sem taxa de serviço"}
           {bill && bill.pendingCount > 0 && ` · ${bill.pendingCount} a entregar`}
         </p>
       </div>
@@ -214,6 +215,23 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
                   aria-label={`Reabrir para pedir mais: comanda de ${where}`}
                 >
                   Reabrir para pedir mais
+                </button>
+              </div>
+            )}
+            {payable && (tab.serviceFeeWaived || (bill !== undefined && bill.serviceFeePercent > 0)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* a região já existe antes do toque, para o leitor de tela anunciar a mudança */}
+                <p role="status" className="text-sm text-muted">
+                  {tab.serviceFeeWaived ? "Sem taxa de serviço." : `Com taxa de serviço de ${bill?.serviceFeePercent}%.`}
+                </p>
+                <button
+                  type="button"
+                  className={BUTTON.smallGhost}
+                  aria-disabled={busy === tab.id}
+                  onClick={() => run(tab.id, `/api/staff/tabs/${tab.id}/service-fee`, { waived: !tab.serviceFeeWaived })}
+                  aria-label={`${tab.serviceFeeWaived ? "Cobrar a taxa de serviço" : "Tirar a taxa de serviço"}: comanda de ${where}`}
+                >
+                  {tab.serviceFeeWaived ? "Cobrar a taxa de serviço" : "Tirar a taxa de serviço"}
                 </button>
               </div>
             )}

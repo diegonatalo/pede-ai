@@ -400,6 +400,24 @@ export const createStore = (
       });
     },
 
+    async setServiceFeeWaived(tabId, waived, actor) {
+      if (!can(actor, STAFF)) return fail("forbidden");
+      if (typeof waived !== "boolean") return fail("invalid_input");
+      return mutate(await repo.findSessionId({ tabId }), (record) => {
+        const tab = record.tabs.find((entry) => entry.id === tabId);
+        if (!tab) return { result: fail("not_found") };
+        if (!requireOpen(record)) return { result: fail("session_closed") };
+        if (tab.status !== "open" && tab.status !== "bill_requested") return { result: fail("invalid_transition") };
+        // Dois toques, ou duas pessoas da equipe: vale o primeiro.
+        if (Boolean(tab.serviceFeeWaived) === waived) return { result: ok(tab) };
+        const updated: Tab = { ...tab };
+        if (waived) updated.serviceFeeWaived = true;
+        else delete updated.serviceFeeWaived;
+        const type = waived ? "tab_service_fee_waived" : "tab_service_fee_restored";
+        return { result: ok(updated), changes: { tabs: [updated] }, event: event(type, actor, tabId, record.session.id) };
+      });
+    },
+
     async refuseOrder(tabId, reason, actor) {
       if (!can(actor, STAFF)) return fail("forbidden");
       if (!REFUSAL_REASONS.includes(reason)) return fail("invalid_input");

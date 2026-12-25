@@ -211,6 +211,27 @@ describe("TablesPanel", () => {
     expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close", { confirmUndelivered: true });
   });
 
+  it("tira a taxa de serviço da comanda e volta a cobrar, em Ver comanda", async () => {
+    const run = vi.fn();
+    const { rerender } = render(<Panel board={board([ana("open")])} busy={null} run={run} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ver comanda de Ana (Mesa 1)" }));
+    expect(screen.getByText("Com taxa de serviço de 10%.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Tirar a taxa de serviço: comanda de Ana (Mesa 1)" }));
+    expect(run).toHaveBeenLastCalledWith("ana", "/api/staff/tabs/ana/service-fee", { waived: true });
+
+    rerender(<Panel board={board([{ ...ana("open"), serviceFeeWaived: true }])} busy={null} run={run} />);
+    expect(screen.getByText("Sem taxa de serviço.")).toHaveAttribute("role", "status");
+    expect(screen.getByText(/R\$\s26,00 · sem taxa de serviço/)).toBeInTheDocument();
+    // o mesmo botão, então o foco continua nele
+    expect(screen.getByRole("button", { name: "Cobrar a taxa de serviço: comanda de Ana (Mesa 1)" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Cobrar a taxa de serviço: comanda de Ana (Mesa 1)" }));
+    expect(run).toHaveBeenLastCalledWith("ana", "/api/staff/tabs/ana/service-fee", { waived: false });
+
+    // comanda paga não muda
+    rerender(<Panel board={board([{ ...ana("paid"), serviceFeeWaived: true }])} busy={null} run={run} />);
+    expect(screen.queryByRole("button", { name: /taxa de serviço/ })).not.toBeInTheDocument();
+  });
+
   it("ao receber, avisa do pedido que ainda espera a confirmação, também na comanda que divide o item", async () => {
     const bia = { ...ana("open"), id: "bia", customerName: "Bia" };
     const base = snapshot([ana("open"), bia]);

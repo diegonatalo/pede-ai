@@ -23,6 +23,7 @@ import {
   setStaffCallStatus,
   setStaffItemShares,
   setStaffItemStatus,
+  setStaffServiceFee,
   setStaffTabStatus,
   removeTeamMember,
   setTeamActive,
@@ -463,6 +464,24 @@ describe("cardápio, configuração e feed", () => {
     expect(errorOf(await setStaffTabStatus(store, "waiter", tab.id, { to: "bill_requested" }))).toBe("forbidden");
     expect((await setStaffTabStatus(store, "manager", tab.id, { to: "bill_requested" })).status).toBe(200);
     expect(await revenue()).toBe(0);
+  });
+
+  it("tira a taxa de serviço de uma comanda, nas mesas, nos números e na planilha", async () => {
+    const store = createMemoryStore({ now: () => new Date(NOW) });
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Ana", peopleCount: 1 })).body as Tab;
+    await placeStaffOrder(store, "waiter", { tabId: tab.id, lines: [{ menuItemId: "risoto", quantity: 1 }] });
+    for (const body of [null, {}, { waived: "sim" }]) expect(errorOf(await setStaffServiceFee(store, "waiter", tab.id, body))).toBe("invalid_input");
+    expect(errorOf(await setStaffServiceFee(store, "kitchen", tab.id, { waived: true }))).toBe("forbidden");
+    expect((await setStaffServiceFee(store, "waiter", tab.id, { waived: true })).status).toBe(200);
+    expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: 6400 })).status).toBe(200);
+    expect(errorOf(await setStaffServiceFee(store, "manager", tab.id, { waived: false }))).toBe("invalid_transition");
+    const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as {
+      report: DayReport;
+      rows: { tabs: TabRow[] };
+    };
+    expect(report.report.revenueCents).toBe(6400);
+    expect(report.rows.tabs.map((row) => [row.serviceFeeCents, row.totalCents])).toEqual([[0, 6400]]);
   });
 
   it("mudar a taxa ou o couvert não muda a conta paga, e o item pago não se cancela, nas mesas, nos números e na planilha", async () => {

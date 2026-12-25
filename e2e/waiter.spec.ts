@@ -54,7 +54,15 @@ test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browse
 
   // Recebe e fecha a mesa; o celular do cliente fica sabendo.
   await waiter.getByRole("button", { name: "Mesas" }).click();
+  // O Bruno não quer pagar o serviço: a conta dele fica só com o Chope.
+  await customer.getByRole("button", { name: "Conta", exact: true }).click();
+  await expect(customer.getByText("Taxa de serviço (10%)")).toBeVisible();
+  await waiter.getByRole("button", { name: "Ver comanda de Bruno (Mesa 2)" }).click();
+  await waiter.getByRole("button", { name: "Tirar a taxa de serviço: comanda de Bruno (Mesa 2)" }).click();
+  await expect(waiter.getByRole("button", { name: "Cobrar a taxa de serviço: comanda de Bruno (Mesa 2)" })).toBeFocused();
+  await expect(customer.getByText(/Taxa de serviço/)).toHaveCount(0, { timeout: 10_000 });
   await waiter.getByRole("button", { name: "Marcar como paga a comanda de Bruno (Mesa 2)" }).click();
+  await expect(waiter.getByText(/^Recebeu R\$\s13,00 de Bruno\?$/)).toBeVisible();
   await waiter.getByRole("button", { name: "Confirmar: marcar como paga a comanda de Bruno (Mesa 2)" }).click();
   await waiter.getByRole("button", { name: "Fechar a Mesa 2" }).click();
   await expect(waiter.getByRole("button", { name: "Abrir a Mesa 2" })).toBeVisible();

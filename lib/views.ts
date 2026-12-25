@@ -5,6 +5,8 @@ export type CustomerTab = Pick<Tab, "id" | "customerName" | "peopleCount" | "sta
   mine: boolean;
   /** Só nas próprias comandas: o resto da mesa vê que foi paga, não quanto. */
   paidBill?: Tab["paidBill"];
+  /** Também só nas próprias: a equipe tirou a taxa de serviço. */
+  serviceFeeWaived?: boolean;
 };
 
 /** O que o celular do cliente recebe: os nomes das comandas da mesa e só os próprios pedidos. */
@@ -41,7 +43,7 @@ export const customerView = (
       serviceFeePercent: restaurant.serviceFeePercent,
       couvertCents: restaurant.couvertCents,
     },
-    tabs: snapshot.tabs.map(({ id, customerName, peopleCount, status, approved, paidBill }) => ({
+    tabs: snapshot.tabs.map(({ id, customerName, peopleCount, status, approved, paidBill, serviceFeeWaived }) => ({
       id,
       customerName,
       peopleCount,
@@ -49,6 +51,7 @@ export const customerView = (
       approved,
       mine: mine.has(id),
       ...(mine.has(id) && paidBill && { paidBill }),
+      ...(mine.has(id) && serviceFeeWaived && { serviceFeeWaived }),
     })),
     orders: snapshot.orders.filter((order) => mine.has(order.tabId)),
     items: snapshot.items.filter(

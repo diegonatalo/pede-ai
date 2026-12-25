@@ -158,6 +158,7 @@ const toPaidBill = (row: typeof tabs.$inferSelect): PaidBill | undefined => {
 
 const tabRow = ({ paidBill, ...tab }: Tab): typeof tabs.$inferInsert => ({
   ...tab,
+  serviceFeeWaived: tab.serviceFeeWaived ?? false,
   paidAt: paidBill?.at ?? null,
   paidSubtotalCents: paidBill?.subtotalCents ?? null,
   paidServiceFeePercent: paidBill?.serviceFeePercent ?? null,
@@ -176,6 +177,7 @@ const toTab = (row: typeof tabs.$inferSelect): Tab => {
     status: row.status as Tab["status"],
     approved: row.approved,
     createdAt: row.createdAt,
+    ...(row.serviceFeeWaived && { serviceFeeWaived: true }),
     ...(paidBill && { paidBill }),
   };
 };

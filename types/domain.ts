@@ -126,6 +126,8 @@ export type Tab = {
   /** O garçom já confirmou o primeiro pedido desta comanda. */
   approved: boolean;
   createdAt: IsoDateTime;
+  /** A equipe tirou a taxa de serviço desta comanda. Ausente quando a taxa do restaurante vale. */
+  serviceFeeWaived?: boolean;
   /** Só nas comandas pagas; ausente nas pagas antes de o app guardar estes valores. */
   paidBill?: PaidBill;
 };
