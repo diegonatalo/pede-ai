@@ -43,6 +43,8 @@ export type StoreError =
   | "order_already_sent"
   | "item_unavailable"
   | "cannot_close"
+  /** Fechar a mesa com item não entregue, sem a confirmação de quem fecha. */
+  | "items_undelivered"
   | "already_open"
   | "wrong_code"
   | "locked"
@@ -169,7 +171,11 @@ export type Store = {
   getSessionSnapshot(sessionId: string): Promise<Result<SessionSnapshot>>;
   /** Todas as mesas abertas, para a cozinha, o garçom e o gerente. */
   listOpenSessions(): Promise<SessionSnapshot[]>;
-  closeSession(sessionId: string, actor: Actor): Promise<Result<TableSession>>;
+  /**
+   * Fecha com todas as comandas pagas ou canceladas. Com item não entregue, recusa com
+   * `items_undelivered`, a não ser que `confirmUndelivered` diga que a pessoa já confirmou.
+   */
+  closeSession(sessionId: string, actor: Actor, confirmUndelivered?: boolean): Promise<Result<TableSession>>;
   /**
    * Mesas abertas agora e as abertas desde `since` (inclusive as já fechadas), para o gerente.
    * Com `until`, só as abertas antes dele (as abertas agora vêm sempre).

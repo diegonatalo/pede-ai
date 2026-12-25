@@ -60,6 +60,9 @@ export const callBody = z.object({ tabId: z.string(), reason: z.string(), messag
 
 export const openTableBody = z.object({ tableId: z.string() });
 
+/** `confirmUndelivered`: a pessoa já confirmou que fecha a mesa com itens não entregues. */
+export const closeTableBody = z.object({ confirmUndelivered: z.boolean().optional() });
+
 export const availabilityBody = z.object({ available: z.boolean() });
 
 export const activeBody = z.object({ active: z.boolean() });

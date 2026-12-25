@@ -241,6 +241,23 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       // A mesa pode ser aberta de novo.
       unwrap(await store.openSession("mesa-3", "999999", "waiter"));
     });
+
+    it("com item não entregue, só fecha com a confirmação", async () => {
+      const { store, session, couple, friend } = await openTable();
+      // a amiga paga um pedido que o garçom ainda não confirmou; o casal, um que está no preparo
+      unwrap(await store.placeOrder({ tabId: friend.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "customer"));
+      const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));
+      unwrap(await store.setItemStatus(items[0].id, "preparing", "kitchen"));
+      // a confirmação não passa por cima da conta em aberto
+      expect(errorOf(await store.closeSession(session.id, "waiter", true))).toBe("cannot_close");
+      for (const { id } of [couple, friend]) unwrap(await store.setTabStatus(id, "paid", "waiter"));
+
+      expect(errorOf(await store.closeSession(session.id, "waiter"))).toBe("items_undelivered");
+      expect(errorOf(await store.closeSession(session.id, "manager", false))).toBe("items_undelivered");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).session.status).toBe("open");
+      expect(errorOf(await store.closeSession(session.id, "customer", true))).toBe("forbidden");
+      expect(unwrap(await store.closeSession(session.id, "waiter", true)).status).toBe("closed");
+    });
   });
 
   describe("comandas", () => {

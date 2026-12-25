@@ -30,6 +30,7 @@ import {
   checkItemTransition,
   checkTabTransition,
   initialItemStatus,
+  undeliveredCount,
 } from "@/lib/transitions";
 import type {
   Actor,
@@ -310,11 +311,12 @@ export const createStore = (
 
     getPrepStats: () => repo.prepStats({ ...prepWindow(now().getTime()), timeZone: KITCHEN_TIME_ZONE }),
 
-    async closeSession(sessionId, actor) {
+    async closeSession(sessionId, actor, confirmUndelivered = false) {
       if (!can(actor, STAFF)) return fail("forbidden");
       return mutate(sessionId, (record) => {
         if (!requireOpen(record)) return { result: fail("session_closed") };
         if (!canCloseSession(record.tabs)) return { result: fail("cannot_close") };
+        if (!confirmUndelivered && undeliveredCount(record.items) > 0) return { result: fail("items_undelivered") };
         const closed: TableSession = { ...record.session, status: "closed", closedAt: iso() };
         return { result: ok(closed), changes: { session: closed }, event: event("session_closed", actor, sessionId, sessionId) };
       });

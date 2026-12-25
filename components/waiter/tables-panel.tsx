@@ -32,7 +32,7 @@ type Props = {
 const CloseTable = ({ summary, session, busy, run }: Pick<Props, "busy" | "run"> & { summary: TableSummary; session: SessionSnapshot }) => {
   const { table, undelivered } = summary;
   const { id } = session.session;
-  const close = () => run(id, `/api/staff/sessions/${id}/close`);
+  const path = `/api/staff/sessions/${id}/close`;
   if (undelivered > 0) {
     return (
       <AskFirst
@@ -42,12 +42,12 @@ const CloseTable = ({ summary, session, busy, run }: Pick<Props, "busy" | "run">
         question={`${undelivered === 1 ? "Falta entregar 1 item, que sai" : `Faltam entregar ${undelivered} itens, que saem`} da fila da cozinha e do bar. Fechar a ${table.label} mesmo assim?`}
         choices={[{ id: "confirm", label: "Fechar mesmo assim", ariaLabel: `Fechar mesmo assim a ${table.label}` }]}
         busy={busy === id}
-        onChoose={close}
+        onChoose={() => run(id, path, { confirmUndelivered: true })}
       />
     );
   }
   return (
-    <button type="button" className={BUTTON.primary} aria-disabled={busy === id} onClick={close} aria-label={`Fechar a ${table.label}`}>
+    <button type="button" className={BUTTON.primary} aria-disabled={busy === id} onClick={() => run(id, path)} aria-label={`Fechar a ${table.label}`}>
       Fechar a mesa
     </button>
   );

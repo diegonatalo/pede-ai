@@ -208,7 +208,21 @@ describe("TablesPanel", () => {
     rerender(<Panel board={tableBoard(TABLES.slice(0, 1), [{ ...base, items: three }], RESTAURANT, {})} busy={null} run={run} />);
     expect(screen.getByRole("group", { name: /^Faltam entregar 2 itens/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Fechar mesmo assim a Mesa 1" }));
-    expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
+    expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close", { confirmUndelivered: true });
+  });
+
+  it("ao receber, avisa do pedido que ainda espera a confirmação, também na comanda que divide o item", async () => {
+    const bia = { ...ana("open"), id: "bia", customerName: "Bia" };
+    const base = snapshot([ana("open"), bia]);
+    const waiting = { ...base.items[0], status: "awaiting_approval" as const };
+    const items = [waiting, { ...waiting, id: "i2", shares: [{ tabId: "ana", parts: 1 }, { tabId: "bia", parts: 1 }] }];
+    render(<Panel board={tableBoard(TABLES.slice(0, 1), [{ ...base, items }], RESTAURANT, {})} busy={null} run={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Marcar como paga a comanda de Ana (Mesa 1)" }));
+    expect(
+      screen.getByRole("group", { name: /^2 itens esperam a confirmação e ainda não foram para o preparo\. Recebeu R\$\s42,90 de Ana\?$/ }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Marcar como paga a comanda de Bia (Mesa 1)" }));
+    expect(screen.getByRole("group", { name: /^1 item espera a confirmação e ainda não foi para o preparo\. Recebeu/ })).toBeInTheDocument();
   });
 });
 

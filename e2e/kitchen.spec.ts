@@ -51,8 +51,10 @@ test("a cozinha e o bar preparam pela fila, e o cliente acompanha", async ({ bro
 
   expect(errors).toEqual([]);
 
-  // Fecha a mesa: a fila da cozinha só mostra mesas abertas.
+  // Fecha a mesa: a fila da cozinha só mostra mesas abertas. Com item não entregue, só com a confirmação.
   expect((await waiter.post(restaurant.api(`/api/staff/tabs/${dani.id}/status?role=waiter`), json({ to: "paid" }))).ok()).toBe(true);
-  expect((await waiter.post(restaurant.api(`/api/staff/sessions/${session.id}/close?role=waiter`), json({}))).ok()).toBe(true);
+  const close = (body: object) => waiter.post(restaurant.api(`/api/staff/sessions/${session.id}/close?role=waiter`), json(body));
+  expect((await close({})).status()).toBe(409);
+  expect((await close({ confirmUndelivered: true })).ok()).toBe(true);
   await expect(kitchen.getByRole("button", { name: "Fila" })).toBeVisible();
 });

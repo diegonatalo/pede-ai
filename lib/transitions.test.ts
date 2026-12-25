@@ -8,6 +8,7 @@ import {
   initialItemStatus,
   isFinalItemStatus,
   nextItemStatuses,
+  undeliveredCount,
 } from "@/lib/transitions";
 import type { CallStatus, ItemStatus, Role, TabStatus } from "@/types/domain";
 
@@ -188,5 +189,12 @@ describe("canOrder e canCloseSession", () => {
     expect(canCloseSession([{ status: "paid" }, { status: "canceled" }])).toBe(true);
     expect(canCloseSession([{ status: "paid" }, { status: "bill_requested" }])).toBe(false);
     expect(canCloseSession([])).toBe(true);
+  });
+
+  it("conta como não entregue tudo que ainda não chegou à mesa, menos o cancelado", () => {
+    const statuses = ["awaiting_approval", "sent", "preparing", "ready", "picked_up", "delivered", "canceled"] as const;
+    expect(undeliveredCount(statuses.map((status) => ({ status })))).toBe(5);
+    expect(undeliveredCount([{ status: "delivered" }, { status: "canceled" }])).toBe(0);
+    expect(undeliveredCount([])).toBe(0);
   });
 });

@@ -354,9 +354,23 @@ describe("fluxo da equipe", () => {
     ] as const) {
       expect((await setStaffItemStatus(store, role, item.id, { to })).status).toBe(200);
     }
-    expect(errorOf(await closeTable(store, "waiter", session.id))).toBe("cannot_close");
+    expect(errorOf(await closeTable(store, "waiter", session.id, {}))).toBe("cannot_close");
     expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "paid" })).status).toBe(200);
-    expect((await closeTable(store, "waiter", session.id)).status).toBe(200);
+    expect((await closeTable(store, "waiter", session.id, {})).status).toBe(200);
+  });
+
+  it("recusa fechar a mesa com item não entregue sem a confirmação", async () => {
+    const store = createMemoryStore();
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Ana", peopleCount: 1 })).body as Tab;
+    await placeStaffOrder(store, "waiter", { tabId: tab.id, lines: [{ menuItemId: "risoto", quantity: 1 }] });
+    await setStaffTabStatus(store, "waiter", tab.id, { to: "paid" });
+    const refused = await closeTable(store, "waiter", session.id, {});
+    expect(refused.status).toBe(409);
+    expect(errorOf(refused)).toBe("items_undelivered");
+    for (const body of [null, { confirmUndelivered: "sim" }])
+      expect(errorOf(await closeTable(store, "waiter", session.id, body))).toBe("invalid_input");
+    expect((await closeTable(store, "waiter", session.id, { confirmUndelivered: true })).status).toBe(200);
   });
 
   it("abre comanda e lança pedido direto para a cozinha", async () => {

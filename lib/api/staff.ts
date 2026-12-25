@@ -13,6 +13,7 @@ import { ERROR_MESSAGES, error, fromResult, lockedError, success, type ApiResult
 import {
   activeBody,
   availabilityBody,
+  closeTableBody,
   logoutBody,
   openTableBody,
   orderBody,
@@ -194,8 +195,11 @@ export const openTable = async (store: Store, actor: StaffActor, body: unknown):
   }));
 };
 
-export const closeTable = async (store: Store, actor: StaffActor, sessionId: string) =>
-  fromResult(await store.closeSession(sessionId, actor));
+export const closeTable = async (store: Store, actor: StaffActor, sessionId: string, body: unknown): Promise<ApiResult> => {
+  const input = parseWith(closeTableBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.closeSession(sessionId, actor, input.confirmUndelivered));
+};
 
 export const createStaffTab = async (store: Store, actor: StaffActor, body: unknown): Promise<ApiResult> => {
   const input = parseWith(staffTabBody, body);

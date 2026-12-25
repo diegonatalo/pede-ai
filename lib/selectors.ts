@@ -1,6 +1,6 @@
 import { computeSessionBills, type TabBill } from "@/lib/billing";
 import { needsTelling } from "@/lib/cancellation";
-import { canCloseSession } from "@/lib/transitions";
+import { canCloseSession, undeliveredCount } from "@/lib/transitions";
 import type { OrderItem, Restaurant, Station, Tab, Table, WaiterCall } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
 
@@ -117,7 +117,7 @@ export const tableBoard = (
       billRequested: session.tabs.some((tab) => tab.status === "bill_requested"),
       needsApproval: pendingApprovals([session]).length > 0,
       canClose: canCloseSession(session.tabs),
-      undelivered: session.items.filter(({ status }) => status !== "delivered" && status !== "canceled").length,
+      undelivered: undeliveredCount(session.items),
     };
   });
 
