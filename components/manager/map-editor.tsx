@@ -74,6 +74,8 @@ export const MapEditor = ({ tables, spots, busy, run }: Props) => {
   const current = draft.find((spot) => spot.key === selected) ?? null;
   const dirty = JSON.stringify(draft.map(toInput)) !== JSON.stringify(spots.map((spot) => toInput(toDraft(spot))));
 
+  const blocked = busy || !dirty;
+
   const update = (key: string, patch: (spot: Draft) => Partial<Draft>) =>
     setDraft((list) => list.map((spot) => (spot.key === key ? { ...spot, ...patch(spot) } : spot)));
 
@@ -276,7 +278,7 @@ export const MapEditor = ({ tables, spots, busy, run }: Props) => {
                   </optgroup>
                 </select>
               </label>
-              <button type="button" className={BUTTON.small} disabled={!adding} onClick={add}>
+              <button type="button" className={BUTTON.small} aria-disabled={!adding} onClick={add}>
                 Adicionar
               </button>
             </div>
@@ -285,14 +287,15 @@ export const MapEditor = ({ tables, spots, busy, run }: Props) => {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={BUTTON.primary} disabled={busy || !dirty} onClick={() => void save()}>
+        <button type="button" className={BUTTON.primary} aria-disabled={blocked} onClick={() => !blocked && void save()}>
           Salvar mapa
         </button>
         <button
           type="button"
           className={BUTTON.ghost}
-          disabled={busy || !dirty}
+          aria-disabled={blocked}
           onClick={() => {
+            if (blocked) return;
             setDraft(spots.map(toDraft));
             setSelected(null);
           }}

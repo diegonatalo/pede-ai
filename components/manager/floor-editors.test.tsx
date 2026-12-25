@@ -1,8 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { MapEditor } from "@/components/manager/map-editor";
 import { TablesEditor } from "@/components/manager/tables-editor";
+import { applyFloorChange, type FloorChange } from "@/lib/floor-editor";
 import type { MapSpot, Table } from "@/types/domain";
 
 const TABLES: Table[] = [
@@ -44,19 +46,78 @@ describe("TablesEditor", () => {
     await userEvent.click(within(rename).getByRole("button", { name: "Salvar" }));
     expect(bodyOf(run, 1)).toEqual({ type: "save_table", id: "t3", label: "Varanda 1" });
 
-    expect(screen.getByRole("button", { name: "Subir Mesa 1" })).toBeDisabled();
+    const up = screen.getByRole("button", { name: "Subir Mesa 1" });
+    expect(up).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(up);
+    expect(run).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole("button", { name: "Descer Mesa 1" }));
     expect(bodyOf(run, 2)).toEqual({ type: "move_table", id: "t1", direction: "down" });
   });
 
   it("tira do salão em dois passos, mas não a mesa aberta", async () => {
     const run = setup(["t2"]);
-    expect(screen.getByRole("button", { name: "Tirar do salão: Mesa 2" })).toBeDisabled();
+    const inUse = screen.getByRole("button", { name: "Tirar do salão: Mesa 2" });
+    expect(inUse).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(inUse);
+    expect(screen.queryByRole("button", { name: /^Confirmar/ })).not.toBeInTheDocument();
     expect(screen.getByText("aberta")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tirar do salão: Mesa 1" }));
     expect(run).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirmar: tirar Mesa 1 do salão" }));
     expect(bodyOf(run)).toEqual({ type: "archive_table", id: "t1" });
+  });
+});
+
+/** O salão de verdade: cada mudança fica `busy` enquanto grava e volta com a ordem nova. */
+const LiveTables = () => {
+  const [tables, setTables] = useState(TABLES);
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (key: string, _path: string, body?: unknown) => {
+    setBusy(key);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const applied = applyFloorChange({ tables, mapSpots: [] }, body as FloorChange, {
+      restaurantId: "r",
+      newId: () => "novo",
+      openTableIds: new Set(),
+    });
+    if (applied.ok) setTables(applied.value.floor.tables);
+    setBusy(null);
+    return applied.ok;
+  };
+  return <TablesEditor tables={tables} openTableIds={new Set()} busy={busy} run={run} />;
+};
+
+describe("TablesEditor: foco do teclado", () => {
+  const labels = () => screen.getAllByRole("button", { name: /^Renomear/ }).map((button) => button.getAttribute("aria-label"));
+
+  it("subir a mesa duas vezes só com Enter mantém o foco, que passa para a outra seta na ponta", async () => {
+    render(<LiveTables />);
+    screen.getByRole("button", { name: "Subir Varanda" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(labels()).toEqual(["Renomear Mesa 1", "Renomear Varanda", "Renomear Mesa 2"]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Subir Varanda" })).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(labels()[0]).toBe("Renomear Varanda"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Descer Varanda" })).toHaveFocus());
+  });
+
+  it("criar, renomear e desistir de tirar do salão não perdem o foco", async () => {
+    render(<LiveTables />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Nova mesa" }), "Mesa 9");
+    const create = screen.getByRole("button", { name: "Criar mesa" });
+    await userEvent.click(create);
+    expect(await screen.findByRole("button", { name: "Renomear Mesa 9" })).toBeInTheDocument();
+    expect(create).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "Renomear Mesa 1" }));
+    await waitFor(() => expect(screen.getByLabelText("Nome da mesa")).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Renomear Mesa 1" })).toHaveFocus());
+
+    await userEvent.click(screen.getByRole("button", { name: "Tirar do salão: Mesa 1" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar: tirar Mesa 1 do salão" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Tirar do salão: Mesa 1" })).toHaveFocus());
   });
 });
 
@@ -69,7 +130,9 @@ describe("MapEditor", () => {
 
   it("move e redimensiona o ponto escolhido, sem passar da grade, e salva tudo de uma vez", async () => {
     const run = setup();
-    expect(screen.getByRole("button", { name: "Salvar mapa" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Salvar mapa" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar mapa" }));
+    expect(run).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Banheiros" }));
     // Já está encostado à direita e no fundo: não sai da grade.
     await userEvent.click(screen.getByRole("button", { name: "Mover para a direita" }));
@@ -114,6 +177,7 @@ describe("MapEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Tirar do mapa" }));
     await userEvent.click(screen.getByRole("button", { name: "Desfazer mudanças" }));
     expect(screen.getByRole("button", { name: "Mesa 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Salvar mapa" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Salvar mapa" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Desfazer mudanças" })).toHaveFocus();
   });
 });
