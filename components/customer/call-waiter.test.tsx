@@ -73,6 +73,16 @@ describe("CallWaiter", () => {
     expect(screen.getByText("Chamado cancelado.")).toHaveAttribute("role", "status");
   });
 
+  it("sem rede, desistir mostra o erro e não diz que cancelou", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    render(<CallWaiter view={view([call("open")])} tabId="a" refresh={vi.fn(async () => {})} />);
+    const button = screen.getByRole("button", { name: "Não preciso mais" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão");
+    expect(screen.queryByText("Chamado cancelado.")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
   it("avisa que o garçom está a caminho, sem botão de desistir", () => {
     render(<CallWaiter view={view([call("acknowledged")])} tabId="a" refresh={vi.fn(async () => {})} />);
     expect(within(screen.getByRole("list", { name: "Chamados em andamento" })).getByRole("status")).toHaveTextContent(

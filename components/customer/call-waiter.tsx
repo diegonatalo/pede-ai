@@ -25,6 +25,7 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
   const [message, setMessage] = useState("");
   // aviso para o leitor de tela ("Garçom chamado"), numa região que já existe
   const [status, setStatus] = useState("");
+  const section = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const focusAfter = useFocusAfter();
 
@@ -49,16 +50,22 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
     await refresh();
   };
 
+  const giveUpButton = (callId: string) =>
+    section.current?.querySelector<HTMLElement>(`[data-give-up="${CSS.escape(callId)}"]`);
+
   const giveUp = async (callId: string) => {
-    await apiRequest(`/api/customer/calls/${callId}/status`, { method: "POST", body: { to: "resolved" } });
-    setStatus("Chamado cancelado.");
+    setMessage("");
+    setStatus("");
+    const response = await apiRequest(`/api/customer/calls/${callId}/status`, { method: "POST", body: { to: "resolved" } });
+    if (response.ok) setStatus("Chamado cancelado.");
+    else setMessage(response.message);
     await refresh();
-    // o chamado (e o botão) some: o foco vai para o título da seção
-    focusAfter(() => title.current);
+    // o chamado (e o botão) some: o foco vai para o título da seção. Se falhou, o botão pode ter ficado
+    focusAfter(() => (response.ok ? null : giveUpButton(callId)) ?? title.current);
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby={titleId}>
+    <section ref={section} className="flex flex-col gap-4" aria-labelledby={titleId}>
       <h2 ref={title} id={titleId} tabIndex={-1} className="text-xl font-bold">
         Chamar o garçom
       </h2>
@@ -81,7 +88,12 @@ export const CallWaiter = ({ view, tabId, refresh }: Props) => {
                 </p>
               </div>
               {call.status === "open" && (
-                <button type="button" className="min-h-11 text-sm font-semibold underline-offset-2 hover:underline" onClick={() => void giveUp(call.id)}>
+                <button
+                  type="button"
+                  data-give-up={call.id}
+                  className="min-h-11 text-sm font-semibold underline-offset-2 hover:underline"
+                  onClick={() => void giveUp(call.id)}
+                >
                   Não preciso mais
                 </button>
               )}
