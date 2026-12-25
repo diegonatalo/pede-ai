@@ -300,6 +300,9 @@ export type SessionChanges = {
 
 export type NewEvent = Omit<StoreEvent, "seq">;
 
+/** O que se edita inteiro, e os eventos que mudam cada um. Abrir mesa conta no salão: mesa aberta não é arquivada. */
+export type SetupScope = "menu" | "floor";
+
 /** PINs errados de uma pessoa desde o último acerto, para a lista do gerente. */
 export type StaffGuard = { failedAttempts: number };
 
@@ -318,12 +321,21 @@ export type Repository = {
   /** Todas as mesas, inclusive as arquivadas (o histórico precisa delas). */
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
-  /** Troca mesas e mapa de uma vez (a ordem das mesas é a ordem do salão). */
-  saveFloor(floor: Floor, event: NewEvent): Promise<void>;
+  /**
+   * `seq` do último evento que mexeu no cardápio ou no salão (0 sem nenhum). Lido ANTES dos dados, vai em
+   * `expectedSeq` ao gravar: se outra pessoa gravou depois, a gravação é recusada, e nada dela se perde.
+   */
+  setupSeq(scope: SetupScope): Promise<number>;
+  /** Troca mesas e mapa de uma vez (a ordem das mesas é a ordem do salão). `false` se mudou depois de `expectedSeq`. */
+  saveFloor(floor: Floor, event: NewEvent, expectedSeq: number): Promise<boolean>;
   getMenu(): Promise<Menu>;
-  saveMenuItem(item: MenuItem, event: NewEvent): Promise<void>;
-  /** Troca o cardápio inteiro (a ordem das listas é a ordem de exibição), numa gravação só. */
-  saveMenu(menu: Menu, event: NewEvent): Promise<void>;
+  /** Marca só o esgotado de um item, sem tocar no resto dele. `false` se o item não existe mais. */
+  saveItemAvailability(menuItemId: string, available: boolean, event: NewEvent): Promise<boolean>;
+  /**
+   * Troca o cardápio inteiro (a ordem das listas é a ordem de exibição), numa gravação só. `false` se
+   * mudou depois de `expectedSeq`.
+   */
+  saveMenu(menu: Menu, event: NewEvent, expectedSeq: number): Promise<boolean>;
 
   findSessionId(ref: SessionRef): Promise<string | null>;
   loadSession(sessionId: string): Promise<SessionRecord | null>;
@@ -336,8 +348,8 @@ export type Repository = {
   prepStats(filter: { since: IsoDateTime; sessionsSince: IsoDateTime; timeZone: string }): Promise<PrepStats>;
   /** Id e código de cada mesa aberta, sem carregar comandas e itens. */
   listOpenJoinCodes(): Promise<{ sessionId: string; joinCode: string }[]>;
-  /** Cria a mesa. `false` se a mesa já tem uma sessão aberta. */
-  insertSession(record: Omit<SessionRecord, "version">, event: NewEvent): Promise<boolean>;
+  /** Cria a sessão, conferindo na própria gravação se a mesa ainda está no salão e se não está aberta. */
+  insertSession(record: Omit<SessionRecord, "version">, event: NewEvent): Promise<"created" | "already_open" | "not_found">;
   /**
    * Grava as mudanças só se a mesa ainda está na versão `expectedVersion` (ninguém mexeu
    * desde a leitura). `false` em caso de conflito; quem chama lê de novo e tenta outra vez.

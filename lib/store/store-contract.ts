@@ -136,6 +136,46 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect((await store.getEvents(0)).events.filter((event) => event.type === "floor_updated")).toHaveLength(6);
     });
 
+    describe("edições ao mesmo tempo", () => {
+      it("dois itens, ou duas mesas, criados juntos ficam os dois", async () => {
+        const { store } = setup();
+        const category = (await store.getMenu()).categories[0].id;
+        const saveItem = (name: string) =>
+          store.editMenu({ type: "save_item", categoryId: category, name, description: "", priceCents: 1000, station: "kitchen" }, "manager");
+        for (const result of await Promise.all([saveItem("Pastel"), saveItem("Coxinha")])) unwrap(result);
+        expect((await store.getMenu()).items.map((item) => item.name)).toEqual(expect.arrayContaining(["Pastel", "Coxinha"]));
+
+        const saveTable = (label: string) => store.editFloor({ type: "save_table", label }, "manager");
+        for (const result of await Promise.all([saveTable("Varanda"), saveTable("Jardim")])) unwrap(result);
+        expect((await store.listTables()).map((table) => table.label)).toEqual(expect.arrayContaining(["Varanda", "Jardim"]));
+      });
+
+      it("a cozinha marca que esgotou enquanto o gerente edita: ficam as duas mudanças", async () => {
+        const { store } = setup();
+        const [soldOut, edited] = await Promise.all([
+          store.setItemAvailability("tiramisu", false, "kitchen"),
+          store.editMenu({ type: "save_item", id: "chope", categoryId: "bebidas", name: "Chope", description: "", priceCents: 1300, station: "bar" }, "manager"),
+        ]);
+        unwrap(soldOut);
+        unwrap(edited);
+        const { items } = await store.getMenu();
+        expect(items.find((item) => item.id === "tiramisu")?.available).toBe(false);
+        expect(items.find((item) => item.id === "chope")?.priceCents).toBe(1300);
+      });
+
+      it("a mesa não fica arquivada e aberta: só uma das duas ações passa", async () => {
+        const { store } = setup();
+        const [opened, archived] = await Promise.all([
+          store.openSession("mesa-5", "432165", "waiter"),
+          store.editFloor({ type: "archive_table", id: "mesa-5" }, "manager"),
+        ]);
+        expect([opened.ok, archived.ok].filter(Boolean)).toHaveLength(1);
+        if (!opened.ok) expect(opened.error).toBe("not_found");
+        if (!archived.ok) expect(archived.error).toBe("table_in_use");
+        expect((await store.listTables()).some((table) => table.id === "mesa-5")).toBe(opened.ok);
+      });
+    });
+
     it("deixa só o gerente mudar taxa e couvert, dentro dos limites", async () => {
       const { store } = setup();
       expect(errorOf(await store.updateRestaurant({ serviceFeePercent: 12 }, "waiter"))).toBe("forbidden");

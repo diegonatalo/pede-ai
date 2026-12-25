@@ -69,7 +69,7 @@ export type EngineOptions = {
   pinKey?: StaffPinKey;
 };
 
-/** Quantas vezes um comando relê a mesa e tenta de novo quando outra pessoa gravou antes. */
+/** Quantas vezes um comando relê a mesa (ou o cardápio, ou o salão) e tenta de novo quando outra pessoa gravou antes. */
 const MAX_ATTEMPTS = 3;
 
 /** Quantos PINs sortear antes de desistir quando o sorteado já é de outra pessoa. */
@@ -210,34 +210,37 @@ export const createStore = (
       const menuItem = (await repo.getMenu()).items.find((item) => item.id === menuItemId);
       if (!menuItem) return fail("not_found");
       if (typeof available !== "boolean") return fail("invalid_input");
-      const updated: MenuItem = { ...menuItem, available };
-      await repo.saveMenuItem(updated, event("item_availability_changed", actor, menuItemId));
-      return ok(updated);
+      const saved = await repo.saveItemAvailability(menuItemId, available, event("item_availability_changed", actor, menuItemId));
+      return saved ? ok<MenuItem>({ ...menuItem, available }) : fail("not_found");
     },
 
     async editFloor(change, actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
-      const [restaurant, tables, mapSpots, open] = await Promise.all([
-        repo.getRestaurant(),
-        repo.listTables(),
-        repo.listMapSpots(),
-        repo.listSessions({}),
-      ]);
-      const openTableIds = new Set(open.map((record) => record.session.tableId));
-      const applied = applyFloorChange({ tables, mapSpots }, change, { restaurantId: restaurant.id, newId, openTableIds });
-      if (!applied.ok) return applied;
-      const { floor, entityId } = applied.value;
-      await repo.saveFloor(floor, event("floor_updated", actor, entityId));
-      return ok({ tables: activeTables(floor.tables), mapSpots: floor.mapSpots });
+      const restaurant = await repo.getRestaurant();
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        const seq = await repo.setupSeq("floor");
+        const [tables, mapSpots, open] = await Promise.all([repo.listTables(), repo.listMapSpots(), repo.listSessions({})]);
+        const openTableIds = new Set(open.map((record) => record.session.tableId));
+        const applied = applyFloorChange({ tables, mapSpots }, change, { restaurantId: restaurant.id, newId, openTableIds });
+        if (!applied.ok) return applied;
+        const { floor, entityId } = applied.value;
+        if (await repo.saveFloor(floor, event("floor_updated", actor, entityId), seq))
+          return ok({ tables: activeTables(floor.tables), mapSpots: floor.mapSpots });
+      }
+      return fail("conflict");
     },
 
     async editMenu(change, actor) {
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const restaurant = await repo.getRestaurant();
-      const applied = applyMenuChange(await repo.getMenu(), change, { restaurantId: restaurant.id, newId });
-      if (!applied.ok) return applied;
-      await repo.saveMenu(applied.value.menu, event("menu_updated", actor, applied.value.entityId));
-      return ok(applied.value.menu);
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        const seq = await repo.setupSeq("menu");
+        const applied = applyMenuChange(await repo.getMenu(), change, { restaurantId: restaurant.id, newId });
+        if (!applied.ok) return applied;
+        const { menu, entityId } = applied.value;
+        if (await repo.saveMenu(menu, event("menu_updated", actor, entityId), seq)) return ok(menu);
+      }
+      return fail("conflict");
     },
 
     async openSession(tableId, joinCode, actor) {
@@ -256,7 +259,7 @@ export const createStore = (
         { session, secret: { joinCode }, tabs: [], orders: [], items: [], calls: [] },
         event("session_opened", actor, session.id, session.id),
       );
-      return created ? ok(session) : fail("already_open");
+      return created === "created" ? ok(session) : fail(created);
     },
 
     async getJoinCode(sessionId, actor) {
