@@ -91,6 +91,8 @@ export type TableSummary = {
   billRequested: boolean;
   needsApproval: boolean;
   canClose: boolean;
+  /** Itens que ainda não chegaram à mesa: fechar agora tira eles da fila da cozinha. */
+  undelivered: number;
 };
 
 /** Situação de cada mesa do salão, na ordem do cadastro. */
@@ -103,7 +105,7 @@ export const tableBoard = (
   tables.map((table) => {
     const session = sessions.find((entry) => entry.table.id === table.id);
     if (!session) {
-      return { table, bills: [], totalCents: 0, billRequested: false, needsApproval: false, canClose: false };
+      return { table, bills: [], totalCents: 0, billRequested: false, needsApproval: false, canClose: false, undelivered: 0 };
     }
     const { bills, totalCents } = computeSessionBills(session.tabs, session.items, restaurant);
     return {
@@ -115,6 +117,7 @@ export const tableBoard = (
       billRequested: session.tabs.some((tab) => tab.status === "bill_requested"),
       needsApproval: pendingApprovals([session]).length > 0,
       canClose: canCloseSession(session.tabs),
+      undelivered: session.items.filter(({ status }) => status !== "delivered" && status !== "canceled").length,
     };
   });
 

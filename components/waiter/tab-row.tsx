@@ -153,15 +153,16 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
           </button>
         )}
         {payable && (
-          <button
-            type="button"
-            className={BUTTON.small}
-            aria-disabled={busy === tab.id}
-            onClick={() => setStatus({ to: "paid", totalCents: bill?.totalCents })}
-            aria-label={`Marcar como paga a comanda de ${where}`}
-          >
-            Marcar como paga
-          </button>
+          <AskFirst
+            trigger="Marcar como paga"
+            triggerLabel={`Marcar como paga a comanda de ${where}`}
+            triggerClassName={BUTTON.small}
+            // o nome e o valor: a comanda errada, paga por engano, só o gerente desfaz
+            question={bill ? `Recebeu ${formatCents(bill.totalCents)} de ${tab.customerName}?` : `Recebeu a conta de ${tab.customerName}?`}
+            choices={[{ id: "confirm", label: "Confirmar", ariaLabel: `Confirmar: marcar como paga a comanda de ${where}` }]}
+            busy={busy === tab.id}
+            onChoose={() => setStatus({ to: "paid", totalCents: bill?.totalCents })}
+          />
         )}
       </div>
       {role === "manager" && tab.status === "paid" && (

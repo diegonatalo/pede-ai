@@ -86,7 +86,11 @@ describe("TablesPanel", () => {
     // 2 × 13,00 + 10% = 28,60
     expect(screen.getByText(/Conta pedida · R\$\s28,60/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fechar a Mesa 1" })).not.toBeInTheDocument();
+    // o primeiro toque só pergunta, com o nome e o valor
     await userEvent.click(screen.getByRole("button", { name: "Marcar como paga a comanda de Ana (Mesa 1)" }));
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: /^Recebeu R\$\s28,60 de Ana\?$/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar: marcar como paga a comanda de Ana (Mesa 1)" }));
     expect(run).toHaveBeenCalledWith("ana", "/api/staff/tabs/ana/status", { to: "paid", totalCents: 2860 });
   });
 
@@ -187,6 +191,22 @@ describe("TablesPanel", () => {
     render(<Panel board={board([ana("paid")])} busy={null} run={run} />);
     expect(screen.queryByRole("button", { name: /^Marcar como paga/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Fechar a Mesa 1" }));
+    expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
+  });
+
+  it("com item não entregue, pergunta antes de fechar e diz quantos faltam", async () => {
+    const run = vi.fn();
+    const base = snapshot([ana("paid")]);
+    const items = [base.items[0], { ...base.items[0], id: "i2", status: "preparing" as const }];
+    const { rerender } = render(<Panel board={tableBoard(TABLES.slice(0, 1), [{ ...base, items }], RESTAURANT, {})} busy={null} run={run} />);
+    await userEvent.click(screen.getByRole("button", { name: "Fechar a Mesa 1" }));
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: /^Falta entregar 1 item, .* Fechar a Mesa 1 mesmo assim\?$/ })).toBeInTheDocument();
+
+    const three = [...items, { ...items[1], id: "i3" }];
+    rerender(<Panel board={tableBoard(TABLES.slice(0, 1), [{ ...base, items: three }], RESTAURANT, {})} busy={null} run={run} />);
+    expect(screen.getByRole("group", { name: /^Faltam entregar 2 itens/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Fechar mesmo assim a Mesa 1" }));
     expect(run).toHaveBeenCalledWith("s1", "/api/staff/sessions/s1/close");
   });
 });
