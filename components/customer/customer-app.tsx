@@ -21,7 +21,7 @@ const Centered = ({ children }: { children: React.ReactNode }) => (
  */
 export const CustomerApp = () => {
   const { id } = useParams<{ id: string }>();
-  const { state, refresh } = useCustomerView();
+  const { state, refresh, staleSince } = useCustomerView();
 
   // Qual tela está aberta. Ao passar de uma para outra (código → comanda → cardápio), o botão
   // que tinha o foco some: o foco vai para o título da tela nova, que o leitor de tela lê.
@@ -100,7 +100,7 @@ export const CustomerApp = () => {
     );
   }
 
-  return <CustomerHome data={state.data} refresh={refresh} />;
+  return <CustomerHome data={state.data} refresh={refresh} staleSince={staleSince} />;
 };
 
 const JoinAgain = ({ tableId, onJoined }: { tableId: string; onJoined: () => void }) => (

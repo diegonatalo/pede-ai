@@ -63,7 +63,7 @@ export const useStaffOverview = (role: StaffRole) => {
   }, [apiRequest, role]);
 
   const lastSeq = state.status === "ready" ? state.data.lastSeq : 0;
-  useFeed(state.status === "ready" ? `/api/staff/feed?role=${role}` : null, lastSeq, refresh);
+  const staleSince = useFeed(state.status === "ready" ? `/api/staff/feed?role=${role}` : null, lastSeq, refresh);
 
-  return { state, refresh };
+  return { state, refresh, staleSince };
 };

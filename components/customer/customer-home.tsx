@@ -8,6 +8,7 @@ import { CartView } from "@/components/customer/cart-view";
 import { CreateTabForm } from "@/components/customer/create-tab-form";
 import { MenuList } from "@/components/customer/menu-list";
 import { OrdersList } from "@/components/customer/orders-list";
+import { StaleNotice } from "@/components/ui/stale-notice";
 import { BUTTON, EYEBROW, SELECT } from "@/components/ui/styles";
 import { VenueMap } from "@/components/venue-map";
 import type { CustomerData } from "@/hooks/use-customer-view";
@@ -22,9 +23,14 @@ import { BellIcon, ReceiptIcon, UtensilsIcon, WalletIcon } from "@/components/ui
 
 type Section = "menu" | "cart" | "orders" | "bill" | "call" | "map" | "new-tab";
 
-type Props = { data: CustomerData; refresh: () => Promise<void> };
+type Props = {
+  data: CustomerData;
+  refresh: () => Promise<void>;
+  /** Desde quando a tela está sem resposta do servidor (`useCustomerView`). */
+  staleSince?: number | null;
+};
 
-export const CustomerHome = ({ data, refresh }: Props) => {
+export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
   const mapTitleId = useId();
   const apiRequest = useApi();
   const { view, menu } = data;
@@ -165,6 +171,7 @@ export const CustomerHome = ({ data, refresh }: Props) => {
             </div>
           )}
         </div>
+        <StaleNotice since={staleSince} />
       </header>
 
       <main ref={main} id="conteudo" className="mx-auto w-full max-w-xl flex-1 px-4 py-5">

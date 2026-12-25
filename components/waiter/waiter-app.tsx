@@ -20,7 +20,7 @@ import { ClockIcon, TablesIcon } from "@/components/ui/icons";
 type Section = "now" | "tables";
 
 export const WaiterApp = () => {
-  const { state, refresh } = useStaffOverview("waiter");
+  const { state, refresh, staleSince } = useStaffOverview("waiter");
   const [section, setSection] = useState<Section>("now");
   const { busy, message, run } = useStaffCommand("waiter", refresh);
   const order = useStaffOrder("waiter", refresh);
@@ -87,6 +87,7 @@ export const WaiterApp = () => {
         role="waiter"
         restaurantName={data.restaurant.name}
         personName={data.me?.name}
+        staleSince={staleSince}
         soundOn={soundOn}
         onToggleSound={toggleSound}
         push

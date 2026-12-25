@@ -68,6 +68,51 @@ describe("useFeed", () => {
     expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
+  it("sem resposta por 10 s, diz desde quando; a primeira resposta limpa", async () => {
+    const start = Date.now();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => respond({ lastSeq: 1, changed: false }));
+    const { result } = renderHook(() => useFeed("/api/customer/feed", 1, vi.fn(), 3000));
+    await tick(3000);
+    expect(result.current).toBeNull();
+
+    fetchSpy.mockRejectedValue(new TypeError("offline"));
+    await tick(9000);
+    expect(result.current).toBeNull();
+    await tick(1000);
+    expect(result.current).toBe(start + 3000);
+
+    // erro do servidor não é resposta; recusa (a mesa fechou) é
+    fetchSpy.mockImplementation(() => respond({}, 500));
+    await tick(3000);
+    expect(result.current).toBe(start + 3000);
+    fetchSpy.mockImplementation(() => respond({ error: "session_closed" }, 409));
+    await tick(3000);
+    expect(result.current).toBeNull();
+  });
+
+  it("a consulta que nunca volta também conta como queda", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+    const { result } = renderHook(() => useFeed("/api/customer/feed", 1, vi.fn(), 1000));
+    await tick(10_000);
+    expect(result.current).not.toBeNull();
+  });
+
+  it("aba escondida não vira aviso de queda", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => respond({ lastSeq: 1, changed: false }));
+    const { result } = renderHook(() => useFeed("/api/customer/feed", 1, vi.fn(), 1000));
+    const show = async (state: DocumentVisibilityState) => {
+      visibility = state;
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    await show("hidden");
+    await tick(60_000);
+    expect(result.current).toBeNull();
+    await show("visible");
+    expect(result.current).toBeNull();
+  });
+
   it("fica parado sem URL e para ao desmontar", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => respond({ lastSeq: 1, changed: false }));
     const { rerender, unmount } = renderHook(({ url }) => useFeed(url, 1, vi.fn(), 1000), {

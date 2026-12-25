@@ -46,6 +46,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("StaffHeader: sem conexão", () => {
+  it("avisa a hora da última atualização numa região que já existe, e o aviso some", () => {
+    const since = new Date(2026, 10, 18, 20, 5).getTime();
+    const header = (staleSince: number | null) => (
+      <StaffHeader role="kitchen" restaurantName="Cantina" staleSince={staleSince} onLoggedOut={vi.fn()} />
+    );
+    const { rerender } = render(header(null));
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    rerender(header(since));
+    expect(region).toHaveTextContent("Sem conexão com o servidor: esta tela pode estar desatualizada. Última atualização às 20:05.");
+    rerender(header(null));
+    expect(region).toBeEmptyDOMElement();
+  });
+});
+
 describe("StaffHeader: avisos do aparelho", () => {
   const DELETE = "DELETE /api/staff/push?role=waiter";
   const LOGOUT = "POST /api/staff/logout";
