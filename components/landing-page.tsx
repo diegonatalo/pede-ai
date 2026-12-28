@@ -44,7 +44,7 @@ const STEPS: Step[] = [
   {
     eyebrow: "3 · No salão",
     title: "O garçom sabe o que levar e quem chamou",
-    text: "Ficou pronto, o garçom é avisado com som e vibração. O cliente chama o garçom ou pede a conta pelo celular, e o chamado aparece na tela da equipe.",
+    text: "Ficou pronto, o item aparece na tela do garçom, com som e vibração nos aparelhos que permitem. O cliente chama o garçom ou pede a conta pelo celular, e o chamado aparece na tela da equipe.",
     image: salao,
     alt: "Restaurante cheio, com pessoas conversando e comendo",
   },
@@ -157,7 +157,7 @@ export const LandingPage = () => (
           </div>
           {[
             { image: bar, alt: "Bartender servindo um drinque num balcão com luz roxa", title: "Bares", text: "Drinques vão para a fila do bar, separados da cozinha. A turma divide a rodada sem discussão." },
-            { image: cafe, alt: "Latte art numa xícara branca", title: "Cafeterias", text: "Pedido rápido no balcão ou na mesa, sem fila no caixa nas horas de pico." },
+            { image: cafe, alt: "Latte art numa xícara branca", title: "Cafeterias", text: "Pedido rápido no balcão ou na mesa, para aliviar a fila do caixa nas horas de pico." },
           ].map((place) => (
             <article key={place.title} className="relative isolate flex min-h-80 flex-col justify-end overflow-hidden rounded-3xl p-6 text-white">
               <Image src={place.image} alt={place.alt} fill placeholder="blur" sizes="(min-width: 768px) 50vw, 100vw" className="-z-20 object-cover" />
