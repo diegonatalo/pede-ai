@@ -6,6 +6,8 @@ import { RestaurantScope } from "@/components/restaurant-scope";
 // Tela da equipe: fora do índice.
 export const metadata: Metadata = {
   title: "Garçom",
+  // relativo ao endereço da página (/r/<restaurante>/garcom): sem ler o endereço, ela continua pré-renderizada
+  manifest: "atalho/garcom",
   robots: { index: false, follow: false },
 };
 

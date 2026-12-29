@@ -95,6 +95,43 @@ describe("StaffHeader: avisos do aparelho", () => {
     expect(bodies["POST /api/staff/push/check?role=waiter"]).toEqual({ endpoint: ENDPOINT });
   });
 
+  describe("no iPhone, sem Web Push no navegador", () => {
+    const INSTRUCTION = /Adicionar à Tela de Início/;
+    const setupPhone = (publicKey: string | null, props: Record<string, unknown> = {}) => {
+      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)", maxTouchPoints: 5, ...props });
+      return vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ publicKey }));
+    };
+    const show = () => render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={vi.fn()} />);
+
+    it("diz como chegar aos avisos, também no iPad, que se apresenta como Mac", async () => {
+      setupPhone("chave");
+      const { unmount } = show();
+      expect(await screen.findByText(INSTRUCTION)).toBeInTheDocument();
+      unmount();
+      setupPhone("chave", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
+      show();
+      expect(await screen.findByText(INSTRUCTION)).toBeInTheDocument();
+    });
+
+    it("sem as chaves no servidor, não promete avisos", async () => {
+      const fetched = setupPhone(null);
+      show();
+      await waitFor(() => expect(fetched).toHaveBeenCalled());
+      expect(screen.queryByText(INSTRUCTION)).toBeNull();
+    });
+
+    it("no atalho de um iPhone antigo e num Mac, não mostra nada", async () => {
+      for (const props of [{ standalone: true }, { userAgent: "Mozilla/5.0 (Macintosh)", maxTouchPoints: 0 }]) {
+        const fetched = setupPhone("chave", props);
+        const { unmount } = show();
+        await Promise.resolve();
+        expect(fetched).not.toHaveBeenCalled();
+        expect(screen.queryByText(INSTRUCTION)).toBeNull();
+        unmount();
+      }
+    });
+  });
+
   it("nas telas sem avisos, sair não mexe na inscrição", async () => {
     setup();
     const onLoggedOut = vi.fn();

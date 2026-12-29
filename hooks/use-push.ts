@@ -8,13 +8,21 @@ import type { StaffRole } from "@/types/domain";
 
 /**
  * Estado dos avisos neste aparelho:
- * `unsupported` (navegador sem Web Push; no iPhone, só com o site na tela de início),
+ * `unsupported` (navegador sem Web Push), `needs-shortcut` (iPhone ou iPad com a página aberta
+ * no navegador: lá os avisos só existem no atalho da tela de início),
  * `unavailable` (o servidor não tem as chaves), `denied` (a pessoa bloqueou), `off`, `on`.
  */
-export type PushState = "loading" | "unsupported" | "unavailable" | "denied" | "off" | "on" | "busy";
+export type PushState = "loading" | "unsupported" | "needs-shortcut" | "unavailable" | "denied" | "off" | "on" | "busy";
 
 const supported = () =>
   typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+/** iPhone ou iPad fora do atalho da tela de início. O iPad se apresenta como Mac, mas tem tela de toque. */
+const needsShortcut = () => {
+  const { userAgent, maxTouchPoints } = navigator;
+  const ios = /iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes("Macintosh") && maxTouchPoints > 1);
+  return ios && !("standalone" in navigator && navigator.standalone === true);
+};
 
 /** A inscrição que este navegador guarda, se houver. */
 const currentSubscription = async () => {
@@ -49,10 +57,13 @@ export const usePush = (role: StaffRole) => {
   useEffect(() => {
     let active = true;
     void (async () => {
-      if (!supported()) return active && setState("unsupported");
+      const missing = !supported() && (needsShortcut() ? "needs-shortcut" : "unsupported");
+      if (missing === "unsupported") return active && setState(missing);
       const config = await apiRequest<{ publicKey: string | null }>(`/api/staff/push?role=${role}`);
       if (!active) return;
+      // sem as chaves no servidor, o atalho também não receberia avisos
       if (!config.ok || !config.data.publicKey) return setState("unavailable");
+      if (missing) return setState(missing);
       setPublicKey(config.data.publicKey);
       if (Notification.permission === "denied") return setState("denied");
       const subscription = await currentSubscription();
