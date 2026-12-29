@@ -14,6 +14,20 @@ test("as telas de um restaurante que não existe avisam pelo endereço", async (
   await expect(page.getByText("Restaurante não encontrado. Confira o endereço.")).toBeVisible();
 });
 
+test("o atalho de cada tela da equipe abre a própria tela, no restaurante certo", async ({ page, request, restaurant }) => {
+  for (const screen of ["garcom", "cozinha", "gerente"]) {
+    await page.goto(restaurant.screen(screen));
+    const link = page.locator('link[rel="manifest"]');
+    await expect(link).toHaveCount(1);
+    const response = await request.get(await link.evaluate((element: HTMLLinkElement) => element.href));
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({ start_url: restaurant.screen(screen) });
+  }
+  // o iPhone ignora ícone em SVG
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", /apple-icon.*\.png/);
+  expect((await request.get("/r/nao-existe/atalho/mesa")).status()).toBe(404);
+});
+
 test("o login da equipe num restaurante não abre as telas de outro", async ({ page, playwright, baseURL, restaurant }) => {
   const owner = await playwright.request.newContext({ baseURL });
   const other = await createRestaurant(owner, baseURL as string);

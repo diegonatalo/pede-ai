@@ -26,7 +26,6 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   // O manifesto deixa adicionar à tela de início, o que o iPhone exige para receber avisos.
   manifest: "/manifest.webmanifest",
-  icons: { apple: "/icon.svg" },
   title: SITE_NAME,
   description: SITE_DESCRIPTION,
   openGraph: {
