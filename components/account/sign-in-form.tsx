@@ -7,6 +7,7 @@ import { CheckEmail } from "@/components/account/check-email";
 import { CenteredScreen } from "@/components/ui/centered-screen";
 import { PasswordInput } from "@/components/ui/password-input";
 import { BUTTON, CARD, INPUT, LABEL } from "@/components/ui/styles";
+import { useTypedBeforeLoad } from "@/hooks/use-typed-before-load";
 import { authClient } from "@/lib/auth/client";
 import { PASSWORD_MIN, USER_NAME_MAX } from "@/lib/auth/config";
 import { authErrorMessage } from "@/lib/auth/messages";
@@ -34,6 +35,8 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const emailInput = useTypedBeforeLoad(setEmail);
+  const passwordInput = useTypedBeforeLoad(setPassword);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
@@ -151,6 +154,7 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
         <label className="flex flex-col gap-2">
           <span className={LABEL}>E-mail</span>
           <input
+            ref={emailInput}
             className={INPUT}
             type="email"
             autoComplete="email"
@@ -164,6 +168,7 @@ export const SignInForm = ({ onSignedIn = goToAccount }: { onSignedIn?: () => vo
             Senha
           </label>
           <PasswordInput
+            ref={passwordInput}
             id={passwordId}
             autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
             minLength={mode === "sign-up" ? PASSWORD_MIN : undefined}
