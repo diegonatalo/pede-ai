@@ -186,3 +186,27 @@ test("sair de todos os aparelhos encerra as sessões de outros navegadores", asy
   await expect(otherPage).toHaveURL("/entrar");
   await other.close();
 });
+
+test("o que a pessoa digita antes de a página carregar não se perde", async ({ page, baseURL }) => {
+  const email = await signUpByApi(page.request, baseURL!);
+  await page.context().clearCookies();
+  // Internet lenta: o HTML chega antes do JavaScript.
+  let release = () => {};
+  const loaded = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\.js(\?|$)/, async (route) => {
+    await loaded;
+    await route.continue();
+  });
+
+  await page.goto("/entrar", { waitUntil: "commit" });
+  const field = page.getByRole("textbox", { name: "E-mail" });
+  await field.fill(email);
+  release();
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Senha", { exact: true }).fill(PASSWORD);
+  await expect(field).toHaveValue(email);
+  await page.getByRole("button", { name: "Entrar na conta" }).click();
+  await expect(page).toHaveURL("/conta");
+});

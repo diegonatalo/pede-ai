@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { AuthCard, AuthError, AuthNotice, BackToSignIn } from "@/components/account/auth-card";
 import { BUTTON, INPUT, LABEL } from "@/components/ui/styles";
+import { useTypedBeforeLoad } from "@/hooks/use-typed-before-load";
 import { authClient } from "@/lib/auth/client";
 import { authErrorMessage, emailError } from "@/lib/auth/messages";
 import { paths } from "@/lib/auth/paths";
@@ -10,8 +11,8 @@ import { paths } from "@/lib/auth/paths";
 /** "Esqueci minha senha": pede o e-mail e manda o link para escolher uma senha nova. */
 export const ForgotPasswordScreen = () => {
   const errorId = useId();
-  const input = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
+  const input = useTypedBeforeLoad(setEmail);
   const [fieldError, setFieldError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
