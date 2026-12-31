@@ -6,24 +6,38 @@ import { useApi } from "@/hooks/use-restaurant";
 import { formatCents, parseCents } from "@/lib/money";
 import { LIMITS } from "@/lib/store/input";
 import type { Restaurant } from "@/types/domain";
+import type { RestaurantSettings } from "@/types/store";
 
 type Props = { restaurant: Restaurant; onSaved: () => Promise<void> };
 
-/** Nome do restaurante, taxa de serviço, couvert e a confirmação do primeiro pedido. */
+type Fields = { name: string; fee: string; couvert: string; approval: boolean };
+
+const toFields = (restaurant: Restaurant): Fields => ({
+  name: restaurant.name,
+  fee: String(restaurant.serviceFeePercent),
+  couvert: formatCents(restaurant.couvertCents).replace(/R\$\s?/, ""),
+  approval: restaurant.requireFirstOrderApproval,
+});
+
+/**
+ * Nome do restaurante, taxa de serviço, couvert e a confirmação do primeiro pedido. Cada campo segue
+ * o que está salvo até alguém mexer nele, e só o que mudou vai para o servidor: outra pessoa pode
+ * estar mudando outro ajuste ao mesmo tempo.
+ */
 export const SettingsForm = ({ restaurant, onSaved }: Props) => {
   const nameHintId = useId();
   const feeHintId = useId();
   const couvertHintId = useId();
   const apiRequest = useApi();
-  const [name, setName] = useState(restaurant.name);
-  const [fee, setFee] = useState(String(restaurant.serviceFeePercent));
-  const [couvert, setCouvert] = useState(formatCents(restaurant.couvertCents).replace(/R\$\s?/, ""));
-  const [approval, setApproval] = useState(restaurant.requireFirstOrderApproval);
+  const [draft, setDraft] = useState<Partial<Fields>>({});
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const { name, fee, couvert, approval } = { ...toFields(restaurant), ...draft };
+  const change = (fields: Partial<Fields>) => setDraft((current) => ({ ...current, ...fields }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     if (name.trim().length < 2) {
       setMessage({ ok: false, text: "O nome do restaurante precisa de pelo menos 2 letras." });
       return;
@@ -38,15 +52,28 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
       setMessage({ ok: false, text: `Couvert inválido. Use um valor como 15,00 (até ${formatCents(LIMITS.couvertCents)}).` });
       return;
     }
+    const sent = draft;
+    const body: RestaurantSettings = {
+      ...(name.trim() !== restaurant.name && { name: name.trim() }),
+      ...(serviceFeePercent !== restaurant.serviceFeePercent && { serviceFeePercent }),
+      ...(couvertCents !== restaurant.couvertCents && { couvertCents }),
+      ...(approval !== restaurant.requireFirstOrderApproval && { requireFirstOrderApproval: approval }),
+    };
+    if (Object.keys(body).length === 0) {
+      setDraft({});
+      setMessage({ ok: true, text: "Nada mudou: os ajustes já estão assim." });
+      return;
+    }
     setSaving(true);
     setMessage(null);
-    const response = await apiRequest("/api/staff/restaurant?role=manager", {
-      method: "PATCH",
-      body: { name: name.trim(), serviceFeePercent, couvertCents, requireFirstOrderApproval: approval },
-    });
+    const response = await apiRequest("/api/staff/restaurant?role=manager", { method: "PATCH", body });
+    if (response.ok) {
+      await onSaved();
+      // volta a seguir o que está salvo, a não ser que a pessoa já tenha mexido de novo
+      setDraft((current) => (current === sent ? {} : current));
+    }
     setSaving(false);
     setMessage(response.ok ? { ok: true, text: "Ajustes salvos." } : { ok: false, text: response.message });
-    if (response.ok) await onSaved();
   };
 
   return (
@@ -59,7 +86,7 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
             required
             maxLength={LIMITS.restaurantName}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => change({ name: event.target.value })}
             aria-describedby={nameHintId}
           />
         </label>
@@ -75,7 +102,7 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
             className={INPUT}
             inputMode="numeric"
             value={fee}
-            onChange={(event) => setFee(event.target.value.replace(/\D/g, "").slice(0, 2))}
+            onChange={(event) => change({ fee: event.target.value.replace(/\D/g, "").slice(0, 2) })}
             aria-describedby={feeHintId}
           />
         </label>
@@ -90,7 +117,7 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
             className={INPUT}
             inputMode="decimal"
             value={couvert}
-            onChange={(event) => setCouvert(event.target.value)}
+            onChange={(event) => change({ couvert: event.target.value })}
             aria-describedby={couvertHintId}
           />
         </label>
@@ -103,7 +130,7 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
           type="checkbox"
           className="mt-1 size-5 accent-accent"
           checked={approval}
-          onChange={(event) => setApproval(event.target.checked)}
+          onChange={(event) => change({ approval: event.target.checked })}
         />
         <span>
           <span className="block font-semibold">Garçom confirma o primeiro pedido de cada comanda</span>
@@ -112,15 +139,14 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
           </span>
         </span>
       </label>
-      {message && (
-        <p
-          className={message.ok ? "text-sm font-medium text-success" : "text-sm font-medium text-danger"}
-          role={message.ok ? "status" : "alert"}
-        >
-          {message.text}
-        </p>
-      )}
-      <button type="submit" className={`${BUTTON.primary} self-start`} disabled={saving}>
+      {/* as regiões existem antes da mensagem, para o leitor de tela anunciá-la */}
+      <p role="status" className="text-sm font-medium text-success empty:hidden">
+        {message?.ok && message.text}
+      </p>
+      <p role="alert" className="text-sm font-medium text-danger empty:hidden">
+        {message && !message.ok && message.text}
+      </p>
+      <button type="submit" className={`${BUTTON.primary} self-start`} aria-disabled={saving}>
         {saving ? "Salvando…" : "Salvar ajustes"}
       </button>
     </form>

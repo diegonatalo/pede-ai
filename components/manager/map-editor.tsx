@@ -53,26 +53,45 @@ const toInput = ({ id, kind, label, tableId, x, y, w, h }: Draft): SpotInput => 
   h,
 });
 
+/** O desenho para comparar: o rótulo da mesa vem do cadastro dela, não do mapa. */
+const fingerprint = (spots: Draft[]) =>
+  JSON.stringify(spots.map(toInput).map((spot) => (spot.kind === "table" ? { ...spot, label: undefined } : spot)));
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
  * Editor do mapa do salão numa grade de 100 × 100 (fundo em cima, entrada embaixo).
  * Mexe no aparelho e salva de uma vez. Tudo funciona por botões (teclado e leitor de tela);
  * clicar no desenho só escolhe o ponto.
+ *
+ * Sem mudanças pendentes, mostra sempre o que está salvo. Com mudanças, elas ficam mesmo que o salão
+ * mude no servidor (outra pessoa cadastrou ou tirou uma mesa): só some do rascunho a mesa que saiu.
  */
 export const MapEditor = ({ tables, spots, busy, run }: Props) => {
-  const [draft, setDraft] = useState<Draft[]>(() => spots.map(toDraft));
+  /** O que mudou e ainda não foi salvo, com o mapa de quando a edição começou; `null` sem mudanças. */
+  const [edited, setEdited] = useState<{ spots: Draft[]; base: Draft[] } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [counter, setCounter] = useState(0);
   const [adding, setAdding] = useState("");
 
   const tableLabel = new Map(tables.map((table) => [table.id, table.label]));
+  const onFloor = (spot: Draft) => !spot.tableId || tableLabel.has(spot.tableId);
+  const saved = spots.map(toDraft).filter(onFloor);
+  const draft = edited ? edited.spots.filter(onFloor) : saved;
+  const setDraft = (change: (list: Draft[]) => Draft[]) =>
+    setEdited((current) => ({
+      spots: change(current ? current.spots.filter(onFloor) : saved),
+      base: current?.base ?? saved,
+    }));
   const nameOf = (spot: Draft) =>
     spot.kind === "table" ? (tableLabel.get(spot.tableId ?? "") ?? "Mesa") : SPOT_KIND_LABEL[spot.kind];
   const placed = new Set(draft.map((spot) => spot.tableId).filter(Boolean));
   const unplaced = tables.filter((table) => !placed.has(table.id));
   const current = draft.find((spot) => spot.key === selected) ?? null;
-  const dirty = JSON.stringify(draft.map(toInput)) !== JSON.stringify(spots.map((spot) => toInput(toDraft(spot))));
+  const dirty = fingerprint(draft) !== fingerprint(saved);
+  // outra pessoa salvou o mapa no meio da edição: salvar agora troca o dela
+  const replacesOther = edited !== null && dirty && !saving && fingerprint(edited.base.filter(onFloor)) !== fingerprint(saved);
 
   const blocked = busy || !dirty;
 
@@ -115,7 +134,12 @@ export const MapEditor = ({ tables, spots, busy, run }: Props) => {
 
   const save = async () => {
     const body: FloorChange = { type: "save_map", spots: draft.map(toInput) };
-    await run("mapa", "/api/staff/floor", body);
+    const sent = edited;
+    setSaving(true);
+    const ok = await run("mapa", "/api/staff/floor", body);
+    setSaving(false);
+    // salvo: volta a seguir o servidor, a não ser que a pessoa já tenha mexido de novo
+    if (ok) setEdited((current) => (current === sent ? null : current));
   };
 
   return (
@@ -296,13 +320,18 @@ export const MapEditor = ({ tables, spots, busy, run }: Props) => {
           aria-disabled={blocked}
           onClick={() => {
             if (blocked) return;
-            setDraft(spots.map(toDraft));
+            setEdited(null);
             setSelected(null);
           }}
         >
           Desfazer mudanças
         </button>
         {dirty && <p className="text-sm text-muted">Há mudanças não salvas.</p>}
+        {/* a região existe antes do aviso, para o leitor de tela anunciá-lo */}
+        <p role="status" className="text-sm font-medium empty:hidden">
+          {replacesOther &&
+            "O mapa salvo mudou enquanto você editava. Salvar troca o que está lá pelo seu; “Desfazer mudanças” mostra o novo."}
+        </p>
       </div>
     </div>
   );

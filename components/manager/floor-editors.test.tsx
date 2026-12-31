@@ -180,4 +180,74 @@ describe("MapEditor", () => {
     expect(screen.getByRole("button", { name: "Salvar mapa" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Desfazer mudanças" })).toHaveFocus();
   });
+
+  describe("com o salão mudando no servidor durante a edição", () => {
+    const editor = (tables: Table[], spots: MapSpot[], run = vi.fn(async () => true)) => (
+      <MapEditor tables={tables} spots={spots} busy={false} run={run} />
+    );
+    const moveRestroom = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Banheiros" }));
+      await userEvent.click(screen.getByRole("button", { name: "Mover para a esquerda" }));
+    };
+    const PENDING = "Há mudanças não salvas.";
+    const OTHER = /O mapa salvo mudou enquanto você editava/;
+
+    it("uma mesa nova ou com outro nome não apaga o rascunho", async () => {
+      const { rerender } = render(editor(TABLES, SPOTS));
+      await moveRestroom();
+      const renamed = [{ ...TABLES[0], label: "Mesa 10" }, ...TABLES.slice(1), { ...TABLES[1], id: "t4", label: "Mesa 4" }];
+      rerender(editor(renamed, [{ ...SPOTS[0], label: "10" }, SPOTS[1]]));
+      expect(screen.getByText(PENDING)).toBeInTheDocument();
+      expect(screen.queryByText(OTHER)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mesa 10" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Mesa 4" })).toBeInTheDocument();
+    });
+
+    it("a mesa tirada do salão sai do rascunho, e o resto fica", async () => {
+      const run = vi.fn(async () => true);
+      const { rerender } = render(editor(TABLES, SPOTS, run));
+      await moveRestroom();
+      rerender(editor(TABLES.slice(1), [SPOTS[1]], run));
+      expect(screen.queryByText(OTHER)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Salvar mapa" }));
+      expect(bodyOf(run)).toEqual({
+        type: "save_map",
+        spots: [{ id: "s2", kind: "restroom", label: "Banheiros", x: 78, y: 0, w: 20, h: 10 }],
+      });
+    });
+
+    it("avisa quando outra pessoa salvou o mapa; desfazer mostra o novo", async () => {
+      const { rerender } = render(editor(TABLES, SPOTS));
+      await moveRestroom();
+      rerender(editor(TABLES, [{ ...SPOTS[0], x: 50 }]));
+      expect(screen.getByText(PENDING)).toBeInTheDocument();
+      expect(screen.getByText(OTHER)).toHaveAttribute("role", "status");
+      await userEvent.click(screen.getByRole("button", { name: "Desfazer mudanças" }));
+      expect(screen.queryByText(OTHER)).not.toBeInTheDocument();
+      expect(screen.queryByText(PENDING)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Banheiros" })).not.toBeInTheDocument();
+    });
+
+    it("sem mudanças pendentes, segue o que está salvo, e também depois de salvar", async () => {
+      const added = [...SPOTS, { ...SPOTS[1], id: "s3", kind: "bar" as const, label: "Bar" }];
+      const run = vi.fn(async () => {
+        rerender(editor(TABLES, [SPOTS[0]], run));
+        return true;
+      });
+      const { rerender } = render(editor(TABLES, SPOTS, run));
+      rerender(editor(TABLES, added, run));
+      expect(screen.getByRole("button", { name: "Bar" })).toBeInTheDocument();
+      await moveRestroom();
+      await userEvent.click(screen.getByRole("button", { name: "Salvar mapa" }));
+      expect(screen.queryByText(PENDING)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Banheiros" })).not.toBeInTheDocument();
+    });
+
+    it("se não salvou, o rascunho fica", async () => {
+      render(editor(TABLES, SPOTS, vi.fn(async () => false)));
+      await moveRestroom();
+      await userEvent.click(screen.getByRole("button", { name: "Salvar mapa" }));
+      expect(screen.getByText(PENDING)).toBeInTheDocument();
+    });
+  });
 });
