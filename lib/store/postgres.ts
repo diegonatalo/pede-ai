@@ -934,28 +934,44 @@ export const createPostgresRegistry = ({
         tx.delete(restaurants).where(eq(restaurants.id, restaurantId)),
       ] as const);
     },
-    async anonymizeExpired({ closedBefore, openedBefore }) {
-      const old = db
+    async anonymizeExpired({ closedBefore, writtenBefore }) {
+      const closed = db
         .select({ id: tableSessions.id })
         .from(tableSessions)
-        .where(
-          or(
-            and(eq(tableSessions.status, "closed"), lt(tableSessions.closedAt, closedBefore)),
-            // mesa esquecida aberta: o prazo conta de quando ela abriu
-            and(eq(tableSessions.status, "open"), lt(tableSessions.openedAt, openedBefore)),
-          ),
-        );
+        .where(and(eq(tableSessions.status, "closed"), lt(tableSessions.closedAt, closedBefore)));
+      // mesa aberta: conta a idade de cada dado; quem chegou ontem numa mesa aberta há meses fica
+      const open = db.select({ id: tableSessions.id }).from(tableSessions).where(eq(tableSessions.status, "open"));
+      const oldOrders = db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(and(inArray(orders.sessionId, open), lt(orders.createdAt, writtenBefore)));
       const [renamed] = await atomic(db, (tx) => [
         tx
           .update(tabs)
           .set({ customerName: ANONYMOUS_NAME })
-          .where(and(inArray(tabs.sessionId, old), ne(tabs.customerName, ANONYMOUS_NAME)))
+          .where(
+            and(
+              ne(tabs.customerName, ANONYMOUS_NAME),
+              or(inArray(tabs.sessionId, closed), and(inArray(tabs.sessionId, open), lt(tabs.createdAt, writtenBefore))),
+            ),
+          )
           .returning({ id: tabs.id }),
-        tx.update(orderItems).set({ note: null }).where(and(inArray(orderItems.sessionId, old), isNotNull(orderItems.note))),
+        tx
+          .update(orderItems)
+          .set({ note: null })
+          .where(and(isNotNull(orderItems.note), or(inArray(orderItems.sessionId, closed), inArray(orderItems.orderId, oldOrders)))),
         tx
           .update(waiterCalls)
           .set({ message: null })
-          .where(and(inArray(waiterCalls.sessionId, old), isNotNull(waiterCalls.message))),
+          .where(
+            and(
+              isNotNull(waiterCalls.message),
+              or(
+                inArray(waiterCalls.sessionId, closed),
+                and(inArray(waiterCalls.sessionId, open), lt(waiterCalls.createdAt, writtenBefore)),
+              ),
+            ),
+          ),
       ] as const);
       return renamed.length;
     },

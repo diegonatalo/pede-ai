@@ -24,13 +24,14 @@ export type PrivacyCleanupDeps = {
 };
 
 /**
- * Nas mesas fechadas há mais de `RETENTION_DAYS` dias, e nas esquecidas abertas há mais de
- * `RETENTION_DAYS` dias, troca o nome das comandas por "Cliente" e apaga observações e recados.
+ * Nas mesas fechadas há mais de `RETENTION_DAYS` dias, troca o nome das comandas por "Cliente" e
+ * apaga observações e recados. Nas que continuam abertas, faz o mesmo com o que foi escrito há mais
+ * de `RETENTION_DAYS` dias: uma mesa pode ficar aberta de um dia para o outro sem ninguém fechar.
  * Apaga também as contagens de tentativas velhas. Devolve só números, sem dado pessoal.
  */
 export const runPrivacyCleanup = async (deps: PrivacyCleanupDeps, now: Date = new Date()) => {
   const cutoff = retentionCutoff(now);
-  const anonymizedTabs = await deps.registry.anonymizeExpired({ closedBefore: cutoff, openedBefore: cutoff });
+  const anonymizedTabs = await deps.registry.anonymizeExpired({ closedBefore: cutoff, writtenBefore: cutoff });
   const prunedRateLimits = await deps.limiter.prune(now.getTime() - RATE_LIMIT_KEEP_MS);
   await deps.purgeAuth?.(now.getTime());
   return { retentionDays: RETENTION_DAYS, cutoff, anonymizedTabs, prunedRateLimits };

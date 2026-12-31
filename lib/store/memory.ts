@@ -367,22 +367,25 @@ export const createMemoryRegistry = (world: MemoryWorld): RestaurantRegistry => 
     async remove(restaurantId) {
       world.restaurants.delete(restaurantId);
     },
-    async anonymizeExpired({ closedBefore, openedBefore }) {
+    async anonymizeExpired({ closedBefore, writtenBefore }) {
       let changed = 0;
       for (const state of world.restaurants.values()) {
         for (const record of state.sessions.values()) {
-          const { status, closedAt, openedAt } = record.session;
-          const expired =
-            status === "closed" ? closedAt !== undefined && closedAt < closedBefore : openedAt < openedBefore;
-          if (!expired) continue;
+          const { status, closedAt } = record.session;
+          // mesa aberta: conta a idade de cada dado; quem chegou ontem numa mesa aberta há meses fica
+          const expired = (writtenAt: string | undefined) =>
+            status === "closed"
+              ? closedAt !== undefined && closedAt < closedBefore
+              : writtenAt !== undefined && writtenAt < writtenBefore;
+          const orderedAt = new Map(record.orders.map((order) => [order.id, order.createdAt]));
           for (const tab of record.tabs) {
-            if (tab.customerName !== ANONYMOUS_NAME) {
+            if (expired(tab.createdAt) && tab.customerName !== ANONYMOUS_NAME) {
               tab.customerName = ANONYMOUS_NAME;
               changed += 1;
             }
           }
-          for (const item of record.items) delete item.note;
-          for (const call of record.calls) delete call.message;
+          for (const item of record.items) if (expired(orderedAt.get(item.orderId))) delete item.note;
+          for (const call of record.calls) if (expired(call.createdAt)) delete call.message;
         }
       }
       return changed;

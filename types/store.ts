@@ -414,8 +414,11 @@ export type Repository = {
   listStaffPinGuards(): Promise<StaffPinGuard[]>;
 };
 
-/** Prazos da rotina de privacidade (ISO): mesas fechadas antes de um, abertas antes do outro. */
-export type RetentionCutoffs = { closedBefore: IsoDateTime; openedBefore: IsoDateTime };
+/**
+ * Prazos da rotina de privacidade (ISO): mesas fechadas antes de `closedBefore`; nas que continuam
+ * abertas, cada nome, observação e recado escrito antes de `writtenBefore`.
+ */
+export type RetentionCutoffs = { closedBefore: IsoDateTime; writtenBefore: IsoDateTime };
 
 /** Restaurante no cadastro geral (sem os dados de dentro dele). */
 export type RestaurantRecord = { id: string; slug: string; name: string; ownerUserId: string | null };
@@ -432,9 +435,9 @@ export type RestaurantRegistry = {
   /** Apaga o restaurante e tudo dele (salão, cardápio, equipe, mesas, pedidos, eventos). Não tem volta. */
   remove(restaurantId: string): Promise<void>;
   /**
-   * LGPD: nas mesas fechadas antes de `closedBefore` e nas que continuam abertas desde antes de
-   * `openedBefore` (mesa esquecida aberta), em todos os restaurantes, troca o nome das comandas
-   * por "Cliente" e apaga observações e recados. Valores e horários ficam para os números.
+   * LGPD: em todos os restaurantes, nas mesas fechadas antes de `closedBefore`, troca o nome das
+   * comandas por "Cliente" e apaga observações e recados; nas que continuam abertas, só o que foi
+   * escrito antes de `writtenBefore`. Valores e horários ficam para os números.
    * Devolve quantas comandas mudaram.
    */
   anonymizeExpired(cutoffs: RetentionCutoffs): Promise<number>;

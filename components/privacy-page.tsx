@@ -41,7 +41,7 @@ const DataList = ({ label, rows }: { label: string; rows: [string, string, strin
   </ul>
 );
 
-const RETENTION = `${RETENTION_DAYS} dias depois que a mesa fecha (ou ${RETENTION_DAYS} dias depois que ela abriu, se ninguém fechar); depois o nome vira "Cliente" e o resto é apagado`;
+const RETENTION = `${RETENTION_DAYS} dias depois que a mesa fecha (ou, se ninguém fechar a mesa, ${RETENTION_DAYS} dias depois de cada um ser escrito); depois o nome vira "Cliente" e o resto é apagado`;
 
 /** Política de privacidade em linguagem simples (LGPD). */
 export const PrivacyPage = () => (
