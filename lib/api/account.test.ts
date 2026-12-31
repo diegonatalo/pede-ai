@@ -13,7 +13,7 @@ import type { ApiResult } from "@/lib/api/result";
 import { setTeamActive } from "@/lib/api/staff";
 import { MAX_RESTAURANTS_PER_OWNER } from "@/lib/restaurant-template";
 import { createStore } from "@/lib/store/engine";
-import { createMemoryRegistry, createMemoryRepository, createMemoryWorld } from "@/lib/store/memory";
+import { createMemoryPushStore, createMemoryRegistry, createMemoryRepository, createMemoryWorld } from "@/lib/store/memory";
 import type { Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-19T20:00:00.000Z");
@@ -152,6 +152,19 @@ describe("dono entra como gerente", () => {
       expect(await versionOf(storeFor(restaurantId), restaurantId)).toBe(1);
       expect(errorOf(await leaveOwnerSeats(registry, storeFor, ANA, identity, { everywhere: "sim" }))).toBe("invalid_input");
     });
+  });
+
+  it("sair de todos os aparelhos para os avisos do dono; sair só deste não mexe neles", async () => {
+    const { registry, storeFor, restaurantId } = await withRestaurant();
+    const pushStore = createMemoryPushStore();
+    const device = { restaurantId, p256dh: "chave", auth: "segredo", createdAt: new Date(NOW).toISOString() };
+    await pushStore.save({ ...device, endpoint: "dono", staffId: `${restaurantId}-owner` });
+    await pushStore.save({ ...device, endpoint: "garcom", staffId: "garcom" });
+    const devices = async () => (await pushStore.listForRestaurant(restaurantId)).map((entry) => entry.endpoint);
+    await leaveOwnerSeats(registry, storeFor, ANA, null, {}, pushStore);
+    expect(await devices()).toEqual(["dono", "garcom"]);
+    await leaveOwnerSeats(registry, storeFor, ANA, null, { everywhere: true }, pushStore);
+    expect(await devices()).toEqual(["garcom"]);
   });
 
   it("o dono não pode ser desativado pela equipe", async () => {

@@ -303,6 +303,31 @@ describe("equipe", () => {
     });
   });
 
+  it("PIN novo para os avisos nos aparelhos da pessoa; o de quem troca o próprio continua", async () => {
+    const store = createMemoryStore();
+    const pushStore = createMemoryPushStore();
+    const add = async (name: string, role: "waiter" | "manager") =>
+      ((await createTeamMember(store, manager, { name, role })).body as { member: { id: string } }).member.id;
+    const [bruno, dona] = [await add("Bruno", "waiter"), await add("Dona", "manager")];
+    const device = (endpoint: string, staffId: string) =>
+      pushStore.save({ endpoint, restaurantId: "demo", staffId, p256dh: "chave", auth: "segredo", createdAt: "2026-12-10T12:00:00.000Z" });
+    const devices = async () => (await pushStore.listForRestaurant("demo")).map((entry) => entry.endpoint);
+    for (const [endpoint, staffId] of [["bruno-perdido", bruno], ["dona-aqui", dona], ["dona-perdido", dona]]) await device(endpoint, staffId);
+    const boss = { role: "manager" as const, staffId: dona, name: "Dona" };
+    const identity: StaffIdentity = { seats: { "demo:manager": { id: dona, name: "Dona", pinVersion: 0 } }, exp: NOW + 1000 };
+
+    // sem permissão, nada muda; o endereço informado só poupa o aparelho de quem troca o próprio PIN
+    expect(errorOf(await resetTeamPin(store, "waiter", bruno, null, undefined, pushStore))).toBe("forbidden");
+    expect(await devices()).toHaveLength(3);
+    expect((await resetTeamPin(store, boss, bruno, identity, undefined, pushStore, { endpoint: "bruno-perdido" })).status).toBe(200);
+    expect(await devices()).toEqual(["dona-aqui", "dona-perdido"]);
+    expect((await resetTeamPin(store, boss, dona, identity, undefined, pushStore, { endpoint: "dona-aqui" })).status).toBe(200);
+    expect(await devices()).toEqual(["dona-aqui"]);
+    // sem dizer o aparelho, todos param
+    expect((await resetTeamPin(store, boss, dona, identity, undefined, pushStore, {})).status).toBe(200);
+    expect(await devices()).toEqual([]);
+  });
+
   it("mostra no painel quem está na tela", async () => {
     const store = createMemoryStore();
     const overview = await getStaffOverview(store, { role: "waiter", staffId: "s1", name: "Bruno" });

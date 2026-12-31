@@ -1013,10 +1013,16 @@ export const createPostgresPushStore = ({ db }: { db: Db }): PushStore => {
         .delete(pushSubscriptions)
         .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.restaurantId, restaurantId)));
     },
-    async removeForStaff(staffId, restaurantId) {
+    async removeForStaff(staffId, restaurantId, keepEndpoint) {
       await db
         .delete(pushSubscriptions)
-        .where(and(eq(pushSubscriptions.staffId, staffId), eq(pushSubscriptions.restaurantId, restaurantId)));
+        .where(
+          and(
+            eq(pushSubscriptions.staffId, staffId),
+            eq(pushSubscriptions.restaurantId, restaurantId),
+            keepEndpoint === undefined ? undefined : ne(pushSubscriptions.endpoint, keepEndpoint),
+          ),
+        );
     },
     async listForRestaurant(restaurantId) {
       return db.select().from(pushSubscriptions).where(eq(pushSubscriptions.restaurantId, restaurantId));

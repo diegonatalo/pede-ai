@@ -21,6 +21,7 @@ import {
   parseMenuChange,
   parseWith,
   refuseBody,
+  resetPinBody,
   serviceFeeBody,
   settingsBody,
   sharesBody,
@@ -379,7 +380,8 @@ export const createTeamMember = async (store: Store, actor: StaffActor, body: un
 
 /**
  * Gera outro PIN. A versão do PIN sobe e as sessões abertas da pessoa caem; se o gerente trocou o
- * próprio PIN, este aparelho continua dentro (as telas dele ganham a versão nova).
+ * próprio PIN, este aparelho continua dentro (as telas dele ganham a versão nova). Os avisos no
+ * celular param nos aparelhos que perderam o acesso.
  */
 export const resetTeamPin = async (
   store: Store,
@@ -387,11 +389,17 @@ export const resetTeamPin = async (
   staffId: string,
   identity: StaffIdentity | null = null,
   limiter?: RateLimiter,
+  pushStore?: Pick<PushStore, "removeForStaff">,
+  body: unknown = {},
 ): Promise<ApiResult> => {
+  const input = parseWith(resetPinBody, body);
+  if (!input) return error("invalid_input");
+  const own = identity !== null && staffIdOf(actor) === staffId;
   const result = await store.resetStaffPin(staffId, actor);
   // PIN novo também destrava: zera os erros da pessoa (no store) e os de cada endereço.
   if (result.ok) await limiter?.clear(`${staffPinPersonScope(staffId)}:`);
-  if (!result.ok || !identity || staffIdOf(actor) !== staffId) return fromResult(result);
+  if (result.ok) await pushStore?.removeForStaff(staffId, (await store.getRestaurant()).id, own ? input.endpoint : undefined);
+  if (!result.ok || !own) return fromResult(result);
   const { pinVersion } = result.value.member;
   const seats = Object.fromEntries(
     Object.entries(identity.seats).map(([key, seat]) => [key, seat?.id === staffId ? { ...seat, pinVersion } : seat]),

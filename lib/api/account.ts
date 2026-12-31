@@ -8,6 +8,7 @@ import {
   newRestaurantData,
   ownerStaffIdFor,
 } from "@/lib/restaurant-template";
+import type { PushStore } from "@/lib/push";
 import type { RestaurantRegistry, Store } from "@/types/store";
 
 /** Conta logada (Better Auth): só o que os serviços usam. */
@@ -107,8 +108,8 @@ export const enterAsOwner = async (
 
 /**
  * O dono vai sair da conta: a tela do gerente em que ele entrou, nos restaurantes dele, sai do cookie
- * deste aparelho (as telas de outras pessoas ficam). Com `everywhere`, sai também dos outros aparelhos;
- * o PIN dele continua o mesmo.
+ * deste aparelho (as telas de outras pessoas ficam). Com `everywhere`, sai também dos outros aparelhos,
+ * que param de receber os avisos dele; o PIN dele continua o mesmo.
  */
 export const leaveOwnerSeats = async (
   registry: RestaurantRegistry,
@@ -116,12 +117,17 @@ export const leaveOwnerSeats = async (
   user: AccountUser,
   identity: StaffIdentity | null,
   body: unknown,
+  pushStore?: Pick<PushStore, "removeForStaff">,
 ): Promise<ApiResult> => {
   const input = parseWith(leaveBody, body);
   if (!input) return error("invalid_input");
   const owned = await registry.listByOwner(user.id);
   if (input.everywhere) {
-    for (const { id } of owned) await storeFor(id).endOwnSeats({ role: "manager", staffId: ownerStaffIdFor(id) });
+    for (const { id } of owned) {
+      const staffId = ownerStaffIdFor(id);
+      await storeFor(id).endOwnSeats({ role: "manager", staffId });
+      await pushStore?.removeForStaff(staffId, id);
+    }
   }
   if (!identity) return success({ left: true });
   const seats = Object.fromEntries(

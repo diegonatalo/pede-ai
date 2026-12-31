@@ -37,21 +37,33 @@ describe("avisos da equipe", () => {
     const pushStore = createMemoryPushStore();
     const body = { endpoint: subscription.endpoint };
     const next = { ...waiter, staffId: "w2", name: "Dora" };
-    expect((await checkPush(pushStore, waiter, "demo", body)).body).toEqual({ subscribed: false });
+    expect((await checkPush(pushStore, waiter, "demo", body, NOW)).body).toEqual({ subscribed: false });
     await subscribePush(pushStore, waiter, "demo", { subscription }, NOW, true);
-    expect((await checkPush(pushStore, waiter, "demo", body)).body).toEqual({ subscribed: true });
+    expect((await checkPush(pushStore, waiter, "demo", body, NOW)).body).toEqual({ subscribed: true });
     expect(await pushStore.listForRestaurant("demo")).toHaveLength(1);
 
-    expect((await checkPush(pushStore, next, "demo", body)).body).toEqual({ subscribed: false });
+    expect((await checkPush(pushStore, next, "demo", body, NOW)).body).toEqual({ subscribed: false });
     expect(await pushStore.listForRestaurant("demo")).toEqual([]);
-    expect(errorOf(await checkPush(pushStore, kitchen, "demo", body))).toBe("forbidden");
-    expect(errorOf(await checkPush(pushStore, waiter, "demo", {}))).toBe("invalid_input");
+    expect(errorOf(await checkPush(pushStore, kitchen, "demo", body, NOW))).toBe("forbidden");
+    expect(errorOf(await checkPush(pushStore, waiter, "demo", {}, NOW))).toBe("invalid_input");
+  });
+
+  it("entrar de novo renova os avisos do aparelho; abrir a tela com o acesso de antes não", async () => {
+    const pushStore = createMemoryPushStore();
+    const body = { endpoint: subscription.endpoint };
+    const LATER = "2026-11-21T18:00:00.000Z";
+    const since = async () => (await pushStore.listForRestaurant("demo")).map((entry) => entry.createdAt);
+    await subscribePush(pushStore, waiter, "demo", { subscription }, NOW, true);
+    expect((await checkPush(pushStore, waiter, "demo", body, LATER)).body).toEqual({ subscribed: true });
+    expect(await since()).toEqual([LATER]);
+    await checkPush(pushStore, waiter, "demo", body, NOW);
+    expect(await since()).toEqual([LATER]);
   });
 
   it("não mexe na inscrição do mesmo aparelho em outro restaurante", async () => {
     const pushStore = createMemoryPushStore();
     await subscribePush(pushStore, waiter, "rest-b", { subscription }, NOW, true);
-    expect((await checkPush(pushStore, { ...waiter, staffId: "w2" }, "demo", { endpoint: subscription.endpoint })).body).toEqual({
+    expect((await checkPush(pushStore, { ...waiter, staffId: "w2" }, "demo", { endpoint: subscription.endpoint }, NOW)).body).toEqual({
       subscribed: false,
     });
     expect(await pushStore.listForRestaurant("rest-b")).toHaveLength(1);

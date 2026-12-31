@@ -46,5 +46,17 @@ export const describePushStoreContract = (makeStore: () => PushStore) => {
       expect((await store.listForRestaurant("demo")).map((entry) => entry.endpoint)).toEqual(["https://push.example/outra"]);
       expect((await store.listForRestaurant("rest-b")).map((entry) => entry.endpoint)).toEqual(["https://push.example/b"]);
     });
+
+    it("pode poupar o aparelho que continua com o acesso, só se ele for da pessoa", async () => {
+      const store = makeStore();
+      await store.save(record("https://push.example/celular", "demo", "s1"));
+      await store.save(record("https://push.example/tablet", "demo", "s1"));
+      await store.save(record("https://push.example/outra", "demo", "s2"));
+      const left = async () => (await store.listForRestaurant("demo")).map((entry) => entry.endpoint).sort();
+      await store.removeForStaff("s1", "demo", "https://push.example/tablet");
+      expect(await left()).toEqual(["https://push.example/outra", "https://push.example/tablet"]);
+      await store.removeForStaff("s1", "demo", "https://push.example/outra");
+      expect(await left()).toEqual(["https://push.example/outra"]);
+    });
   });
 };

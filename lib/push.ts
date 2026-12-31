@@ -9,6 +9,10 @@ export type PushSubscriptionRecord = {
   staffId: string;
   p256dh: string;
   auth: string;
+  /**
+   * Quando a pessoa entrou com o PIN (ou pela conta) no aparelho: a inscrição vale o tempo daquele
+   * acesso, e entrar de novo a renova (`checkPush`).
+   */
   createdAt: string;
 };
 
@@ -18,8 +22,11 @@ export type PushStore = {
   save(record: PushSubscriptionRecord): Promise<void>;
   /** Apaga a inscrição deste endereço, só se for do restaurante dado. */
   remove(endpoint: string, restaurantId: string): Promise<void>;
-  /** Apaga as inscrições de uma pessoa do restaurante (desativada ou removida da equipe). */
-  removeForStaff(staffId: string, restaurantId: string): Promise<void>;
+  /**
+   * Apaga as inscrições de uma pessoa do restaurante (desativada, removida, com PIN novo ou saindo
+   * de todos os aparelhos). `keepEndpoint` é o aparelho que continua com o acesso, se houver.
+   */
+  removeForStaff(staffId: string, restaurantId: string, keepEndpoint?: string): Promise<void>;
   listForRestaurant(restaurantId: string): Promise<PushSubscriptionRecord[]>;
 };
 

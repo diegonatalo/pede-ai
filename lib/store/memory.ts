@@ -452,9 +452,10 @@ export const createMemoryPushStore = (): PushStore => {
     async remove(endpoint, restaurantId) {
       if (records.get(endpoint)?.restaurantId === restaurantId) records.delete(endpoint);
     },
-    async removeForStaff(staffId, restaurantId) {
+    async removeForStaff(staffId, restaurantId, keepEndpoint) {
       for (const [endpoint, record] of records) {
-        if (record.staffId === staffId && record.restaurantId === restaurantId) records.delete(endpoint);
+        const own = record.staffId === staffId && record.restaurantId === restaurantId;
+        if (own && endpoint !== keepEndpoint) records.delete(endpoint);
       }
     },
     async listForRestaurant(restaurantId) {

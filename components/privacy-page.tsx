@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-12-24";
+const UPDATED_AT = "2026-12-31";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -157,7 +157,7 @@ export const PrivacyPage = () => (
                   "Endereço de avisos no celular de quem ativou os avisos",
                   "avisar a equipe de pedidos e chamados",
                   "legítimo interesse do restaurante (art. 7º, IX)",
-                  "até desativar os avisos, sair da tela do garçom, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído",
+                  "até desativar os avisos, sair da tela do garçom, trocar o PIN, o dono sair de todos os aparelhos, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído; 12 horas depois de a pessoa entrar, os avisos param até ela entrar de novo",
                 ],
               ]}
             />
