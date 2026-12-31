@@ -1,16 +1,44 @@
 // @vitest-environment node
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { CUSTOMER_COOKIE, STAFF_COOKIE, handleCustomer, handlePublic, handleStaff, MAX_BODY_BYTES, respond } from "@/lib/api/http";
+import {
+  CUSTOMER_COOKIE,
+  handleAccount,
+  handleCustomer,
+  handlePublic,
+  handleStaff,
+  MAX_BODY_BYTES,
+  respond,
+  STAFF_COOKIE,
+} from "@/lib/api/http";
 import { readSessionSecret } from "@/lib/api/config";
 import type { StaffIdentity } from "@/lib/api/identity";
 import { error, streamed, success } from "@/lib/api/result";
-import { PUBLIC_READ_LIMIT, rateKey } from "@/lib/rate-limit";
+import {
+  ACCOUNT_WRITE_LIMIT,
+  CUSTOMER_WRITE_LIMIT,
+  PUBLIC_READ_LIMIT,
+  rateKey,
+  STAFF_WRITE_LIMIT,
+  staffWriteKey,
+} from "@/lib/rate-limit";
 import { newRestaurantData, sampleRestaurantData } from "@/lib/restaurant-template";
 import { getRateLimiter, getRegistry, getStore } from "@/lib/store";
 
 // Fora do Next, o `server-only` sempre lança: aqui ele não faz nada, como no servidor.
 vi.mock("server-only", () => ({}));
+
+// Quem está logado na conta vem do cabeçalho, sem o login de verdade.
+vi.mock("@/lib/auth/server", () => ({
+  getAuth: () => ({
+    api: {
+      getSession: async ({ headers }: { headers: Headers }) => {
+        const id = headers.get("x-user");
+        return id ? { user: { id, name: "Dona", email: `${id}@exemplo.com` } } : null;
+      },
+    },
+  }),
+}));
 
 // Estes testes usam o mundo em memória, mesmo no CI (onde PEDE_AI_STORE=postgres vale para o job).
 vi.stubEnv("PEDE_AI_STORE", "");
@@ -122,6 +150,21 @@ describe("handleCustomer", () => {
     expect(await response.json()).toEqual(identity);
   });
 
+  it("limita as mudanças de cada aparelho por minuto, sem travar a leitura nem o resto da mesa", async () => {
+    const cookieOf = async (tabId: string) =>
+      cookieFrom(
+        await respond(success({}, { customer: { sessionId: "s-limite", tabIds: [tabId], exp: Date.now() + 60_000 } })),
+        CUSTOMER_COOKIE,
+      );
+    const [mine, other] = [await cookieOf("t-1"), await cookieOf("t-2")];
+    const write = (cookie: string) =>
+      handleCustomer(post("{}", { "content-type": "application/json", cookie }), () => success({}));
+    for (let index = 0; index < CUSTOMER_WRITE_LIMIT.failures; index += 1) expect((await write(mine)).status).toBe(200);
+    expect((await write(mine)).status).toBe(429);
+    expect((await write(other)).status).toBe(200);
+    expect((await handleCustomer(new NextRequest(URL_BASE, { headers: { cookie: mine } }), () => success({}))).status).toBe(200);
+  });
+
   it("ignora cookie adulterado", async () => {
     const request = new NextRequest(URL_BASE, { headers: { cookie: `${CUSTOMER_COOKIE}=eyJ4IjoxfQ.assinatura` } });
     const response = await handleCustomer(request, (read) => success({ read }));
@@ -166,6 +209,24 @@ describe("handlePublic", () => {
     expect(body.retryAfter).toBeGreaterThan(0);
     expect(body.retryAfter).toBeLessThanOrEqual(60);
     expect((await read("203.0.113.8")).status).toBe(200);
+  });
+});
+
+describe("handleAccount", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  it("exige a conta logada", async () => {
+    expect((await handleAccount(post("{}"), () => success({}))).status).toBe(401);
+  });
+
+  it("limita as mudanças de cada conta por minuto, sem travar a leitura nem as outras", async () => {
+    const run = vi.fn(() => success({}));
+    const write = (user: string) => handleAccount(post("{}", { ...JSON_TYPE, "x-user": user }), run);
+    for (let index = 0; index < ACCOUNT_WRITE_LIMIT.failures; index += 1) expect((await write("u-1")).status).toBe(200);
+    expect((await write("u-1")).status).toBe(429);
+    expect(run).toHaveBeenCalledTimes(ACCOUNT_WRITE_LIMIT.failures);
+    expect((await write("u-2")).status).toBe(200);
+    expect((await handleAccount(new NextRequest(URL_BASE, { headers: { "x-user": "u-1" } }), run)).status).toBe(200);
   });
 });
 
@@ -239,6 +300,36 @@ describe("handleStaff", () => {
     // Quem entra de novo, com o PIN novo, leva a versão nova e volta a usar a tela.
     const fresh = await cookieWith({ "demo:waiter": { id, name: "Dora", pinVersion: reset.value.member.pinVersion } });
     expect((await call("waiter", fresh)).status).toBe(200);
+  });
+
+  it("limita as mudanças de cada pessoa por minuto; ler e os colegas seguem livres", async () => {
+    const cookie = await cookieWith({
+      "demo:kitchen": { id: "staff-demo-kitchen", name: "Cozinha da demo" },
+      "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
+    });
+    const run = vi.fn(() => success({}));
+    const write = (role: string) =>
+      handleStaff(
+        new NextRequest(`${URL_BASE}&role=${role}`, {
+          method: "POST",
+          body: "{}",
+          headers: { cookie, "content-type": "application/json" },
+        }),
+        run,
+      );
+    const limiter = getRateLimiter(STAFF_WRITE_LIMIT);
+    const key = staffWriteKey("demo", "staff-demo-kitchen");
+    for (let index = 1; index < STAFF_WRITE_LIMIT.failures; index += 1) await limiter.claim(key, Date.now());
+    expect((await write("kitchen")).status).toBe(200);
+    const blocked = await write("kitchen");
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({
+      error: "locked",
+      message: expect.stringMatching(/^Muitas mudanças em pouco tempo\. Espere /),
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await call("kitchen", cookie)).status).toBe(200);
+    expect((await write("waiter")).status).toBe(200);
   });
 
   it("responde 404 para restaurante que não existe", async () => {

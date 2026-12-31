@@ -202,7 +202,9 @@ export const PrivacyPage = () => (
             número de tentativas ou consultas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
             automaticamente. Além disso, sem IP, o cadastro de cada pessoa da equipe guarda quantos PINs errados seguidos
             houve no nome dela, só para o gerente ver: esse número não trava o login e volta a zero quando ela acerta o
-            PIN ou o gerente a destrava ou gera um PIN novo.
+            PIN ou o gerente a destrava ou gera um PIN novo. Também contamos quantas mudanças
+            são feitas por minuto, pelo código interno da conta, da pessoa da equipe ou da comanda, sem nome nem IP:
+            essas contagens são apagadas no mesmo prazo.
           </p>
         ),
       },

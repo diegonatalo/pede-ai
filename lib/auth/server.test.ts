@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "@/lib/auth/server";
 import { existingAccountMessage, resetPasswordMessage, verifyEmailMessage } from "@/lib/email-templates";
+import { ACCOUNT_WRITE_LIMIT, accountWriteKey } from "@/lib/rate-limit";
+import { getRateLimiter } from "@/lib/store";
 import { TERMS_VERSION } from "@/lib/terms";
 
 // Fora do Next, o `server-only` sempre lança: aqui ele não faz nada, como no servidor.
@@ -327,16 +329,19 @@ describe("regras da conta pela API (lib/auth-guard.ts)", () => {
     );
   });
 
-  it("não deixa nada da conta: sessões, senha e links de troca de senha", async () => {
+  it("não deixa nada da conta: sessões, senha, links de troca de senha e contagem de mudanças", async () => {
     const { address, cookie } = await signUpConfirmed("Gil");
     const id = memory().user.find((row) => row.email === address)?.id;
     await post("request-password-reset", { email: address, redirectTo: "/redefinir-senha" });
     expect(memory().verification.some((row) => row.value === id)).toBe(true);
+    const limiter = getRateLimiter(ACCOUNT_WRITE_LIMIT);
+    await limiter.claim(accountWriteKey(String(id)), Date.now());
     expect((await post("delete-user", { password: PASSWORD }, cookie)).status).toBe(200);
     expect(memory().user.filter((row) => row.id === id)).toEqual([]);
     expect(memory().session.filter((row) => row.userId === id)).toEqual([]);
     expect(memory().account.filter((row) => row.userId === id)).toEqual([]);
     expect(memory().verification.filter((row) => row.value === id)).toEqual([]);
+    expect(await limiter.peek(accountWriteKey(String(id)), Date.now())).toBeNull();
   });
 });
 

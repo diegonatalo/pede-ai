@@ -17,10 +17,10 @@ import { guardAccountRoutes, limitUser } from "@/lib/auth-guard";
 import { deleteAccountLeftovers, scheduleAuthCleanup } from "@/lib/auth-cleanup";
 import { AUTH_SCHEMA, withAuthModelsOnly } from "@/lib/auth/cleanup";
 import { createAuthRateLimit } from "@/lib/auth/rate-limit";
-import { consumeRateLimit } from "@/lib/rate-limit";
+import { ACCOUNT_WRITE_LIMIT, accountWriteKey, consumeRateLimit } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
-import { getRegistry, storeKind } from "@/lib/store";
+import { getRateLimiter, getRegistry, storeKind } from "@/lib/store";
 import { createMemoryAttemptCounter } from "@/lib/store/memory";
 import { createPostgresAttemptCounter } from "@/lib/store/postgres";
 import { termsAcceptance } from "@/lib/terms";
@@ -93,6 +93,7 @@ export const createAuth = (env: Env = process.env) => {
         enabled: true,
         beforeDelete: async (user) => {
           await deleteOwnedRestaurants(getRegistry(), user.id);
+          await getRateLimiter(ACCOUNT_WRITE_LIMIT).clear(accountWriteKey(user.id));
         },
       },
     },

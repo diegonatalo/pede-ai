@@ -14,7 +14,19 @@ import { resolveStaffActor } from "@/lib/api/staff";
 import { privacyCleanupDeps } from "@/lib/api/privacy";
 import { getAuth } from "@/lib/auth/server";
 import { schedulePrivacyCleanup } from "@/lib/privacy-cleanup";
-import { clientIp, guardFor, PUBLIC_READ_LIMIT, rateKey } from "@/lib/rate-limit";
+import {
+  ACCOUNT_WRITE_LIMIT,
+  accountWriteKey,
+  clientIp,
+  CUSTOMER_WRITE_LIMIT,
+  customerWriteKey,
+  guardFor,
+  PUBLIC_READ_LIMIT,
+  rateKey,
+  STAFF_WRITE_LIMIT,
+  staffWriteKey,
+  type RateLimitConfig,
+} from "@/lib/rate-limit";
 import { signToken, verifyToken } from "@/lib/signed-token";
 import { getRateLimiter, getRegistry, getStore } from "@/lib/store";
 import type { Store } from "@/types/store";
@@ -136,13 +148,18 @@ const readBody = async (request: NextRequest, json: boolean) => {
   return readJson(request);
 };
 
-/** Conta a leitura pública do endereço; acima do teto, devolve o bloqueio com o tempo de espera. */
-const publicReadBlock = async (request: NextRequest): Promise<ApiResult | null> => {
-  const guard = guardFor(getRateLimiter(PUBLIC_READ_LIMIT), rateKey("public-read", clientIp(request.headers), secret()));
+/** Conta mais uma nesta chave; acima do teto, devolve o bloqueio com o tempo de espera. */
+const overLimit = async (config: RateLimitConfig, key: string, what: string): Promise<ApiResult | null> => {
+  const guard = guardFor(getRateLimiter(config), key);
   if (await guard.claim()) return null;
   const window = await guard.peek?.();
-  return lockedError(window?.until, Date.now(), (wait) => `Muitos acessos desta rede. Espere ${wait} e tente de novo.`);
+  return lockedError(window?.until, Date.now(), (wait) => `${what}. Espere ${wait} e tente de novo.`);
 };
+
+const publicReadBlock = (request: NextRequest) =>
+  overLimit(PUBLIC_READ_LIMIT, rateKey("public-read", clientIp(request.headers), secret()), "Muitos acessos desta rede");
+
+const MANY_CHANGES = "Muitas mudanças em pouco tempo";
 
 /** Rota pública (cardápio, mesa): só o restaurante, com um teto por endereço. */
 export const handlePublic = async (
@@ -167,7 +184,12 @@ export const handleCustomer = async (
   const restaurant = await resolveRestaurant(request);
   if (!restaurant) return respond(error("restaurant_not_found"));
   // Mesa de outro restaurante não existe no store deste: o serviço trata como "não entrou".
-  return respond(await run(await readCustomer(request), parsed.body, restaurant.store));
+  const identity = await readCustomer(request);
+  if (identity && request.method !== "GET") {
+    const blocked = await overLimit(CUSTOMER_WRITE_LIMIT, customerWriteKey(identity.sessionId, identity.tabIds), MANY_CHANGES);
+    if (blocked) return respond(blocked);
+  }
+  return respond(await run(identity, parsed.body, restaurant.store));
 };
 
 /** Rota de login da equipe: mexe no cookie da equipe sem exigir papel. */
@@ -206,6 +228,10 @@ export const handleStaff = async (
       if (!identity || !seat || !member?.active || seatPinVersion(seat) !== member.pinVersion) {
         return error("not_logged_in", { staff: withoutSeat(identity, key) });
       }
+      if (request.method !== "GET") {
+        const blocked = await overLimit(STAFF_WRITE_LIMIT, staffWriteKey(restaurant.id, member.id), MANY_CHANGES);
+        if (blocked) return blocked;
+      }
       // a rotina de privacidade também roda depois do uso, sem depender só do agendador
       schedulePrivacyCleanup(() => privacyCleanupDeps({ withAuth: false }));
       return run(resolved, body, restaurant.store, identity);
@@ -232,6 +258,10 @@ export const handleAccount = async (
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session?.user) return respond(error("not_signed_in"));
   const user = { id: session.user.id, name: session.user.name };
+  if (request.method !== "GET") {
+    const blocked = await overLimit(ACCOUNT_WRITE_LIMIT, accountWriteKey(user.id), MANY_CHANGES);
+    if (blocked) return respond(blocked);
+  }
   const { email, createdAt, termsVersion, termsAcceptedAt } = session.user;
   const profile = { ...user, email, createdAt, termsVersion, termsAcceptedAt };
   return respond(await run(user, parsed.body, await readStaff(request), profile));
