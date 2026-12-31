@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PARTS } from "@/lib/billing";
 import type { EngineOptions } from "@/lib/store/engine";
+import { kitchenQueue } from "@/lib/selectors";
 import { LIMITS } from "@/lib/store/input";
 import type { Result, Store } from "@/types/store";
 
@@ -886,6 +887,20 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       advance(6);
       unwrap(await store.setItemStatus(id, "ready", "kitchen"));
       expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 6, p90: 6 });
+    });
+
+    it("o começo por engano, desfeito, devolve o item ao lugar dele na fila", async () => {
+      const { store, couple, advance } = await openTable();
+      const lines = [{ menuItemId: "risoto", quantity: 1 }];
+      const [first] = unwrap(await store.placeOrder({ tabId: couple.id, lines }, "waiter")).items;
+      advance(12);
+      const [second] = unwrap(await store.placeOrder({ tabId: couple.id, lines }, "waiter")).items;
+      unwrap(await store.setItemStatus(first.id, "preparing", "kitchen"));
+      advance(1);
+      const back = unwrap(await store.setItemStatus(first.id, "sent", "kitchen"));
+      expect(back.timeline).toEqual({ sent: "2026-11-18T20:00:00.000Z" });
+      const queue = kitchenQueue(await store.listOpenSessions(), "all");
+      expect(queue.sent.map(({ item }) => item.id)).toEqual([first.id, second.id]);
     });
 
     it("lista para o gerente as mesas abertas e as fechadas desde o início do dia", async () => {

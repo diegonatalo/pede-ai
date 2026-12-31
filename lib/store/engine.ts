@@ -88,6 +88,9 @@ const can = (actor: Actor, allowed: readonly Role[]) => allowed.includes(roleOf(
  *
  * Devolver ao balcão (retirado → pronto) também não é um preparo novo: o prato está pronto desde
  * antes. Regravar o horário somava ao preparo o tempo com o garçom, e zerava a espera no balcão.
+ *
+ * Voltar para a fila (em preparo → enviado) devolve o item ao lugar dele: a mesa espera desde o
+ * envio. Regravar o horário mandava para o fim da fila quem estava na frente. O preparo recomeça.
  */
 const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["timeline"] => {
   if (item.status === "ready" && to === "preparing") {
@@ -98,6 +101,11 @@ const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["t
   if (item.status === "picked_up" && to === "ready") {
     const timeline = { ...item.timeline, ready: item.timeline.ready ?? at };
     delete timeline.picked_up;
+    return timeline;
+  }
+  if (item.status === "preparing" && to === "sent") {
+    const timeline = { ...item.timeline, sent: item.timeline.sent ?? at };
+    delete timeline.preparing;
     return timeline;
   }
   return { ...item.timeline, [to]: at };
