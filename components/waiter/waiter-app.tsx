@@ -126,7 +126,7 @@ export const WaiterApp = () => {
         {section === "now" ? (
           <NowPanel sessions={data.sessions} busy={busy} run={(key, path, body) => void run(key, path, body)} />
         ) : (
-          <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} menu={data.menu} order={order} />
+          <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} refresh={refresh} menu={data.menu} order={order} />
         )}
       </main>
     </div>

@@ -111,7 +111,7 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   split_paid: "Parte deste item já foi paga, então a divisão dele não muda mais.",
   cancel_paid: "Este item já foi pago, inteiro ou em parte. Para cancelar, fale com o garçom.",
   tab_shared:
-    "Esta comanda divide um item com outra. Peça a quem pediu para refazer a divisão na Conta, ou cancele o item, e depois cancele a comanda.",
+    "Esta comanda divide um item com outra. Em “Ver comanda”, deixe o item só com quem pediu ou cancele o item, e depois cancele a comanda.",
   item_unavailable: "Um dos itens acabou de esgotar.",
   cannot_close: "Ainda há comandas sem pagar.",
   items_undelivered: "Ainda há itens que não chegaram à mesa. Confira quantos faltam e confirme antes de fechar.",

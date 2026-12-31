@@ -108,7 +108,7 @@ export const ManagerApp = () => {
               {occupied} de {board.length} mesas ocupadas
               {billRequested > 0 && ` · ${billRequested} pedindo a conta`}
             </p>
-            <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} role="manager" menu={data.menu} order={order} />
+            <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} refresh={refresh} role="manager" menu={data.menu} order={order} />
           </div>
         )}
         {section === "report" && <ReportSection lastSeq={data.lastSeq} />}

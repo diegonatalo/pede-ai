@@ -27,6 +27,29 @@ export const setParts = (draft: SplitDraft, tabId: string, parts: number): Split
 export const draftToShares = (draft: SplitDraft, tabs: Pick<Tab, "id">[]): ItemShare[] =>
   tabs.filter((tab) => (draft[tab.id] ?? 0) > 0).map((tab) => ({ tabId: tab.id, parts: draft[tab.id] }));
 
+/** "Lia", "Lia e Bia", "Lia, Bia e Rui": as outras comandas da divisão. */
+const otherNames = (
+  item: Pick<OrderItem, "shares">,
+  tabs: Pick<Tab, "id" | "customerName">[],
+  viewerTabId: string,
+): string | null => {
+  const names = item.shares
+    .filter((share) => share.tabId !== viewerTabId)
+    .map((share) => tabs.find((tab) => tab.id === share.tabId)?.customerName ?? "outra comanda");
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : (names[0] ?? null);
+};
+
+/** Para a equipe: com quem está o item que esta comanda pediu; `null` se é só dela. */
+export const splitNote = (
+  item: Pick<OrderItem, "shares">,
+  tabs: Pick<Tab, "id" | "customerName">[],
+  tabId: string,
+): string | null => {
+  const list = otherNames(item, tabs, tabId);
+  if (!list) return null;
+  return item.shares.some((share) => share.tabId === tabId) ? `dividido com ${list}` : `passado para ${list}`;
+};
+
 /**
  * Texto curto da divisão, do ponto de vista de uma comanda:
  * "Só desta comanda", "Dividido com Lia", "Dividido com Lia e Bia (sua parte: 2 de 4)".
@@ -36,10 +59,8 @@ export const describeSplit = (
   tabs: Pick<Tab, "id" | "customerName">[],
   viewerTabId: string,
 ): string => {
-  const others = item.shares.filter((share) => share.tabId !== viewerTabId);
-  if (others.length === 0) return "Só desta comanda";
-  const names = others.map((share) => tabs.find((tab) => tab.id === share.tabId)?.customerName ?? "outra comanda");
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`;
+  const list = otherNames(item, tabs, viewerTabId);
+  if (!list) return "Só desta comanda";
   const total = item.shares.reduce((sum, share) => sum + share.parts, 0);
   const mine = item.shares.find((share) => share.tabId === viewerTabId)?.parts ?? 0;
   const equal = item.shares.every((share) => share.parts === item.shares[0].parts);
