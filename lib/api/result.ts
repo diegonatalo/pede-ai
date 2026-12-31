@@ -58,6 +58,7 @@ const STATUS: Record<ApiError, number> = {
   split_paid: 409,
   cancel_paid: 409,
   tab_shared: 409,
+  team_full: 409,
   item_unavailable: 409,
   cannot_close: 409,
   items_undelivered: 409,
@@ -114,6 +115,7 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   cancel_paid: "Este item já foi pago, inteiro ou em parte. Para cancelar, fale com o garçom.",
   tab_shared:
     "Esta comanda divide um item com outra. Em “Ver comanda”, deixe o item só com quem pediu ou cancele o item, e depois cancele a comanda.",
+  team_full: `A equipe chegou ao limite de ${LIMITS.staffMembers} pessoas. Desative e remova quem já saiu antes de cadastrar outra.`,
   item_unavailable: "Um dos itens acabou de esgotar.",
   cannot_close: "Ainda há comandas sem pagar.",
   items_undelivered: "Ainda há itens que não chegaram à mesa. Confira quantos faltam e confirme antes de fechar.",

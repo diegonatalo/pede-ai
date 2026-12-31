@@ -362,11 +362,17 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return toRestaurant(row);
     },
 
-    async saveRestaurant(restaurant, event) {
-      await atomic(db, (tx) => [
-        tx.update(restaurants).set(restaurant).where(eq(restaurants.id, restaurantId)),
+    async saveRestaurant({ name, serviceFeePercent, couvertCents, requireFirstOrderApproval }, event) {
+      const [[row]] = await atomic(db, (tx) => [
+        tx
+          .update(restaurants)
+          // o que vem `undefined` fica fora do UPDATE
+          .set({ name, serviceFeePercent, couvertCents, requireFirstOrderApproval })
+          .where(eq(restaurants.id, restaurantId))
+          .returning(),
         ...appendEvent(tx, event),
       ] as const);
+      return toRestaurant(row);
     },
 
     // Sem cache: o gerente edita o salão, e cada instância da Vercel precisa ver a mudança.
@@ -800,25 +806,24 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       }
     },
 
-    async updateStaff(member, key, event) {
+    async updateStaff(staffId, { active, pinKey: key }, event) {
       try {
         await atomic(db, (tx) => [
           tx
             .update(staffMembers)
             .set({
-              name: member.name,
-              role: member.role,
-              active: member.active,
+              // o que vem `undefined` fica fora do UPDATE
+              active,
               // PIN novo sobe a versão no próprio UPDATE: os cookies com a versão anterior caem.
               // E zera os erros e o bloqueio: trocar o PIN também destrava a pessoa.
-              ...(key !== null && {
+              ...(key !== undefined && {
                 pinKey: key,
                 pinVersion: sql`${staffMembers.pinVersion} + 1`,
                 failedAttempts: 0,
                 lockedUntil: null,
               }),
             })
-            .where(and(eq(staffMembers.id, member.id), eq(staffMembers.restaurantId, restaurantId))),
+            .where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),
           ...appendEvent(tx, event),
         ] as const);
         return true;

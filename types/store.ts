@@ -82,6 +82,7 @@ export type StoreError =
   | "cancel_paid"
   /** Comanda que divide um item com outra: refaz a divisão (ou cancela o item) antes de cancelar. */
   | "tab_shared"
+  | "team_full"
   | SharesError;
 
 /** Falha de uma operação. Nos bloqueios, `retryAt` diz quando dá para tentar de novo (ms). */
@@ -341,7 +342,11 @@ export type SessionRef = { openAtTable: string } | { tabId: string } | { itemId:
  */
 export type Repository = {
   getRestaurant(): Promise<Restaurant>;
-  saveRestaurant(restaurant: Restaurant, event: NewEvent): Promise<void>;
+  /**
+   * Grava só os ajustes dados e devolve o restaurante como ficou: duas pessoas mudando ajustes
+   * diferentes ao mesmo tempo não desfazem uma à outra.
+   */
+  saveRestaurant(changes: RestaurantSettings, event: NewEvent): Promise<Restaurant>;
   /** Todas as mesas, inclusive as arquivadas (o histórico precisa delas). */
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
@@ -398,10 +403,10 @@ export type Repository = {
   /** Grava a pessoa nova. `false` se a chave do PIN já é de outra pessoa do restaurante. */
   insertStaff(member: StaffMember, pinKey: string, event: NewEvent): Promise<boolean>;
   /**
-   * Atualiza a pessoa; `pinKey` nulo mantém o PIN. Com PIN novo, a versão sobe e os erros e o
-   * bloqueio dela são zerados. `false` se o PIN novo já é de outra pessoa.
+   * Muda só o que veio: trocar o PIN não reativa quem acabou de ser desativado. Com PIN novo, a
+   * versão sobe e os erros e o bloqueio da pessoa são zerados. `false` se o PIN novo já é de outra.
    */
-  updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
+  updateStaff(staffId: string, changes: { active?: boolean; pinKey?: string }, event: NewEvent): Promise<boolean>;
   /** Sobe a versão do PIN sem trocar o PIN: os cookies de antes deixam de valer. */
   bumpStaffVersion(staffId: string, event: NewEvent): Promise<void>;
   /** Apaga a pessoa (nome, papel, chave do PIN e erros). Os eventos guardam só o id dela. */

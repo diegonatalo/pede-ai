@@ -189,6 +189,21 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
     });
   });
 
+  it("ajustes diferentes mudados ao mesmo tempo ficam os dois, e sem mudança não registra evento", async () => {
+    const { store } = setup();
+    const results = await Promise.all([
+      store.updateRestaurant({ serviceFeePercent: 13 }, "manager"),
+      store.updateRestaurant({ couvertCents: 900 }, "manager"),
+      store.updateRestaurant({ requireFirstOrderApproval: false }, "manager"),
+    ]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    const saved = await store.getRestaurant();
+    expect(saved).toMatchObject({ serviceFeePercent: 13, couvertCents: 900, requireFirstOrderApproval: false });
+    const { lastSeq } = await store.getEvents(0);
+    expect(unwrap(await store.updateRestaurant({}, "manager"))).toEqual(saved);
+    expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
+  });
+
   describe("sessão da mesa", () => {
     it("é aberta só pela equipe, com código de 6 dígitos, uma por mesa", async () => {
       const { store } = setup();
@@ -1291,6 +1306,31 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(await store.getStaffMember("ninguem")).toBeNull();
       const { member: boss } = unwrap(await store.createStaff({ name: "Dona", role: "manager" }, manager));
       expect(errorOf(await store.setStaffActive(boss.id, false, { role: "manager", staffId: boss.id }))).toBe("forbidden");
+    });
+
+    it("PIN novo no mesmo instante da desativação não devolve o acesso", async () => {
+      const { store } = setup(["555666", "777888", "999000"]);
+      const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
+      const [deactivated, reset] = await Promise.all([
+        store.setStaffActive(member.id, false, manager),
+        store.resetStaffPin(member.id, manager),
+      ]);
+      expect(reset.ok && deactivated.ok).toBe(true);
+      expect(await store.getStaffMember(member.id)).toMatchObject({ active: false, pinVersion: 1 });
+      expect(errorOf(await store.verifyStaffPin(member.id, "777888"))).toBe("wrong_pin");
+    });
+
+    it("a equipe tem teto, contando quem foi desativado; remover abre vaga", async () => {
+      const { store } = setup();
+      const add = () => store.createStaff({ name: "Pessoa", role: "waiter" }, manager);
+      const { member } = unwrap(await add());
+      const total = unwrap(await store.listStaff("manager")).length;
+      for (let index = total; index < LIMITS.staffMembers; index += 1) unwrap(await add());
+      expect(errorOf(await add())).toBe("team_full");
+      unwrap(await store.setStaffActive(member.id, false, manager));
+      expect(errorOf(await add())).toBe("team_full");
+      unwrap(await store.removeStaff(member.id, manager));
+      unwrap(await add());
     });
 
     it("remove de vez quem já foi desativado, e só essa pessoa", async () => {

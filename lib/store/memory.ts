@@ -121,9 +121,11 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
     async getRestaurant() {
       return structuredClone(state().restaurant);
     },
-    async saveRestaurant(next, event) {
-      state().restaurant = structuredClone(next);
+    async saveRestaurant(changes, event) {
+      const current = state();
+      current.restaurant = { ...current.restaurant, ...changes };
       push(event);
+      return structuredClone(current.restaurant);
     },
     async listTables() {
       return structuredClone(state().tables);
@@ -290,18 +292,21 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       return true;
     },
 
-    async updateStaff(member, key, event) {
+    async updateStaff(staffId, { active, pinKey: key }, event) {
       const current = state();
-      if (key !== null && current.staff.some((entry) => entry.pinKey === key && entry.member.id !== member.id)) return false;
+      if (key !== undefined && current.staff.some((entry) => entry.pinKey === key && entry.member.id !== staffId)) return false;
       current.staff = current.staff.map((entry) =>
-        entry.member.id === member.id
+        entry.member.id === staffId
           ? {
               ...entry,
-              // PIN novo sobe a versão a partir da gravada, não da cópia que o engine leu.
-              member: { ...structuredClone(member), pinVersion: entry.member.pinVersion + (key === null ? 0 : 1) },
+              member: {
+                ...entry.member,
+                ...(active !== undefined && { active }),
+                pinVersion: entry.member.pinVersion + (key === undefined ? 0 : 1),
+              },
               pinKey: key ?? entry.pinKey,
               // PIN novo também destrava: o gerente tem como tirar a pessoa de um bloqueio.
-              guard: key === null ? entry.guard : { failedAttempts: 0 },
+              guard: key === undefined ? entry.guard : { failedAttempts: 0 },
             }
           : entry,
       );

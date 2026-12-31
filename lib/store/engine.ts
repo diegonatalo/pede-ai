@@ -52,6 +52,7 @@ import type {
   NewEvent,
   OrderLineInput,
   Repository,
+  RestaurantSettings,
   Result,
   SessionChanges,
   SessionRecord,
@@ -201,16 +202,15 @@ export const createStore = (
         return fail("invalid_input");
       if (requireFirstOrderApproval !== undefined && typeof requireFirstOrderApproval !== "boolean")
         return fail("invalid_input");
-      const current = await repo.getRestaurant();
-      const restaurant = {
-        ...current,
+      const changes: RestaurantSettings = {
         ...(name && { name }),
         ...(serviceFeePercent !== undefined && { serviceFeePercent }),
         ...(couvertCents !== undefined && { couvertCents }),
         ...(requireFirstOrderApproval !== undefined && { requireFirstOrderApproval }),
       };
-      await repo.saveRestaurant(restaurant, event("restaurant_updated", actor, restaurant.id));
-      return ok(restaurant);
+      const current = await repo.getRestaurant();
+      if (Object.keys(changes).length === 0) return ok(current);
+      return ok(await repo.saveRestaurant(changes, event("restaurant_updated", actor, current.id)));
     },
 
     listTables: async () => activeTables(await repo.listTables()),
@@ -680,6 +680,7 @@ export const createStore = (
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const name = cleanText(input.name, LIMITS.customerName);
       if (!name || !isStaffRole(input.role)) return fail("invalid_input");
+      if ((await repo.listStaff()).length >= LIMITS.staffMembers) return fail("team_full");
       const restaurant = await repo.getRestaurant();
       const member: StaffMember = {
         id: newId(),
@@ -709,7 +710,7 @@ export const createStore = (
       for (let draw = 0; draw < PIN_DRAWS; draw += 1) {
         const pin = newPin();
         // Com a chave nova, o repositório também sobe a versão do PIN (derruba as sessões abertas).
-        if (await repo.updateStaff(member, pinKey(member.restaurantId, pin), event("staff_updated", actor, member.id))) {
+        if (await repo.updateStaff(member.id, { pinKey: pinKey(member.restaurantId, pin) }, event("staff_updated", actor, member.id))) {
           return ok({ member: (await repo.findStaffById(member.id)) ?? member, pin });
         }
       }
@@ -741,9 +742,8 @@ export const createStore = (
       if (member.system) return fail("forbidden");
       // Quem está usando a tela não desativa a si mesmo (ficaria sem acesso no meio do trabalho).
       if (!active && staffIdOf(actor) === staffId) return fail("forbidden");
-      const updated: StaffMember = { ...member, active };
-      await repo.updateStaff(updated, null, event("staff_updated", actor, member.id));
-      return ok(updated);
+      await repo.updateStaff(member.id, { active }, event("staff_updated", actor, member.id));
+      return ok((await repo.findStaffById(member.id)) ?? { ...member, active });
     },
 
     async removeStaff(staffId, actor) {
