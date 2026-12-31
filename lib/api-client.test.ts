@@ -40,6 +40,11 @@ describe("apiRequest", () => {
     expect(await apiRequest("/api/customer")).toMatchObject({ ok: false, status: 500, error: "unknown" });
   });
 
+  it("resposta cortada no meio é falha, não dado vazio", async () => {
+    mockFetch(async () => new Response('{"rows":[{"a":1},', { status: 200 }));
+    expect(await apiRequest("/api/staff/report/sheet")).toMatchObject({ ok: false, status: 0, error: "network" });
+  });
+
   it("avisa quando está sem conexão", async () => {
     mockFetch(async () => {
       throw new TypeError("Failed to fetch");

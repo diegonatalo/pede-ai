@@ -29,6 +29,31 @@ export const hardScope = (scope: string) => `${scope}-hard`;
 export const PUBLIC_READ_LIMIT = { failures: 1200, windowMs: 60_000 } as const;
 
 /**
+ * Mudanças (tudo que não é leitura) de uma mesma pessoa da equipe por minuto: cada uma grava no banco
+ * e fica no registro. Quatro por segundo, sem parar, é muito mais do que uma pessoa atendendo faz.
+ */
+export const STAFF_WRITE_LIMIT = { failures: 240, windowMs: 60_000 } as const;
+
+/** Começo da chave de quem da equipe está mudando algo (`STAFF_WRITE_LIMIT`). */
+export const staffWriteKey = (restaurantId: string, staffId: string) => `staff-write:${restaurantId}:${staffId}`;
+
+/**
+ * Mudanças de um mesmo aparelho de cliente por minuto (dividir, mudar e desistir; pedir e chamar têm
+ * tetos próprios no store). O aparelho é reconhecido pela primeira comanda dele na mesa.
+ */
+export const CUSTOMER_WRITE_LIMIT = { failures: 60, windowMs: 60_000 } as const;
+
+/** Chave do aparelho em `CUSTOMER_WRITE_LIMIT`; quem ainda não abriu comanda divide a da mesa. */
+export const customerWriteKey = (sessionId: string, tabIds: string[]) =>
+  `customer-write:${sessionId}:${tabIds[0] ?? "sem-comanda"}`;
+
+/** Mudanças de uma mesma conta de dono por minuto (criar, abrir e apagar restaurante, sair). */
+export const ACCOUNT_WRITE_LIMIT = { failures: 30, windowMs: 60_000 } as const;
+
+/** Chave da conta em `ACCOUNT_WRITE_LIMIT`; sai junto com a conta quando ela é apagada. */
+export const accountWriteKey = (userId: string) => `account-write:${userId}`;
+
+/**
  * PINs errados de um mesmo endereço contra uma mesma pessoa da equipe. É a única trava por pessoa:
  * passou do limite, aquele endereço nem tem o PIN conferido para ela até a janela acabar, mas os
  * outros endereços continuam entrando com o PIN certo. Uma trava só por pessoa deixava qualquer um,

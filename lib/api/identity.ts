@@ -62,5 +62,8 @@ export const rolesOf = (identity: StaffIdentity | null, restaurantId: string): S
 
 export const IDENTITY_TTL_MS = 12 * 60 * 60 * 1000;
 
+/** Quando a pessoa entrou neste aparelho pela última vez (o acesso vale `IDENTITY_TTL_MS` a partir daí). */
+export const signedInAt = ({ exp }: Pick<StaffIdentity, "exp">) => new Date(exp - IDENTITY_TTL_MS).toISOString();
+
 export const isStaffRole = (value: unknown): value is StaffRole =>
   typeof value === "string" && (STAFF_ROLES as readonly string[]).includes(value);

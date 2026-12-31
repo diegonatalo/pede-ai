@@ -5,7 +5,7 @@ import { runPrivacyCleanup } from "@/lib/privacy-cleanup";
 
 /**
  * Rotina diária de privacidade (agendada em `.github/workflows/privacy-cleanup.yml`): nas mesas
- * fechadas há mais de `RETENTION_DAYS` dias, e nas esquecidas abertas há mais que isso, apaga
+ * fechadas há mais de `RETENTION_DAYS` dias, e no que foi escrito há mais que isso nas abertas, apaga
  * nomes das comandas, observações e recados; apaga também as contagens de tentativas velhas e,
  * no login, as sessões e os links vencidos e os cadastros nunca confirmados (lib/privacy-cleanup.ts).
  */

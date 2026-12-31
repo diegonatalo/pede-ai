@@ -44,6 +44,8 @@ export const LIMITS = {
    */
   ordersPerTabWindow: 10,
   orderWindowMinutes: 5,
+  /** Pessoas na equipe, contando as desativadas (o gerente remove de vez quem saiu). */
+  staffMembers: 100,
 } as const;
 
 export const STAFF: readonly Role[] = ["waiter", "manager"];

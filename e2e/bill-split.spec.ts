@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { collectErrors, expect, joinAndOpenTab, openTable, staffLogin, test } from "./fixtures";
+import { collectErrors, expect, joinAndOpenTab, json, openTable, staffLogin, test } from "./fixtures";
 
 /** Adiciona itens do cardápio e envia o pedido. */
 const order = async (page: Page, items: string[]) => {
@@ -86,6 +86,47 @@ test("dois casais e uma amiga na mesma mesa: comandas separadas e vinho dividido
   });
 
   expect(errors).toEqual([]);
+});
+
+test("sem celular na mesa: o garçom passa o item inteiro e depois divide", async ({ page, playwright, baseURL, restaurant }) => {
+  const staff = await playwright.request.newContext({ baseURL });
+  await staffLogin(staff, restaurant, "waiter");
+  const { session } = await openTable(staff, restaurant, "Mesa 5");
+  const newTab = async (customerName: string) => {
+    const response = await staff.post(
+      restaurant.api("/api/staff/tabs?role=waiter"),
+      json({ sessionId: session.id, customerName, peopleCount: 1 }),
+    );
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as { id: string };
+  };
+  const ana = await newTab("Ana");
+  await newTab("Bia");
+  const placed = await staff.post(
+    restaurant.api("/api/staff/orders?role=waiter"),
+    json({ tabId: ana.id, lines: [{ menuItemId: restaurant.item("Risoto de cogumelos"), quantity: 1 }] }),
+  );
+  expect(placed.ok(), await placed.text()).toBe(true);
+  await staff.dispose();
+
+  await staffLogin(page.request, restaurant, "waiter");
+  await page.goto(restaurant.screen("garcom"));
+  await page.getByRole("button", { name: "Mesas" }).click();
+  await page.getByRole("button", { name: "Ver comanda de Ana (Mesa 5)" }).click();
+  const split = page.getByRole("button", { name: "Dividir ou passar: Risoto de cogumelos de Ana (Mesa 5)" });
+  await split.click();
+  await page.getByRole("checkbox", { name: "Bia" }).check();
+  await page.getByRole("checkbox", { name: "Ana" }).uncheck();
+  await page.getByRole("button", { name: "Salvar divisão" }).click();
+  await expect(page.getByText(/passado para Bia/)).toBeVisible();
+  await expect(page.getByText(/Aberta · R\$\s70,40/)).toBeVisible(); // 6400 × 1,1, na comanda da Bia
+
+  await expect(split).toBeFocused();
+  await split.click();
+  await page.getByRole("checkbox", { name: "Ana" }).check();
+  await page.getByRole("button", { name: "Salvar divisão" }).click();
+  await expect(page.getByText(/dividido com Bia/)).toBeVisible();
+  await expect(page.getByText(/Aberta · R\$\s35,20/)).toHaveCount(2);
 });
 
 test("chamar o garçom para tirar uma dúvida", async ({ browser, playwright, baseURL, restaurant }) => {

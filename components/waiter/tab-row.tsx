@@ -1,12 +1,15 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { SplitItemForm } from "@/components/customer/split-item-form";
 import { AskFirst, type Choice } from "@/components/ui/ask-first";
 import { BUTTON } from "@/components/ui/styles";
-import type { TabBill } from "@/lib/billing";
+import { useFocusAfter } from "@/hooks/use-focus-after";
+import { isPartlyPaid, type TabBill } from "@/lib/billing";
 import { checkItemCancel, checkTabCancel, itemsOrderedBy, reasonsFor } from "@/lib/cancellation";
 import { CANCEL_REASON_LABEL, cancellationLabel, ITEM_STATUS_LABEL, TAB_STATUS_LABEL } from "@/lib/labels";
 import { formatCents } from "@/lib/money";
+import { splitNote, splittableTabs } from "@/lib/split";
 import { canOrder } from "@/lib/transitions";
 import type { CancelReason, OrderItem, Tab } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
@@ -19,13 +22,57 @@ type Run = (key: string, path: string, body?: unknown) => void;
 const reasonChoices = (reasons: CancelReason[]): Choice<CancelReason>[] =>
   reasons.map((id) => ({ id, label: CANCEL_REASON_LABEL[id] }));
 
-type ItemProps = { item: OrderItem; session: SessionSnapshot; where: string; role: FloorRole; busy: string | null; run: Run };
+type SplitProps = {
+  item: OrderItem;
+  session: SessionSnapshot;
+  where: string;
+  role: FloorRole;
+  open: boolean;
+  onOpen: () => void;
+  onDone: (saved: boolean) => void;
+};
 
-const ItemLine = ({ item, session, where, role, busy, run }: ItemProps) => {
+/** Quem fica com o item: dividir ou passar inteiro, também o que foi pedido sem celular. */
+const SplitItem = ({ item, session, where, role, open, onOpen, onDone }: SplitProps) => {
+  if (open) {
+    return (
+      <div className="w-full basis-full">
+        <SplitItemForm item={item} tabs={session.tabs} staffPath={`/api/staff/items/${item.id}/shares?role=${role}`} onDone={onDone} />
+      </div>
+    );
+  }
+  // o servidor recusa o que já foi pago em parte; com uma comanda só, não há com quem dividir
+  if (item.status === "canceled" || isPartlyPaid(item, session.tabs) || splittableTabs(session.tabs).length < 2) return null;
+  return (
+    <button
+      type="button"
+      className={BUTTON.smallGhost}
+      data-split={item.id}
+      onClick={onOpen}
+      aria-label={`Dividir ou passar: ${item.nameSnapshot} de ${where}`}
+    >
+      Dividir ou passar
+    </button>
+  );
+};
+
+type ItemProps = {
+  item: OrderItem;
+  session: SessionSnapshot;
+  tabId: string;
+  where: string;
+  role: FloorRole;
+  busy: string | null;
+  run: Run;
+  children: ReactNode;
+};
+
+const ItemLine = ({ item, session, tabId, where, role, busy, run, children }: ItemProps) => {
   const check = checkItemCancel(item, session.tabs, role);
   const delivered = item.status === "delivered";
   const trigger = delivered ? "Tirar da conta" : "Cancelar";
   const name = `${item.quantity}× ${item.nameSnapshot}`;
+  const split = splitNote(item, session.tabs, tabId);
   const hint =
     check === "cancel_paid" ? "Já pago, inteiro ou em parte" : check === "forbidden" ? "Só o gerente cancela" : null;
   return (
@@ -35,7 +82,7 @@ const ItemLine = ({ item, session, where, role, busy, run }: ItemProps) => {
         <p className="text-sm text-muted">
           {ITEM_STATUS_LABEL[item.status]}
           {item.cancellation && ` · ${cancellationLabel(item.cancellation)}`}
-          {item.shares.length > 1 && " · dividido"}
+          {split && ` · ${split}`}
           {hint && ` · ${hint}`}
         </p>
       </div>
@@ -49,6 +96,7 @@ const ItemLine = ({ item, session, where, role, busy, run }: ItemProps) => {
           onChoose={(reason) => run(item.id, `/api/staff/items/${item.id}/status`, { to: "canceled", reason })}
         />
       )}
+      {children}
     </li>
   );
 };
@@ -59,7 +107,7 @@ const CancelTab = ({ tab, items, session, where, role, busy, run }: Pick<Props, 
   if (check === "tab_shared") {
     return (
       <p className="text-sm text-muted">
-        Para cancelar a comanda, antes refaça a divisão no celular de quem pediu ou cancele o item dividido.
+        Para cancelar a comanda, antes deixe o item dividido só com quem pediu, em “Dividir ou passar”, ou cancele o item.
       </p>
     );
   }
@@ -102,15 +150,22 @@ type Props = {
   role: FloorRole;
   busy: string | null;
   run: Run;
+  /** Relê a tela depois de dividir ou passar um item. */
+  refresh: () => Promise<void>;
   /** Quantos itens já estão num pedido começado e não enviado. */
   draftCount: number;
   onOrder: () => void;
 };
 
-/** Uma comanda na mesa: situação e total, lançar pedido, receber, e os itens com o que dá para cancelar. */
-export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftCount, onOrder }: Props) => {
+/** Uma comanda na mesa: situação e total, lançar pedido, receber, e os itens com o que dá para dividir ou cancelar. */
+export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, refresh, draftCount, onOrder }: Props) => {
   const detailsId = useId();
   const [open, setOpen] = useState(false);
+  const [splitting, setSplitting] = useState<string | null>(null);
+  const [splitStatus, setSplitStatus] = useState("");
+  const row = useRef<HTMLLIElement>(null);
+  const viewButton = useRef<HTMLButtonElement>(null);
+  const focusAfter = useFocusAfter();
   const where = `${tab.customerName} (${tableLabel})`;
   const payable = tab.status === "open" || tab.status === "bill_requested";
   const items = itemsOrderedBy(session, tab.id);
@@ -126,10 +181,33 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
     unconfirmed === 0
       ? ""
       : `${unconfirmed === 1 ? "1 item espera a confirmação e ainda não foi" : `${unconfirmed} itens esperam a confirmação e ainda não foram`} para o preparo. `;
+  const closeSplit = async (itemId: string, saved: boolean) => {
+    if (saved) {
+      setSplitStatus("Divisão salva.");
+      await refresh();
+    }
+    setSplitting(null);
+    // o item passado adiante pode ter saído desta comanda: aí o foco volta ao botão dela
+    focusAfter(() => row.current?.querySelector<HTMLElement>(`[data-split="${CSS.escape(itemId)}"]`) ?? viewButton.current);
+  };
+  const splitOf = (item: OrderItem) => (
+    <SplitItem
+      item={item}
+      session={session}
+      where={where}
+      role={role}
+      open={splitting === item.id}
+      onOpen={() => {
+        setSplitStatus("");
+        setSplitting(item.id);
+      }}
+      onDone={(saved) => void closeSplit(item.id, saved)}
+    />
+  );
   const setStatus = (body: unknown) => run(tab.id, `/api/staff/tabs/${tab.id}/status`, body);
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+    <li ref={row} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
       <div>
         <p className="font-semibold">{tab.customerName}</p>
         <p className="text-sm text-muted">
@@ -141,6 +219,7 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
       </div>
       <div className="flex flex-wrap gap-2">
         <button
+          ref={viewButton}
           type="button"
           className={BUTTON.smallGhost}
           aria-expanded={open}
@@ -185,6 +264,10 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
         />
       )}
       <div id={detailsId} hidden={!open} className="w-full basis-full">
+        {/* a região existe antes da mensagem, para o leitor de tela anunciá-la */}
+        <p role="status" className="sr-only">
+          {splitStatus}
+        </p>
         {open && (
           <div className="flex flex-col gap-3 rounded-2xl border border-border p-3">
             {items.length === 0 && received.length === 0 ? (
@@ -192,14 +275,20 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, draftC
             ) : (
               <ul className="flex flex-col gap-3" aria-label={`Itens de ${where}`}>
                 {items.map((item) => (
-                  <ItemLine key={item.id} item={item} session={session} where={where} role={role} busy={busy} run={run} />
+                  <ItemLine key={item.id} item={item} session={session} tabId={tab.id} where={where} role={role} busy={busy} run={run}>
+                    {splitOf(item)}
+                  </ItemLine>
                 ))}
                 {received.map((item) => (
-                  <li key={item.id}>
-                    <p className="text-sm font-semibold">
-                      Parte de {item.quantity}× {item.nameSnapshot}
-                    </p>
-                    <p className="text-sm text-muted">Pedido por outra comanda da mesa</p>
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold">
+                        {item.shares.length > 1 && "Parte de "}
+                        {item.quantity}× {item.nameSnapshot}
+                      </p>
+                      <p className="text-sm text-muted">Pedido por outra comanda da mesa</p>
+                    </div>
+                    {splitOf(item)}
                   </li>
                 ))}
               </ul>

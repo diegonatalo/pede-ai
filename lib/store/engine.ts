@@ -52,6 +52,7 @@ import type {
   NewEvent,
   OrderLineInput,
   Repository,
+  RestaurantSettings,
   Result,
   SessionChanges,
   SessionRecord,
@@ -73,6 +74,9 @@ export type EngineOptions = {
 /** Quantas vezes um comando relê a mesa (ou o cardápio, ou o salão) e tenta de novo quando outra pessoa gravou antes. */
 const MAX_ATTEMPTS = 3;
 
+/** Quantas mesas `streamSessions` carrega por vez. */
+export const SESSIONS_PER_BATCH = 100;
+
 /** Quantos PINs sortear antes de desistir quando o sorteado já é de outra pessoa. */
 const PIN_DRAWS = 8;
 
@@ -88,6 +92,9 @@ const can = (actor: Actor, allowed: readonly Role[]) => allowed.includes(roleOf(
  *
  * Devolver ao balcão (retirado → pronto) também não é um preparo novo: o prato está pronto desde
  * antes. Regravar o horário somava ao preparo o tempo com o garçom, e zerava a espera no balcão.
+ *
+ * Voltar para a fila (em preparo → enviado) devolve o item ao lugar dele: a mesa espera desde o
+ * envio. Regravar o horário mandava para o fim da fila quem estava na frente. O preparo recomeça.
  */
 const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["timeline"] => {
   if (item.status === "ready" && to === "preparing") {
@@ -98,6 +105,11 @@ const nextTimeline = (item: OrderItem, to: ItemStatus, at: string): OrderItem["t
   if (item.status === "picked_up" && to === "ready") {
     const timeline = { ...item.timeline, ready: item.timeline.ready ?? at };
     delete timeline.picked_up;
+    return timeline;
+  }
+  if (item.status === "preparing" && to === "sent") {
+    const timeline = { ...item.timeline, sent: item.timeline.sent ?? at };
+    delete timeline.preparing;
     return timeline;
   }
   return { ...item.timeline, [to]: at };
@@ -190,16 +202,15 @@ export const createStore = (
         return fail("invalid_input");
       if (requireFirstOrderApproval !== undefined && typeof requireFirstOrderApproval !== "boolean")
         return fail("invalid_input");
-      const current = await repo.getRestaurant();
-      const restaurant = {
-        ...current,
+      const changes: RestaurantSettings = {
         ...(name && { name }),
         ...(serviceFeePercent !== undefined && { serviceFeePercent }),
         ...(couvertCents !== undefined && { couvertCents }),
         ...(requireFirstOrderApproval !== undefined && { requireFirstOrderApproval }),
       };
-      await repo.saveRestaurant(restaurant, event("restaurant_updated", actor, restaurant.id));
-      return ok(restaurant);
+      const current = await repo.getRestaurant();
+      if (Object.keys(changes).length === 0) return ok(current);
+      return ok(await repo.saveRestaurant(changes, event("restaurant_updated", actor, current.id)));
     },
 
     listTables: async () => activeTables(await repo.listTables()),
@@ -307,6 +318,24 @@ export const createStore = (
       }
       const [records, tables] = await Promise.all([repo.listSessions({ since, until: until && new Date(until).toISOString() }), repo.listTables()]);
       return ok(records.map((record) => snapshot(record, tables)));
+    },
+
+    streamSessions({ since, until }, actor) {
+      if (roleOf(actor) !== "manager") return fail("forbidden");
+      if (Number.isNaN(Date.parse(since)) || (until !== undefined && Number.isNaN(Date.parse(until)))) {
+        return fail("invalid_input");
+      }
+      const period = { since: new Date(since).toISOString(), until: until && new Date(until).toISOString() };
+      const batches = async function* () {
+        // os ids antes das mesas do salão: uma mesa criada no meio já aparece na segunda leitura
+        const ids = await repo.listSessionIds(period);
+        const tables = await repo.listTables();
+        for (let start = 0; start < ids.length; start += SESSIONS_PER_BATCH) {
+          const records = await repo.loadSessions(ids.slice(start, start + SESSIONS_PER_BATCH));
+          yield structuredClone(records.map((record) => snapshot(record, tables)));
+        }
+      };
+      return { ok: true, value: batches() };
     },
 
     getPrepStats: () => repo.prepStats({ ...prepWindow(now().getTime()), timeZone: KITCHEN_TIME_ZONE }),
@@ -651,6 +680,7 @@ export const createStore = (
       if (roleOf(actor) !== "manager") return fail("forbidden");
       const name = cleanText(input.name, LIMITS.customerName);
       if (!name || !isStaffRole(input.role)) return fail("invalid_input");
+      if ((await repo.listStaff()).length >= LIMITS.staffMembers) return fail("team_full");
       const restaurant = await repo.getRestaurant();
       const member: StaffMember = {
         id: newId(),
@@ -680,7 +710,7 @@ export const createStore = (
       for (let draw = 0; draw < PIN_DRAWS; draw += 1) {
         const pin = newPin();
         // Com a chave nova, o repositório também sobe a versão do PIN (derruba as sessões abertas).
-        if (await repo.updateStaff(member, pinKey(member.restaurantId, pin), event("staff_updated", actor, member.id))) {
+        if (await repo.updateStaff(member.id, { pinKey: pinKey(member.restaurantId, pin) }, event("staff_updated", actor, member.id))) {
           return ok({ member: (await repo.findStaffById(member.id)) ?? member, pin });
         }
       }
@@ -712,9 +742,8 @@ export const createStore = (
       if (member.system) return fail("forbidden");
       // Quem está usando a tela não desativa a si mesmo (ficaria sem acesso no meio do trabalho).
       if (!active && staffIdOf(actor) === staffId) return fail("forbidden");
-      const updated: StaffMember = { ...member, active };
-      await repo.updateStaff(updated, null, event("staff_updated", actor, member.id));
-      return ok(updated);
+      await repo.updateStaff(member.id, { active }, event("staff_updated", actor, member.id));
+      return ok((await repo.findStaffById(member.id)) ?? { ...member, active });
     },
 
     async removeStaff(staffId, actor) {

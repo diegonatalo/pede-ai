@@ -45,6 +45,8 @@ export const apiRequest = async <T>(
   try {
     data = await response.json();
   } catch {
+    // Deu certo, mas o corpo veio cortado (a conexão caiu no meio de um arquivo grande): não são os dados.
+    if (response.ok) return { ok: false, status: 0, error: "network", message: NETWORK_MESSAGE };
     // Resposta sem JSON (ex.: 500 do servidor): cai na mensagem genérica abaixo.
   }
 

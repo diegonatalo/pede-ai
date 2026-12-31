@@ -98,6 +98,9 @@ export const confirmBody = z.object({ confirm: z.string() });
 
 export const endpointBody = z.object({ endpoint: z.string() });
 
+/** PIN novo: o aparelho de quem troca o próprio PIN diz qual inscrição de avisos é a dele. */
+export const resetPinBody = z.object({ endpoint: z.string().max(MAX_ENDPOINT).optional() });
+
 // --- Avisos (push) ---
 
 export const subscriptionSchema = z.object({

@@ -7,6 +7,7 @@ import { createMemoryPushStore, createMemoryStore } from "@/lib/store/memory";
 
 const config = { publicKey: "pub", privateKey: "priv", subject: "https://exemplo.com" };
 const message = { title: "Pronto para levar", body: "2× Chope · Mesa 3", tag: "pronto-i1", url: "/r/demo/garcom" };
+const SIGNED_IN = Date.parse("2026-11-20T20:00:00.000Z");
 const sub = (endpoint: string, staffId: string) => ({
   endpoint,
   restaurantId: "demo",
@@ -51,7 +52,7 @@ describe("sendToStaff", () => {
     });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const delivered = await sendToStaff({ restaurantId: "demo", store, pushStore, message, config, send: send as never });
+    const delivered = await sendToStaff({ restaurantId: "demo", store, pushStore, message, config, send: send as never, now: SIGNED_IN });
     expect(delivered).toBe(1);
     expect(send).toHaveBeenCalledTimes(3);
     // Quem foi desativado e o aparelho que sumiu (410) saem; erro passageiro (500) fica para a próxima.
@@ -60,6 +61,20 @@ describe("sendToStaff", () => {
       "https://push.example/ok",
     ]);
     error.mockRestore();
+  });
+
+  it("com o acesso vencido (12 horas), o aparelho não recebe mais, até a pessoa entrar de novo", async () => {
+    const store = createMemoryStore();
+    const pushStore = createMemoryPushStore();
+    await pushStore.save(sub("https://push.example/ok", "staff-demo-waiter"));
+    const send = vi.fn(async () => ({ statusCode: 201, body: "", headers: {} }));
+    const sendAt = (now: number) => sendToStaff({ restaurantId: "demo", store, pushStore, message, config, send: send as never, now });
+    const HOUR = 60 * 60 * 1000;
+    expect(await sendAt(SIGNED_IN + 12 * HOUR - 1)).toBe(1);
+    expect(await sendAt(SIGNED_IN + 12 * HOUR)).toBe(0);
+    expect(send).toHaveBeenCalledOnce();
+    // a inscrição fica guardada: entrar de novo a renova, sem pedir para ligar outra vez
+    expect(await pushStore.listForRestaurant("demo")).toHaveLength(1);
   });
 });
 

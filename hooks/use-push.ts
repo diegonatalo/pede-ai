@@ -30,6 +30,12 @@ const currentSubscription = async () => {
   return registration?.pushManager.getSubscription();
 };
 
+/** Endereço de avisos deste navegador, se houver. Nunca lança: sem ele, o servidor só não o poupa. */
+export const currentPushEndpoint = async (): Promise<string | undefined> => {
+  if (!supported()) return undefined;
+  return currentSubscription().then((subscription) => subscription?.endpoint, () => undefined);
+};
+
 /**
  * Tira a inscrição deste aparelho do servidor e do navegador (desligar os avisos, sair da tela).
  * Sem rede, a do navegador sai mesmo assim: o endereço deixa de valer, e o servidor o apaga no

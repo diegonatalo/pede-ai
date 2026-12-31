@@ -1,6 +1,6 @@
 import { confirmBody, leaveBody, newRestaurantBody, parseWith, slugBody } from "@/lib/api/schema";
 import { IDENTITY_TTL_MS, seatKey, type StaffIdentity } from "@/lib/api/identity";
-import { error, success, type ApiResult } from "@/lib/api/result";
+import { error, jsonItems, streamed, success, type ApiResult } from "@/lib/api/result";
 import {
   isReservedSlug,
   isValidSlug,
@@ -8,6 +8,7 @@ import {
   newRestaurantData,
   ownerStaffIdFor,
 } from "@/lib/restaurant-template";
+import type { PushStore } from "@/lib/push";
 import type { RestaurantRegistry, Store } from "@/types/store";
 
 /** Conta logada (Better Auth): só o que os serviços usam. */
@@ -107,8 +108,8 @@ export const enterAsOwner = async (
 
 /**
  * O dono vai sair da conta: a tela do gerente em que ele entrou, nos restaurantes dele, sai do cookie
- * deste aparelho (as telas de outras pessoas ficam). Com `everywhere`, sai também dos outros aparelhos;
- * o PIN dele continua o mesmo.
+ * deste aparelho (as telas de outras pessoas ficam). Com `everywhere`, sai também dos outros aparelhos,
+ * que param de receber os avisos dele; o PIN dele continua o mesmo.
  */
 export const leaveOwnerSeats = async (
   registry: RestaurantRegistry,
@@ -116,12 +117,17 @@ export const leaveOwnerSeats = async (
   user: AccountUser,
   identity: StaffIdentity | null,
   body: unknown,
+  pushStore?: Pick<PushStore, "removeForStaff">,
 ): Promise<ApiResult> => {
   const input = parseWith(leaveBody, body);
   if (!input) return error("invalid_input");
   const owned = await registry.listByOwner(user.id);
   if (input.everywhere) {
-    for (const { id } of owned) await storeFor(id).endOwnSeats({ role: "manager", staffId: ownerStaffIdFor(id) });
+    for (const { id } of owned) {
+      const staffId = ownerStaffIdFor(id);
+      await storeFor(id).endOwnSeats({ role: "manager", staffId });
+      await pushStore?.removeForStaff(staffId, id);
+    }
   }
   if (!identity) return success({ left: true });
   const seats = Object.fromEntries(
@@ -148,9 +154,13 @@ const SINCE_ALWAYS = "1970-01-01T00:00:00.000Z";
 const isoOrNull = (value: Date | string | null | undefined) =>
   value === null || value === undefined ? null : new Date(value).toISOString();
 
+/** O objeto em JSON sem a chave final, para continuar com o que vem em partes. */
+const openObject = (value: object) => JSON.stringify(value).slice(0, -1);
+
 /**
  * "Baixar meus dados" (LGPD, art. 18, V): a conta e tudo dos restaurantes dela, num JSON. Fica
  * de fora o que é segredo e não é dado da pessoa: a senha (hash), os PINs e os códigos das mesas.
+ * O histórico pode ter anos: as mesas são lidas e enviadas em lotes.
  */
 export const exportAccountData = async (
   registry: RestaurantRegistry,
@@ -158,25 +168,7 @@ export const exportAccountData = async (
   user: AccountProfile,
   now: Date,
 ): Promise<ApiResult> => {
-  const restaurants = [];
-  for (const record of await registry.listByOwner(user.id)) {
-    const store = storeFor(record.id);
-    const [restaurant, tables, menu, team, sessions] = await Promise.all([
-      store.getRestaurant(),
-      store.listTables(),
-      store.getMenu(),
-      store.listStaff("manager"),
-      store.listSessionsSince(SINCE_ALWAYS, "manager"),
-    ]);
-    restaurants.push({
-      ...restaurant,
-      tables,
-      menu,
-      team: team.ok ? team.value.map(({ name, role, active, createdAt }) => ({ name, role, active, createdAt })) : [],
-      sessions: sessions.ok ? sessions.value : [],
-    });
-  }
-  return success({
+  const head = {
     app: "pede-ai",
     version: ACCOUNT_EXPORT_VERSION,
     exportedAt: now.toISOString(),
@@ -187,6 +179,29 @@ export const exportAccountData = async (
       termsVersion: user.termsVersion ?? null,
       termsAcceptedAt: isoOrNull(user.termsAcceptedAt),
     },
-    restaurants,
-  });
+  };
+  const owned = await registry.listByOwner(user.id);
+  const file = async function* () {
+    yield `${openObject(head)},"restaurants":[`;
+    let separator = "";
+    for (const record of owned) {
+      const store = storeFor(record.id);
+      const [restaurant, tables, menu, team] = await Promise.all([
+        store.getRestaurant(),
+        store.listTables(),
+        store.getMenu(),
+        store.listStaff("manager"),
+      ]);
+      const sessions = store.streamSessions({ since: SINCE_ALWAYS }, "manager");
+      // um arquivo sem parte dos dados não pode parecer completo
+      if (!team.ok || !sessions.ok) throw new Error("exportação sem permissão de gerente");
+      const people = team.value.map(({ name, role, active, createdAt }) => ({ name, role, active, createdAt }));
+      yield `${separator}${openObject({ ...restaurant, tables, menu, team: people })},"sessions":[`;
+      yield* jsonItems(sessions.value);
+      yield "]}";
+      separator = ",";
+    }
+    yield "]}";
+  };
+  return streamed(file());
 };

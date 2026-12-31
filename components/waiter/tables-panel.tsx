@@ -18,6 +18,8 @@ type Props = {
   board: TableSummary[];
   busy: string | null;
   run: (key: string, path: string, body?: unknown) => void;
+  /** Relê a tela depois de uma mudança que não passa por `run` (a divisão de um item). */
+  refresh: () => Promise<void>;
   /** Na tela do gerente, dá para desfazer pagamentos e cancelar o que já começou a ser preparado. */
   role?: FloorRole;
   menu: Menu;
@@ -55,11 +57,11 @@ const CloseTable = ({ summary, session, busy, run }: Pick<Props, "busy" | "run">
 
 /**
  * Salão: abrir mesa e passar o código, abrir comanda, lançar pedido, ver as comandas (itens, total e o
- * que dá para cancelar), receber e fechar. Enquanto um pedido é lançado, ele ocupa o lugar das mesas.
+ * que dá para dividir, passar ou cancelar), receber e fechar. Enquanto um pedido é lançado, ele ocupa o lugar das mesas.
  * O título "Mesas" fica só para o leitor de tela: na navegação por títulos, cada mesa (`<h3>`)
  * fica debaixo dele.
  */
-export const TablesPanel = ({ board, busy, run: runCommand, role = "waiter", menu, order }: Props) => {
+export const TablesPanel = ({ board, busy, run: runCommand, refresh, role = "waiter", menu, order }: Props) => {
   const root = useRef<HTMLElement>(null);
   const ordering = order.tabId;
   // ao abrir o pedido, o foco vai para o título dele; ao voltar, para o botão da comanda
@@ -157,6 +159,7 @@ export const TablesPanel = ({ board, busy, run: runCommand, role = "waiter", men
                           role={role}
                           busy={busy}
                           run={run}
+                          refresh={refresh}
                           draftCount={cartCount(order.draftOf(tab.id))}
                           onOrder={() => order.open(tab.id)}
                         />

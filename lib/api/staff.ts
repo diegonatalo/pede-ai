@@ -9,7 +9,7 @@ import {
   type StaffRole,
 } from "@/lib/api/identity";
 import { prepStatsFor } from "@/lib/api/kitchen";
-import { ERROR_MESSAGES, error, fromResult, lockedError, success, type ApiResult } from "@/lib/api/result";
+import { ERROR_MESSAGES, error, fromResult, jsonItems, lockedError, streamed, success, type ApiResult } from "@/lib/api/result";
 import {
   activeBody,
   availabilityBody,
@@ -21,6 +21,7 @@ import {
   parseMenuChange,
   parseWith,
   refuseBody,
+  resetPinBody,
   serviceFeeBody,
   settingsBody,
   sharesBody,
@@ -40,7 +41,7 @@ import {
   type FailureGuard,
   type RateLimiter,
 } from "@/lib/rate-limit";
-import { reportRows } from "@/lib/report-rows";
+import { sheetRows, type SheetKind } from "@/lib/report-rows";
 import { ownerStaffIdFor } from "@/lib/restaurant-template";
 import type { CallStatus, CancelReason, ItemStatus, StaffMember, TabStatus } from "@/types/domain";
 import type { Result, Store, StoreError } from "@/types/store";
@@ -316,6 +317,16 @@ export const updateSettings = async (store: Store, actor: StaffActor, body: unkn
   return fromResult(await store.updateRestaurant(settings, actor));
 };
 
+/** Período pedido na URL, em ms; `null` se não serve (inválido, invertido ou longo demais). */
+const parsePeriod = (since: string | null, until: string | null) => {
+  const start = since ? Date.parse(since) : Number.NaN;
+  const end = until ? Date.parse(until) : start + MAX_PERIOD_DAYS * 86_400_000;
+  // `new Date(end)` fora do intervalo de datas do JavaScript também é inválido.
+  if (Number.isNaN(start) || Number.isNaN(new Date(end).getTime()) || end <= start) return null;
+  if ((end - start) / 86_400_000 > MAX_PERIOD_DAYS + 1) return null;
+  return { start, end };
+};
+
 /**
  * Números do período para o gerente. `since` é o início do dia no fuso de quem pede; sem `until`,
  * o período vai até o teto de `MAX_PERIOD_DAYS` dias, para nunca carregar o histórico inteiro.
@@ -326,11 +337,9 @@ export const getManagerReport = async (
   since: string | null,
   until: string | null = null,
 ): Promise<ApiResult> => {
-  const start = since ? Date.parse(since) : Number.NaN;
-  const end = until ? Date.parse(until) : start + MAX_PERIOD_DAYS * 86_400_000;
-  // `new Date(end)` fora do intervalo de datas do JavaScript também é inválido.
-  if (Number.isNaN(start) || Number.isNaN(new Date(end).getTime()) || end <= start) return error("invalid_input");
-  if ((end - start) / 86_400_000 > MAX_PERIOD_DAYS + 1) return error("invalid_input");
+  const period = parsePeriod(since, until);
+  if (!period) return error("invalid_input");
+  const { start, end } = period;
   const sessions = await store.listSessionsSince(new Date(start).toISOString(), actor, new Date(end).toISOString());
   if (!sessions.ok) return error(sessions.error);
   // Mesas abertas no período (a lista do store também traz as abertas agora, de qualquer dia).
@@ -339,12 +348,38 @@ export const getManagerReport = async (
     return opened >= start && opened < end;
   });
   const restaurant = await store.getRestaurant();
-  return success({
-    since,
-    until,
-    report: computeDayReport(inPeriod, restaurant),
-    rows: reportRows(inPeriod, restaurant),
-  });
+  return success({ since, until, report: computeDayReport(inPeriod, restaurant) });
+};
+
+/**
+ * Linhas de uma planilha do período (`{ rows: [...] }`), só quando o gerente baixa: na tela dos
+ * números elas iam junto a cada atualização. Vão em lotes, mesa a mesa; quem baixa ordena.
+ */
+export const getReportSheet = async (
+  store: Store,
+  actor: StaffActor,
+  kind: string | null,
+  since: string | null,
+  until: string | null,
+): Promise<ApiResult> => {
+  const period = parsePeriod(since, until);
+  if (!period || (kind !== "items" && kind !== "tabs")) return error("invalid_input");
+  const sheet: SheetKind = kind;
+  const sessions = store.streamSessions(
+    { since: new Date(period.start).toISOString(), until: new Date(period.end).toISOString() },
+    actor,
+  );
+  if (!sessions.ok) return error(sessions.error);
+  const restaurant = await store.getRestaurant();
+  const batches = async function* () {
+    for await (const batch of sessions.value) yield sheetRows(sheet, batch, restaurant);
+  };
+  const file = async function* () {
+    yield '{"rows":[';
+    yield* jsonItems(batches());
+    yield "]}";
+  };
+  return streamed(file());
 };
 
 /** Gerente edita o cardápio: uma mudança por requisição (ver `MenuChange`). */
@@ -379,7 +414,8 @@ export const createTeamMember = async (store: Store, actor: StaffActor, body: un
 
 /**
  * Gera outro PIN. A versão do PIN sobe e as sessões abertas da pessoa caem; se o gerente trocou o
- * próprio PIN, este aparelho continua dentro (as telas dele ganham a versão nova).
+ * próprio PIN, este aparelho continua dentro (as telas dele ganham a versão nova). Os avisos no
+ * celular param nos aparelhos que perderam o acesso.
  */
 export const resetTeamPin = async (
   store: Store,
@@ -387,11 +423,17 @@ export const resetTeamPin = async (
   staffId: string,
   identity: StaffIdentity | null = null,
   limiter?: RateLimiter,
+  pushStore?: Pick<PushStore, "removeForStaff">,
+  body: unknown = {},
 ): Promise<ApiResult> => {
+  const input = parseWith(resetPinBody, body);
+  if (!input) return error("invalid_input");
+  const own = identity !== null && staffIdOf(actor) === staffId;
   const result = await store.resetStaffPin(staffId, actor);
   // PIN novo também destrava: zera os erros da pessoa (no store) e os de cada endereço.
   if (result.ok) await limiter?.clear(`${staffPinPersonScope(staffId)}:`);
-  if (!result.ok || !identity || staffIdOf(actor) !== staffId) return fromResult(result);
+  if (result.ok) await pushStore?.removeForStaff(staffId, (await store.getRestaurant()).id, own ? input.endpoint : undefined);
+  if (!result.ok || !own) return fromResult(result);
   const { pinVersion } = result.value.member;
   const seats = Object.fromEntries(
     Object.entries(identity.seats).map(([key, seat]) => [key, seat?.id === staffId ? { ...seat, pinVersion } : seat]),

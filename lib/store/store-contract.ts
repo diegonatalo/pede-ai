@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PARTS } from "@/lib/billing";
-import type { EngineOptions } from "@/lib/store/engine";
+import { SESSIONS_PER_BATCH, type EngineOptions } from "@/lib/store/engine";
+import { kitchenQueue } from "@/lib/selectors";
 import { LIMITS } from "@/lib/store/input";
 import type { Result, Store } from "@/types/store";
 
@@ -186,6 +187,21 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       const updated = unwrap(await store.updateRestaurant({ couvertCents: 1500 }, "manager"));
       expect(updated).toMatchObject({ serviceFeePercent: 10, couvertCents: 1500 });
     });
+  });
+
+  it("ajustes diferentes mudados ao mesmo tempo ficam os dois, e sem mudança não registra evento", async () => {
+    const { store } = setup();
+    const results = await Promise.all([
+      store.updateRestaurant({ serviceFeePercent: 13 }, "manager"),
+      store.updateRestaurant({ couvertCents: 900 }, "manager"),
+      store.updateRestaurant({ requireFirstOrderApproval: false }, "manager"),
+    ]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    const saved = await store.getRestaurant();
+    expect(saved).toMatchObject({ serviceFeePercent: 13, couvertCents: 900, requireFirstOrderApproval: false });
+    const { lastSeq } = await store.getEvents(0);
+    expect(unwrap(await store.updateRestaurant({}, "manager"))).toEqual(saved);
+    expect((await store.getEvents(0)).lastSeq).toBe(lastSeq);
   });
 
   describe("sessão da mesa", () => {
@@ -888,6 +904,20 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect((await store.getPrepStats()).overall).toEqual({ count: 1, p50: 6, p90: 6 });
     });
 
+    it("o começo por engano, desfeito, devolve o item ao lugar dele na fila", async () => {
+      const { store, couple, advance } = await openTable();
+      const lines = [{ menuItemId: "risoto", quantity: 1 }];
+      const [first] = unwrap(await store.placeOrder({ tabId: couple.id, lines }, "waiter")).items;
+      advance(12);
+      const [second] = unwrap(await store.placeOrder({ tabId: couple.id, lines }, "waiter")).items;
+      unwrap(await store.setItemStatus(first.id, "preparing", "kitchen"));
+      advance(1);
+      const back = unwrap(await store.setItemStatus(first.id, "sent", "kitchen"));
+      expect(back.timeline).toEqual({ sent: "2026-11-18T20:00:00.000Z" });
+      const queue = kitchenQueue(await store.listOpenSessions(), "all");
+      expect(queue.sent.map(({ item }) => item.id)).toEqual([first.id, second.id]);
+    });
+
     it("lista para o gerente as mesas abertas e as fechadas desde o início do dia", async () => {
       const { store, session, couple, friend, advance } = await openTable();
       unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
@@ -913,6 +943,43 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
 
       expect(errorOf(await store.listSessionsSince("2026-11-18T03:00:00.000Z", "waiter"))).toBe("forbidden");
       expect(errorOf(await store.listSessionsSince("ontem", "manager"))).toBe("invalid_input");
+    });
+  });
+
+  describe("mesas em lotes", () => {
+    it("percorre todas as mesas do período, em ordem e com tudo dentro, só para o gerente", async () => {
+      const { store, session, couple, friend, advance } = await openTable();
+      unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "chope", quantity: 2 }] }, "waiter"));
+      unwrap(await store.createCall({ sessionId: session.id, tabId: friend.id, reason: "question" }, "customer"));
+      unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
+      unwrap(await store.setTabStatus(friend.id, "paid", "waiter"));
+      unwrap(await store.closeSession(session.id, "waiter", true));
+      // mais do que um lote, contando a mesa de cima
+      for (let index = 0; index < SESSIONS_PER_BATCH; index += 1) {
+        advance(1);
+        const opened = unwrap(await store.openSession("mesa-1", "111111", "waiter"));
+        unwrap(await store.closeSession(opened.id, "waiter"));
+      }
+      const collect = async (period: { since: string; until?: string }) => {
+        const sizes: number[] = [];
+        const sessions = [];
+        for await (const batch of unwrap(store.streamSessions(period, "manager"))) {
+          sizes.push(batch.length);
+          sessions.push(...batch);
+        }
+        return { sizes, sessions };
+      };
+      const since = "2026-11-18T20:00:00.000Z";
+      const all = await collect({ since });
+      expect(all.sizes).toEqual([SESSIONS_PER_BATCH, 1]);
+      expect(all.sessions).toEqual(unwrap(await store.listSessionsSince(since, "manager")));
+      expect(all.sessions[0]).toMatchObject({ session: { id: session.id }, table: { id: "mesa-3" } });
+      expect([all.sessions[0].tabs.length, all.sessions[0].items.length, all.sessions[0].calls.length]).toEqual([2, 1, 1]);
+
+      expect((await collect({ since, until: "2026-11-18T20:02:00.000Z" })).sessions).toHaveLength(2);
+      expect((await collect({ since: "2026-11-20T00:00:00.000Z" })).sizes).toEqual([]);
+      expect(errorOf(store.streamSessions({ since }, "waiter"))).toBe("forbidden");
+      expect(errorOf(store.streamSessions({ since: "ontem" }, "manager"))).toBe("invalid_input");
     });
   });
 
@@ -1239,6 +1306,31 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(await store.getStaffMember("ninguem")).toBeNull();
       const { member: boss } = unwrap(await store.createStaff({ name: "Dona", role: "manager" }, manager));
       expect(errorOf(await store.setStaffActive(boss.id, false, { role: "manager", staffId: boss.id }))).toBe("forbidden");
+    });
+
+    it("PIN novo no mesmo instante da desativação não devolve o acesso", async () => {
+      const { store } = setup(["555666", "777888", "999000"]);
+      const { member } = unwrap(await store.createStaff({ name: "Bruno", role: "waiter" }, manager));
+      const [deactivated, reset] = await Promise.all([
+        store.setStaffActive(member.id, false, manager),
+        store.resetStaffPin(member.id, manager),
+      ]);
+      expect(reset.ok && deactivated.ok).toBe(true);
+      expect(await store.getStaffMember(member.id)).toMatchObject({ active: false, pinVersion: 1 });
+      expect(errorOf(await store.verifyStaffPin(member.id, "777888"))).toBe("wrong_pin");
+    });
+
+    it("a equipe tem teto, contando quem foi desativado; remover abre vaga", async () => {
+      const { store } = setup();
+      const add = () => store.createStaff({ name: "Pessoa", role: "waiter" }, manager);
+      const { member } = unwrap(await add());
+      const total = unwrap(await store.listStaff("manager")).length;
+      for (let index = total; index < LIMITS.staffMembers; index += 1) unwrap(await add());
+      expect(errorOf(await add())).toBe("team_full");
+      unwrap(await store.setStaffActive(member.id, false, manager));
+      expect(errorOf(await add())).toBe("team_full");
+      unwrap(await store.removeStaff(member.id, manager));
+      unwrap(await add());
     });
 
     it("remove de vez quem já foi desativado, e só essa pessoa", async () => {

@@ -82,6 +82,30 @@ describe("TeamPanel", () => {
     expect(screen.queryByRole("button", { name: "Desativar Dona" })).not.toBeInTheDocument();
   });
 
+  it("ao trocar o próprio PIN, diz qual aparelho continua com os avisos; no de outra pessoa, não", async () => {
+    team = [member("ana", "Ana", "waiter"), member("eu", "Dona", "manager")];
+    const spy = mockApi();
+    vi.stubGlobal("PushManager", class {});
+    vi.stubGlobal("Notification", class {});
+    const pushManager = { getSubscription: async () => ({ endpoint: "https://push.example/aqui" }) };
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { getRegistration: async () => ({ pushManager }) },
+    });
+    try {
+      render(<TeamPanel meId="eu" />);
+      for (const name of ["Dona", "Ana"]) {
+        await userEvent.click(await screen.findByRole("button", { name: `Novo PIN para ${name}` }));
+        await screen.findByRole("status", { name: `PIN de ${name}` });
+      }
+      const sent = spy.mock.calls.filter(([url]) => String(url).includes("/pin")).map(([, init]) => JSON.parse(String(init?.body)));
+      expect(sent).toEqual([{ endpoint: "https://push.example/aqui" }, {}]);
+    } finally {
+      Reflect.deleteProperty(navigator, "serviceWorker");
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("mostra quem errou o PIN e destrava sem trocar o PIN", async () => {
     team = [
       member("ana", "Ana", "waiter", { failedPinAttempts: 5 }),

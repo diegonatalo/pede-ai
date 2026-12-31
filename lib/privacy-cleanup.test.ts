@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe("runPrivacyCleanup", () => {
-  it("anonimiza as mesas fechadas e as esquecidas abertas há 30 dias e apaga contagens velhas", async () => {
+  it("anonimiza as mesas fechadas há 30 dias e o que foi escrito há 30 dias nas abertas e apaga contagens velhas", async () => {
     const d = deps();
     expect(await runPrivacyCleanup(d, NOW)).toEqual({
       retentionDays: 30,
@@ -36,7 +36,7 @@ describe("runPrivacyCleanup", () => {
       anonymizedTabs: 3,
       prunedRateLimits: 5,
     });
-    expect(d.registry.anonymizeExpired).toHaveBeenCalledWith({ closedBefore: CUTOFF, openedBefore: CUTOFF });
+    expect(d.registry.anonymizeExpired).toHaveBeenCalledWith({ closedBefore: CUTOFF, writtenBefore: CUTOFF });
     expect(d.limiter.prune).toHaveBeenCalledWith(NOW.getTime() - RATE_LIMIT_KEEP_MS);
     expect(d.purgeAuth).toHaveBeenCalledWith(NOW.getTime());
   });

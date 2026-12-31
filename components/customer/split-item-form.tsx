@@ -6,20 +6,23 @@ import { useApi } from "@/hooks/use-restaurant";
 import { allocateCents, itemTotal } from "@/lib/billing";
 import { formatCents } from "@/lib/money";
 import { MAX_PARTS, draftFromItem, draftToShares, setParts, splittableTabs } from "@/lib/split";
-import type { CustomerTab } from "@/lib/views";
-import type { OrderItem } from "@/types/domain";
+import type { OrderItem, Tab } from "@/types/domain";
 
 type Props = {
   item: OrderItem;
-  tabs: CustomerTab[];
+  /** Comandas da mesa; `mine` marca a do celular (na tela da equipe, nenhuma). */
+  tabs: (Pick<Tab, "id" | "customerName" | "status"> & { mine?: boolean })[];
+  /** Rota da equipe: quem usa a tela pode também passar o item inteiro para outra comanda. */
+  staffPath?: string;
   onDone: (saved: boolean) => void;
 };
 
 /**
  * Divide um item entre comandas da mesa. Cada comanda marcada entra com 1 parte;
- * mais partes servem para quem comeu mais (ex.: o casal fica com 2 de 3).
+ * mais partes servem para quem comeu mais (ex.: o casal fica com 2 de 3). Serve ao cliente, na
+ * conta dele, e à equipe, em "Ver comanda" (com `staffPath`).
  */
-export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
+export const SplitItemForm = ({ item, tabs, staffPath, onDone }: Props) => {
   const apiRequest = useApi();
   const keepsMineId = useId();
   const options = splittableTabs(tabs);
@@ -55,15 +58,22 @@ export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
     if (blocked) return;
     setSaving(true);
     setMessage("");
-    const response = await apiRequest(`/api/customer/items/${item.id}/shares`, { method: "POST", body: { shares } });
+    const response = await apiRequest(staffPath ?? `/api/customer/items/${item.id}/shares`, { method: "POST", body: { shares } });
     setSaving(false);
     if (response.ok) onDone(true);
     else setMessage(response.message);
   };
 
   return (
-    <fieldset className="mt-3 flex flex-col gap-3 rounded-xl border border-border p-3">
-      <legend className="px-1 text-sm font-semibold">Dividir {item.nameSnapshot} com…</legend>
+    <fieldset className="mt-3 flex min-w-0 flex-col gap-3 rounded-xl border border-border p-3">
+      <legend className="px-1 text-sm font-semibold">
+        {staffPath ? `Com quem fica ${item.nameSnapshot}?` : `Dividir ${item.nameSnapshot} com…`}
+      </legend>
+      {staffPath && (
+        <p className="text-sm text-muted">
+          Marque quem divide. Para passar o item inteiro, deixe marcada só a comanda que fica com ele.
+        </p>
+      )}
       <ul className="flex flex-col gap-2">
         {options.map((tab, index) => {
           const parts = draft[tab.id] ?? 0;
@@ -89,7 +99,7 @@ export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
                 <span>{name}</span>
               </label>
               {parts > 0 && (
-                <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
                   <button
                     type="button"
                     className={`${BUTTON.icon} size-9`}
@@ -128,7 +138,9 @@ export const SplitItemForm = ({ item, tabs, onDone }: Props) => {
       </p>
       {options.length === 1 && (
         <p className="text-sm text-muted">
-          Só há uma comanda na mesa. Quem está sem celular pode ganhar uma em “+ Nova comanda”, no topo da tela.
+          {staffPath
+            ? "Só há uma comanda em aberto na mesa. Abra outra para dividir ou passar o item."
+            : "Só há uma comanda na mesa. Quem está sem celular pode ganhar uma em “+ Nova comanda”, no topo da tela."}
         </p>
       )}
       {shares.length === 0 && <p className="text-sm text-muted">Marque pelo menos uma comanda.</p>}

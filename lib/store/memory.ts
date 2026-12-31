@@ -121,9 +121,11 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
     async getRestaurant() {
       return structuredClone(state().restaurant);
     },
-    async saveRestaurant(next, event) {
-      state().restaurant = structuredClone(next);
+    async saveRestaurant(changes, event) {
+      const current = state();
+      current.restaurant = { ...current.restaurant, ...changes };
       push(event);
+      return structuredClone(current.restaurant);
     },
     async listTables() {
       return structuredClone(state().tables);
@@ -189,6 +191,18 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
           return record.session.status === "open" || (opened >= sinceMs && opened < untilMs);
         }),
       );
+    },
+
+    async listSessionIds({ since, until }) {
+      const untilMs = until ? Date.parse(until) : Number.POSITIVE_INFINITY;
+      return [...state().sessions.values()]
+        .filter(({ session }) => Date.parse(session.openedAt) >= Date.parse(since) && Date.parse(session.openedAt) < untilMs)
+        .map(({ session }) => session.id);
+    },
+
+    async loadSessions(sessionIds) {
+      const wanted = new Set(sessionIds);
+      return structuredClone([...state().sessions.values()].filter(({ session }) => wanted.has(session.id)));
     },
 
     async prepStats({ since, sessionsSince, timeZone }) {
@@ -278,18 +292,21 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       return true;
     },
 
-    async updateStaff(member, key, event) {
+    async updateStaff(staffId, { active, pinKey: key }, event) {
       const current = state();
-      if (key !== null && current.staff.some((entry) => entry.pinKey === key && entry.member.id !== member.id)) return false;
+      if (key !== undefined && current.staff.some((entry) => entry.pinKey === key && entry.member.id !== staffId)) return false;
       current.staff = current.staff.map((entry) =>
-        entry.member.id === member.id
+        entry.member.id === staffId
           ? {
               ...entry,
-              // PIN novo sobe a versão a partir da gravada, não da cópia que o engine leu.
-              member: { ...structuredClone(member), pinVersion: entry.member.pinVersion + (key === null ? 0 : 1) },
+              member: {
+                ...entry.member,
+                ...(active !== undefined && { active }),
+                pinVersion: entry.member.pinVersion + (key === undefined ? 0 : 1),
+              },
               pinKey: key ?? entry.pinKey,
               // PIN novo também destrava: o gerente tem como tirar a pessoa de um bloqueio.
-              guard: key === null ? entry.guard : { failedAttempts: 0 },
+              guard: key === undefined ? entry.guard : { failedAttempts: 0 },
             }
           : entry,
       );
@@ -355,22 +372,25 @@ export const createMemoryRegistry = (world: MemoryWorld): RestaurantRegistry => 
     async remove(restaurantId) {
       world.restaurants.delete(restaurantId);
     },
-    async anonymizeExpired({ closedBefore, openedBefore }) {
+    async anonymizeExpired({ closedBefore, writtenBefore }) {
       let changed = 0;
       for (const state of world.restaurants.values()) {
         for (const record of state.sessions.values()) {
-          const { status, closedAt, openedAt } = record.session;
-          const expired =
-            status === "closed" ? closedAt !== undefined && closedAt < closedBefore : openedAt < openedBefore;
-          if (!expired) continue;
+          const { status, closedAt } = record.session;
+          // mesa aberta: conta a idade de cada dado; quem chegou ontem numa mesa aberta há meses fica
+          const expired = (writtenAt: string | undefined) =>
+            status === "closed"
+              ? closedAt !== undefined && closedAt < closedBefore
+              : writtenAt !== undefined && writtenAt < writtenBefore;
+          const orderedAt = new Map(record.orders.map((order) => [order.id, order.createdAt]));
           for (const tab of record.tabs) {
-            if (tab.customerName !== ANONYMOUS_NAME) {
+            if (expired(tab.createdAt) && tab.customerName !== ANONYMOUS_NAME) {
               tab.customerName = ANONYMOUS_NAME;
               changed += 1;
             }
           }
-          for (const item of record.items) delete item.note;
-          for (const call of record.calls) delete call.message;
+          for (const item of record.items) if (expired(orderedAt.get(item.orderId))) delete item.note;
+          for (const call of record.calls) if (expired(call.createdAt)) delete call.message;
         }
       }
       return changed;
@@ -452,9 +472,10 @@ export const createMemoryPushStore = (): PushStore => {
     async remove(endpoint, restaurantId) {
       if (records.get(endpoint)?.restaurantId === restaurantId) records.delete(endpoint);
     },
-    async removeForStaff(staffId, restaurantId) {
+    async removeForStaff(staffId, restaurantId, keepEndpoint) {
       for (const [endpoint, record] of records) {
-        if (record.staffId === staffId && record.restaurantId === restaurantId) records.delete(endpoint);
+        const own = record.staffId === staffId && record.restaurantId === restaurantId;
+        if (own && endpoint !== keepEndpoint) records.delete(endpoint);
       }
     },
     async listForRestaurant(restaurantId) {

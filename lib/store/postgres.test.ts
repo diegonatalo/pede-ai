@@ -284,7 +284,7 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
         for each row execute function pede_ai_test_slow_event()`);
       try {
         const at = "2026-11-18T20:00:00.000Z";
-        const slow = repo.saveRestaurant(await store.getRestaurant(), { type: "restaurant_updated", at, actor: "manager", entityId: "lenta" });
+        const slow = repo.saveRestaurant({ serviceFeePercent: 11 }, { type: "restaurant_updated", at, actor: "manager", entityId: "lenta" });
         await new Promise((resolve) => setTimeout(resolve, 300));
         const opened = await store.openSession("mesa-2", "123456", "waiter");
         if (!opened.ok) throw new Error(opened.error);

@@ -5,7 +5,7 @@ import { RETENTION_DAYS } from "@/lib/privacy";
 import { PRIVACY_EMAIL } from "@/lib/site";
 
 /** Data da última mudança desta política (`AAAA-MM-DD`). */
-const UPDATED_AT = "2026-12-24";
+const UPDATED_AT = "2026-12-31";
 
 const AccountLink = () => (
   <Link href="/conta" className={linkClass}>
@@ -41,7 +41,7 @@ const DataList = ({ label, rows }: { label: string; rows: [string, string, strin
   </ul>
 );
 
-const RETENTION = `${RETENTION_DAYS} dias depois que a mesa fecha (ou ${RETENTION_DAYS} dias depois que ela abriu, se ninguém fechar); depois o nome vira "Cliente" e o resto é apagado`;
+const RETENTION = `${RETENTION_DAYS} dias depois que a mesa fecha (ou, se ninguém fechar a mesa, ${RETENTION_DAYS} dias depois de cada um ser escrito); depois o nome vira "Cliente" e o resto é apagado`;
 
 /** Política de privacidade em linguagem simples (LGPD). */
 export const PrivacyPage = () => (
@@ -157,7 +157,7 @@ export const PrivacyPage = () => (
                   "Endereço de avisos no celular de quem ativou os avisos",
                   "avisar a equipe de pedidos e chamados",
                   "legítimo interesse do restaurante (art. 7º, IX)",
-                  "até desativar os avisos, sair da tela do garçom, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído",
+                  "até desativar os avisos, sair da tela do garçom, trocar o PIN, o dono sair de todos os aparelhos, a pessoa ser desativada ou removida da equipe, ou o restaurante ser excluído; 12 horas depois de a pessoa entrar, os avisos param até ela entrar de novo",
                 ],
               ]}
             />
@@ -202,7 +202,9 @@ export const PrivacyPage = () => (
             número de tentativas ou consultas e o início da janela. As contagens cuja janela começou há mais de um dia são apagadas
             automaticamente. Além disso, sem IP, o cadastro de cada pessoa da equipe guarda quantos PINs errados seguidos
             houve no nome dela, só para o gerente ver: esse número não trava o login e volta a zero quando ela acerta o
-            PIN ou o gerente a destrava ou gera um PIN novo.
+            PIN ou o gerente a destrava ou gera um PIN novo. Também contamos quantas mudanças
+            são feitas por minuto, pelo código interno da conta, da pessoa da equipe ou da comanda, sem nome nem IP:
+            essas contagens são apagadas no mesmo prazo.
           </p>
         ),
       },

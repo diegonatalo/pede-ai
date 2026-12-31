@@ -33,48 +33,55 @@ export type TabRow = {
 
 const NO_CHARGE = { serviceFeePercent: 0, couvertCents: 0 };
 
-/** Linhas para a planilha, a partir das mesas do período (mais antigas primeiro). */
-export const reportRows = (
-  sessions: SessionSnapshot[],
-  restaurant: Pick<Restaurant, "serviceFeePercent" | "couvertCents">,
-): { items: ItemRow[]; tabs: TabRow[] } => {
-  const items: ItemRow[] = [];
-  const tabs: TabRow[] = [];
-  for (const { session, table, tabs: sessionTabs, orders, items: sessionItems } of sessions) {
-    const orderOf = new Map(orders.map((order) => [order.id, order]));
-    const tabName = new Map(sessionTabs.map((tab) => [tab.id, tab.customerName]));
-    for (const item of sessionItems) {
-      const order = orderOf.get(item.orderId);
-      items.push({
-        orderedAt: order?.createdAt ?? session.openedAt,
-        table: table.label,
-        tab: (order && tabName.get(order.tabId)) ?? "",
-        item: item.nameSnapshot,
-        station: STATION_LABEL[item.station],
-        quantity: item.quantity,
-        unitPriceCents: item.unitPriceCents,
-        totalCents: item.status === "canceled" ? 0 : item.unitPriceCents * item.quantity,
-        status: ITEM_STATUS_LABEL[item.status],
-        cancelReason: item.status === "canceled" ? cancellationLabel(item.cancellation) : "",
-      });
-    }
-    for (const tab of sessionTabs) {
-      // Comanda cancelada não cobra nada, nem o couvert.
-      const bill = computeTabBill(tab, sessionItems, tab.status === "canceled" ? NO_CHARGE : restaurant);
-      tabs.push({
-        openedAt: session.openedAt,
-        table: table.label,
-        tab: tab.customerName,
-        people: tab.peopleCount,
-        status: TAB_STATUS_LABEL[tab.status],
-        itemsCents: bill.subtotalCents,
-        serviceFeeCents: bill.serviceFeeCents,
-        couvertCents: bill.couvertCents,
-        totalCents: bill.totalCents,
-      });
-    }
-  }
-  items.sort((a, b) => a.orderedAt.localeCompare(b.orderedAt));
-  tabs.sort((a, b) => a.openedAt.localeCompare(b.openedAt));
-  return { items, tabs };
+/** Planilhas do relatório: uma linha por item, ou uma por comanda. */
+export type SheetRows = { items: ItemRow; tabs: TabRow };
+export type SheetKind = keyof SheetRows;
+
+const itemRows = ({ session, table, tabs, orders, items }: SessionSnapshot): ItemRow[] => {
+  const orderOf = new Map(orders.map((order) => [order.id, order]));
+  const tabName = new Map(tabs.map((tab) => [tab.id, tab.customerName]));
+  return items.map((item) => {
+    const order = orderOf.get(item.orderId);
+    return {
+      orderedAt: order?.createdAt ?? session.openedAt,
+      table: table.label,
+      tab: (order && tabName.get(order.tabId)) ?? "",
+      item: item.nameSnapshot,
+      station: STATION_LABEL[item.station],
+      quantity: item.quantity,
+      unitPriceCents: item.unitPriceCents,
+      totalCents: item.status === "canceled" ? 0 : item.unitPriceCents * item.quantity,
+      status: ITEM_STATUS_LABEL[item.status],
+      cancelReason: item.status === "canceled" ? cancellationLabel(item.cancellation) : "",
+    };
+  });
 };
+
+type Fees = Pick<Restaurant, "serviceFeePercent" | "couvertCents">;
+
+const tabRows = ({ session, table, tabs, items }: SessionSnapshot, restaurant: Fees): TabRow[] =>
+  tabs.map((tab) => {
+    // Comanda cancelada não cobra nada, nem o couvert.
+    const bill = computeTabBill(tab, items, tab.status === "canceled" ? NO_CHARGE : restaurant);
+    return {
+      openedAt: session.openedAt,
+      table: table.label,
+      tab: tab.customerName,
+      people: tab.peopleCount,
+      status: TAB_STATUS_LABEL[tab.status],
+      itemsCents: bill.subtotalCents,
+      serviceFeeCents: bill.serviceFeeCents,
+      couvertCents: bill.couvertCents,
+      totalCents: bill.totalCents,
+    };
+  });
+
+/** Linhas de uma planilha para as mesas dadas, na ordem delas. */
+export const sheetRows = (kind: SheetKind, sessions: SessionSnapshot[], restaurant: Fees): (ItemRow | TabRow)[] =>
+  sessions.flatMap((session): (ItemRow | TabRow)[] => (kind === "items" ? itemRows(session) : tabRows(session, restaurant)));
+
+const timeOf = (row: ItemRow | TabRow) => ("orderedAt" in row ? row.orderedAt : row.openedAt);
+
+/** Das mais antigas para as mais novas: mesas diferentes pedem ao mesmo tempo. */
+export const sortRows = <Row extends ItemRow | TabRow>(rows: Row[]): Row[] =>
+  [...rows].sort((a, b) => timeOf(a).localeCompare(timeOf(b)));

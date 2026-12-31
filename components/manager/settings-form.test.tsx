@@ -41,10 +41,50 @@ describe("SettingsForm", () => {
     expect(url).toBe("/api/staff/restaurant?role=manager");
     expect(init).toMatchObject({ method: "PATCH" });
     expect(init?.body).toBe(
-      JSON.stringify({ name: "Cantina Pede Aí", serviceFeePercent: 12, couvertCents: 1500, requireFirstOrderApproval: false }),
+      JSON.stringify({ serviceFeePercent: 12, couvertCents: 1500, requireFirstOrderApproval: false }),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Ajustes salvos.");
+    expect(await screen.findByText("Ajustes salvos.")).toHaveAttribute("role", "status");
     expect(onSaved).toHaveBeenCalledOnce();
+  });
+
+  it("depois de salvar, a mensagem e o foco continuam, com os valores relidos", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+    const form = (restaurant: typeof RESTAURANT) => <SettingsForm restaurant={restaurant} onSaved={onSaved} />;
+    const onSaved = vi.fn(async () => rerender(form({ ...RESTAURANT, serviceFeePercent: 12, couvertCents: 900 })));
+    const { rerender } = render(form(RESTAURANT));
+    const button = screen.getByRole("button", { name: "Salvar ajustes" });
+    const fee = screen.getByLabelText("Taxa de serviço (%)");
+    await userEvent.clear(fee);
+    await userEvent.type(fee, "12");
+    await userEvent.click(button);
+    expect(await screen.findByText("Ajustes salvos.")).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    // o couvert que outra pessoa mudou enquanto isso aparece, sem ter sido regravado
+    expect(screen.getByLabelText("Couvert por pessoa (R$)")).toHaveValue("9,00");
+    expect(fee).toHaveValue("12");
+  });
+
+  it("uma mudança de outra pessoa não apaga o que está sendo digitado", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+    const onSaved = vi.fn(async () => {});
+    const { rerender } = render(<SettingsForm restaurant={RESTAURANT} onSaved={onSaved} />);
+    const name = screen.getByLabelText("Nome do restaurante");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Cantina Nova");
+    rerender(<SettingsForm restaurant={{ ...RESTAURANT, serviceFeePercent: 13 }} onSaved={onSaved} />);
+    expect(name).toHaveValue("Cantina Nova");
+    expect(name).toHaveFocus();
+    expect(screen.getByLabelText("Taxa de serviço (%)")).toHaveValue("13");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
+    expect(spy.mock.calls[0][1]?.body).toBe(JSON.stringify({ name: "Cantina Nova" }));
+  });
+
+  it("sem mudança, não chama a API", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    render(<SettingsForm restaurant={RESTAURANT} onSaved={vi.fn(async () => {})} />);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
+    expect(screen.getByText(/^Nada mudou/)).toHaveAttribute("role", "status");
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("recusa taxa acima do limite e couvert inválido sem chamar a API", async () => {

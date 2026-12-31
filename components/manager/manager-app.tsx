@@ -108,7 +108,7 @@ export const ManagerApp = () => {
               {occupied} de {board.length} mesas ocupadas
               {billRequested > 0 && ` · ${billRequested} pedindo a conta`}
             </p>
-            <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} role="manager" menu={data.menu} order={order} />
+            <TablesPanel board={board} busy={busy} run={(key, path, body) => void run(key, path, body)} refresh={refresh} role="manager" menu={data.menu} order={order} />
           </div>
         )}
         {section === "report" && <ReportSection lastSeq={data.lastSeq} />}
@@ -137,8 +137,6 @@ export const ManagerApp = () => {
                 </p>
               </div>
               <MapEditor
-                // Recomeça do que está salvo quando o mapa ou as mesas mudam no servidor.
-                key={JSON.stringify([data.mapSpots, data.tables.map((table) => table.id)])}
                 tables={data.tables}
                 spots={data.mapSpots}
                 busy={busy === "mapa"}
@@ -150,8 +148,6 @@ export const ManagerApp = () => {
                 Restaurante, taxa e couvert
               </h2>
               <SettingsForm
-                // Recria o formulário só quando a configuração muda (não a cada pedido, o que apagaria o que está sendo digitado).
-                key={`${data.restaurant.name}-${data.restaurant.serviceFeePercent}-${data.restaurant.couvertCents}-${data.restaurant.requireFirstOrderApproval}`}
                 restaurant={data.restaurant}
                 onSaved={refresh}
               />

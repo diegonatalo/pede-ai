@@ -159,6 +159,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expect(page.getByRole("group", { name: /^Por que cancelar/ })).toHaveCount(2);
         await check(page, /^Garçom/, colorScheme);
       });
+      await test.step("garçom: dividir ou passar um item", async () => {
+        await page.getByRole("button", { name: "Dividir ou passar: Chope de Lia (Mesa 3)" }).click();
+        await expect(page.getByRole("checkbox", { name: "Lia" })).toBeFocused();
+        await check(page, /^Garçom/, colorScheme);
+      });
       await test.step("garçom: abrir comanda", async () => {
         await page.getByRole("button", { name: "Abrir comanda na Mesa 3" }).click();
         await expect(page.getByLabel("Nome da pessoa")).toBeFocused();

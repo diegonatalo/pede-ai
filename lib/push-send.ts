@@ -1,4 +1,5 @@
 import { sendNotification } from "web-push";
+import { IDENTITY_TTL_MS } from "@/lib/api/identity";
 import type { PushMessage, PushStore } from "@/lib/push";
 import { SITE_URL } from "@/lib/site";
 import type { Store } from "@/types/store";
@@ -30,7 +31,8 @@ export const pushOptions = (config: VapidConfig, message: PushMessage) => ({
 
 /**
  * Manda o aviso para todos os aparelhos da equipe inscritos no restaurante. Tira da lista quem
- * foi desativado e os aparelhos que o serviço de push diz que não existem mais (404/410).
+ * foi desativado e os aparelhos que o serviço de push diz que não existem mais (404/410). Com o
+ * acesso vencido, o aparelho fica sem avisos até a pessoa entrar de novo (`checkPush` renova).
  */
 export const sendToStaff = async ({
   restaurantId,
@@ -39,6 +41,7 @@ export const sendToStaff = async ({
   message,
   config,
   send = sendNotification,
+  now = Date.now(),
 }: {
   restaurantId: string;
   store: Pick<Store, "getStaffMember">;
@@ -46,8 +49,11 @@ export const sendToStaff = async ({
   message: PushMessage;
   config: VapidConfig;
   send?: Send;
+  now?: number;
 }) => {
-  const subscriptions = await pushStore.listForRestaurant(restaurantId);
+  const subscriptions = (await pushStore.listForRestaurant(restaurantId)).filter(
+    ({ createdAt }) => now < Date.parse(createdAt) + IDENTITY_TTL_MS,
+  );
   let delivered = 0;
   await Promise.all(
     subscriptions.map(async (subscription) => {

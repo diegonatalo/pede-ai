@@ -51,8 +51,8 @@ const menu = { categories: MENU_CATEGORIES, items: MENU_ITEMS };
 const refresh = async () => {};
 
 /** O salão com o lançamento de pedidos de verdade, como nas telas do garçom e do gerente. */
-const Panel = (props: Omit<ComponentProps<typeof TablesPanel>, "menu" | "order">) => (
-  <TablesPanel {...props} menu={menu} order={useStaffOrder(props.role ?? "waiter", refresh)} />
+const Panel = (props: Omit<ComponentProps<typeof TablesPanel>, "menu" | "order" | "refresh"> & { refresh?: () => Promise<void> }) => (
+  <TablesPanel refresh={refresh} {...props} menu={menu} order={useStaffOrder(props.role ?? "waiter", refresh)} />
 );
 
 beforeEach(() => {
@@ -182,8 +182,83 @@ describe("TablesPanel", () => {
       render(<Panel board={shared} busy={null} run={vi.fn()} role="manager" />);
       await userEvent.click(screen.getByRole("button", { name: "Ver comanda de Bia (Mesa 1)" }));
       expect(screen.getByText("Parte de 2× Chope")).toBeInTheDocument();
-      expect(screen.getByText(/antes refaça a divisão/)).toBeInTheDocument();
+      expect(screen.getByText(/antes deixe o item dividido só com quem pediu/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Cancelar/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("dividir ou passar um item", () => {
+    const bia = { ...ana("open"), id: "bia", customerName: "Bia" };
+    const withShares = (shares: { tabId: string; parts: number }[], tabs = [ana("open"), bia]) => {
+      const base = snapshot(tabs);
+      return tableBoard(TABLES.slice(0, 1), [{ ...base, items: [{ ...base.items[0], shares }] }], RESTAURANT, {});
+    };
+    const own = [{ tabId: "ana", parts: 1 }];
+    const split = (name = "Ana") => ({ name: `Dividir ou passar: Chope de ${name} (Mesa 1)` });
+    const view = (name = "Ana") => userEvent.click(screen.getByRole("button", { name: `Ver comanda de ${name} (Mesa 1)` }));
+
+    it("o garçom passa o item inteiro para outra comanda, relê a tela e volta ao botão", async () => {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+      const passed = withShares([{ tabId: "bia", parts: 1 }]);
+      const reload = vi.fn(async () => rerender(<Panel board={passed} busy={null} run={vi.fn()} refresh={reload} />));
+      const { rerender } = render(<Panel board={withShares(own)} busy={null} run={vi.fn()} refresh={reload} />);
+      await view();
+      await userEvent.click(screen.getByRole("button", split()));
+      expect(screen.getByRole("checkbox", { name: "Ana" })).toHaveFocus();
+      expect(screen.getByText(/deixe marcada só a comanda que fica com ele/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Bia" }));
+      await userEvent.click(screen.getByRole("checkbox", { name: "Ana" }));
+      await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+
+      expect(await screen.findByText("Divisão salva.")).toHaveAttribute("role", "status");
+      expect(spy).toHaveBeenCalledExactlyOnceWith(
+        "/api/staff/items/i1/shares?role=waiter",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ shares: [{ tabId: "bia", parts: 1 }] }) }),
+      );
+      expect(reload).toHaveBeenCalledOnce();
+      expect(screen.getByText(/passado para Bia/)).toBeInTheDocument();
+      expect(screen.getByRole("button", split())).toHaveFocus();
+    });
+
+    it("também pela comanda que recebeu o item; quando ele sai dela, o foco volta a “Ver comanda”", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+      const reload = vi.fn(async () => rerender(<Panel board={withShares(own)} busy={null} run={vi.fn()} refresh={reload} role="manager" />));
+      const both = withShares([...own, { tabId: "bia", parts: 1 }]);
+      const { rerender } = render(<Panel board={both} busy={null} run={vi.fn()} refresh={reload} role="manager" />);
+      await view("Bia");
+      await userEvent.click(screen.getByRole("button", split("Bia")));
+      await userEvent.click(screen.getByRole("checkbox", { name: "Bia" }));
+      await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+      await screen.findByText("Divisão salva.");
+      expect(screen.queryByText("Parte de 2× Chope")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Ver comanda de Bia (Mesa 1)" })).toHaveFocus();
+    });
+
+    it("mostra o erro no formulário, e cancelar devolve o foco", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({ error: "split_paid", message: "Parte deste item já foi paga." }, { status: 409 }),
+      );
+      render(<Panel board={withShares(own)} busy={null} run={vi.fn()} />);
+      await view();
+      await userEvent.click(screen.getByRole("button", split()));
+      await userEvent.click(screen.getByRole("button", { name: "Salvar divisão" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Parte deste item já foi paga.");
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.getByRole("button", split())).toHaveFocus();
+    });
+
+    it("não oferece com uma comanda só, com parte paga nem em item cancelado", async () => {
+      const { rerender } = render(<Panel board={withShares(own, [ana("open")])} busy={null} run={vi.fn()} />);
+      await view();
+      expect(screen.queryByRole("button", split())).not.toBeInTheDocument();
+      const caio = { ...bia, id: "caio", customerName: "Caio" };
+      const paid = withShares([...own, { tabId: "bia", parts: 1 }], [ana("open"), { ...bia, status: "paid" }, caio]);
+      rerender(<Panel board={paid} busy={null} run={vi.fn()} />);
+      expect(screen.queryByRole("button", split())).not.toBeInTheDocument();
+      const [canceled] = withShares(own);
+      canceled.session!.items[0].status = "canceled";
+      rerender(<Panel board={[canceled]} busy={null} run={vi.fn()} />);
+      expect(screen.queryByRole("button", split())).not.toBeInTheDocument();
     });
   });
 

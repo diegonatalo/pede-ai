@@ -25,6 +25,8 @@ export type ApiError =
 export type ApiResult = {
   status: number;
   body: unknown;
+  /** JSON já em pedaços, no lugar de `body`: o que é grande sai aos poucos, sem ficar inteiro na memória. */
+  stream?: AsyncIterable<string>;
   customer?: CustomerIdentity | null;
   staff?: StaffIdentity | null;
 };
@@ -56,6 +58,7 @@ const STATUS: Record<ApiError, number> = {
   split_paid: 409,
   cancel_paid: 409,
   tab_shared: 409,
+  team_full: 409,
   item_unavailable: 409,
   cannot_close: 409,
   items_undelivered: 409,
@@ -111,7 +114,8 @@ export const ERROR_MESSAGES: Record<ApiError, string> = {
   split_paid: "Parte deste item já foi paga, então a divisão dele não muda mais.",
   cancel_paid: "Este item já foi pago, inteiro ou em parte. Para cancelar, fale com o garçom.",
   tab_shared:
-    "Esta comanda divide um item com outra. Peça a quem pediu para refazer a divisão na Conta, ou cancele o item, e depois cancele a comanda.",
+    "Esta comanda divide um item com outra. Em “Ver comanda”, deixe o item só com quem pediu ou cancele o item, e depois cancele a comanda.",
+  team_full: `A equipe chegou ao limite de ${LIMITS.staffMembers} pessoas. Desative e remova quem já saiu antes de cadastrar outra.`,
   item_unavailable: "Um dos itens acabou de esgotar.",
   cannot_close: "Ainda há comandas sem pagar.",
   items_undelivered: "Ainda há itens que não chegaram à mesa. Confira quantos faltam e confirme antes de fechar.",
@@ -166,6 +170,19 @@ export const success = (body: unknown, extra: Partial<ApiResult> = {}): ApiResul
   body,
   ...extra,
 });
+
+/** Resposta grande: o texto do JSON, gerado aos poucos (o limite de tamanho da hospedagem é da resposta inteira). */
+export const streamed = (stream: AsyncIterable<string>): ApiResult => ({ status: 200, body: null, stream });
+
+/** Os itens de uma lista JSON (sem os colchetes), um pedaço por lote. */
+export const jsonItems = async function* <T>(batches: AsyncIterable<T[]>) {
+  let first = true;
+  for await (const batch of batches) {
+    if (batch.length === 0) continue;
+    yield (first ? "" : ",") + batch.map((entry) => JSON.stringify(entry)).join(",");
+    first = false;
+  }
+};
 
 /** Converte o resultado do store: valor vira 200, erro vira o status correspondente. */
 export const fromResult = <T>(

@@ -82,6 +82,7 @@ export type StoreError =
   | "cancel_paid"
   /** Comanda que divide um item com outra: refaz a divisão (ou cancela o item) antes de cancelar. */
   | "tab_shared"
+  | "team_full"
   | SharesError;
 
 /** Falha de uma operação. Nos bloqueios, `retryAt` diz quando dá para tentar de novo (ms). */
@@ -185,6 +186,11 @@ export type Store = {
    */
   listSessionsSince(since: IsoDateTime, actor: Actor, until?: IsoDateTime): Promise<Result<SessionSnapshot[]>>;
   /**
+   * As mesas abertas no período (só elas), em lotes, da mais antiga para a mais nova: para arquivos
+   * grandes, que não cabem de uma vez na memória. Só o gerente.
+   */
+  streamSessions(period: SessionPeriod, actor: Actor): Result<AsyncIterable<SessionSnapshot[]>>;
+  /**
    * Tempos de preparo (p50/p90) por item, estação e hora do dia, dos últimos `PREP_WINDOW_DAYS`
    * dias (lib/prep-stats.ts). Só números agregados, sem dados de ninguém: quem chama decide quem vê.
    */
@@ -287,6 +293,9 @@ export type Store = {
   getFeed(afterSeq: number, sessionId?: string): Promise<FeedStatus>;
 };
 
+/** Mesas abertas a partir de `since` e, se houver, antes de `until`. */
+export type SessionPeriod = { since: IsoDateTime; until?: IsoDateTime };
+
 /** `sessionOpen`: a mesa pedida existe neste restaurante e está aberta (sempre `false` sem mesa). */
 export type FeedStatus = { changed: boolean; lastSeq: number; sessionOpen: boolean };
 
@@ -333,7 +342,11 @@ export type SessionRef = { openAtTable: string } | { tabId: string } | { itemId:
  */
 export type Repository = {
   getRestaurant(): Promise<Restaurant>;
-  saveRestaurant(restaurant: Restaurant, event: NewEvent): Promise<void>;
+  /**
+   * Grava só os ajustes dados e devolve o restaurante como ficou: duas pessoas mudando ajustes
+   * diferentes ao mesmo tempo não desfazem uma à outra.
+   */
+  saveRestaurant(changes: RestaurantSettings, event: NewEvent): Promise<Restaurant>;
   /** Todas as mesas, inclusive as arquivadas (o histórico precisa delas). */
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
@@ -357,6 +370,10 @@ export type Repository = {
   loadSession(sessionId: string): Promise<SessionRecord | null>;
   /** Mesas abertas, ou abertas e as criadas a partir de `since` e antes de `until` (ISO). */
   listSessions(filter: { since?: IsoDateTime; until?: IsoDateTime }): Promise<SessionRecord[]>;
+  /** Ids das mesas abertas no período, abertas ou já fechadas, na ordem em que foram criadas. */
+  listSessionIds(period: SessionPeriod): Promise<string[]>;
+  /** As mesas pedidas, na ordem em que foram criadas; as que não existem ficam de fora. */
+  loadSessions(sessionIds: string[]): Promise<SessionRecord[]>;
   /**
    * Tempos de preparo dos itens que ficaram prontos desde `since`, nas mesas abertas desde
    * `sessionsSince`, agregados sem carregar as mesas (no Postgres, a conta é feita no banco).
@@ -386,10 +403,10 @@ export type Repository = {
   /** Grava a pessoa nova. `false` se a chave do PIN já é de outra pessoa do restaurante. */
   insertStaff(member: StaffMember, pinKey: string, event: NewEvent): Promise<boolean>;
   /**
-   * Atualiza a pessoa; `pinKey` nulo mantém o PIN. Com PIN novo, a versão sobe e os erros e o
-   * bloqueio dela são zerados. `false` se o PIN novo já é de outra pessoa.
+   * Muda só o que veio: trocar o PIN não reativa quem acabou de ser desativado. Com PIN novo, a
+   * versão sobe e os erros e o bloqueio da pessoa são zerados. `false` se o PIN novo já é de outra.
    */
-  updateStaff(member: StaffMember, pinKey: string | null, event: NewEvent): Promise<boolean>;
+  updateStaff(staffId: string, changes: { active?: boolean; pinKey?: string }, event: NewEvent): Promise<boolean>;
   /** Sobe a versão do PIN sem trocar o PIN: os cookies de antes deixam de valer. */
   bumpStaffVersion(staffId: string, event: NewEvent): Promise<void>;
   /** Apaga a pessoa (nome, papel, chave do PIN e erros). Os eventos guardam só o id dela. */
@@ -402,8 +419,11 @@ export type Repository = {
   listStaffPinGuards(): Promise<StaffPinGuard[]>;
 };
 
-/** Prazos da rotina de privacidade (ISO): mesas fechadas antes de um, abertas antes do outro. */
-export type RetentionCutoffs = { closedBefore: IsoDateTime; openedBefore: IsoDateTime };
+/**
+ * Prazos da rotina de privacidade (ISO): mesas fechadas antes de `closedBefore`; nas que continuam
+ * abertas, cada nome, observação e recado escrito antes de `writtenBefore`.
+ */
+export type RetentionCutoffs = { closedBefore: IsoDateTime; writtenBefore: IsoDateTime };
 
 /** Restaurante no cadastro geral (sem os dados de dentro dele). */
 export type RestaurantRecord = { id: string; slug: string; name: string; ownerUserId: string | null };
@@ -420,9 +440,9 @@ export type RestaurantRegistry = {
   /** Apaga o restaurante e tudo dele (salão, cardápio, equipe, mesas, pedidos, eventos). Não tem volta. */
   remove(restaurantId: string): Promise<void>;
   /**
-   * LGPD: nas mesas fechadas antes de `closedBefore` e nas que continuam abertas desde antes de
-   * `openedBefore` (mesa esquecida aberta), em todos os restaurantes, troca o nome das comandas
-   * por "Cliente" e apaga observações e recados. Valores e horários ficam para os números.
+   * LGPD: em todos os restaurantes, nas mesas fechadas antes de `closedBefore`, troca o nome das
+   * comandas por "Cliente" e apaga observações e recados; nas que continuam abertas, só o que foi
+   * escrito antes de `writtenBefore`. Valores e horários ficam para os números.
    * Devolve quantas comandas mudaram.
    */
   anonymizeExpired(cutoffs: RetentionCutoffs): Promise<number>;

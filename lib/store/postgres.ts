@@ -145,6 +145,20 @@ const toSession = (row: typeof tableSessions.$inferSelect): TableSession => ({
   ...(row.closedAt !== null && { closedAt: row.closedAt }),
 });
 
+/**
+ * Linhas de cada mesa, na ordem em que vieram. Num relatório longo são milhares de mesas: procurar
+ * as de cada uma na lista inteira fazia o custo crescer com o quadrado do histórico.
+ */
+const bySession = <Row extends { sessionId: string }, T>(rows: Row[], convert: (row: Row) => T) => {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.sessionId);
+    if (group) group.push(convert(row));
+    else groups.set(row.sessionId, [convert(row)]);
+  }
+  return (sessionId: string) => groups.get(sessionId) ?? [];
+};
+
 const toSecret = (row: typeof tableSessions.$inferSelect): SessionSecret => ({ joinCode: row.joinCode });
 
 const toPaidBill = (row: typeof tabs.$inferSelect): PaidBill | undefined => {
@@ -327,13 +341,17 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       tx.select().from(orderItems).where(inArray(orderItems.sessionId, ids)).orderBy(asc(orderItems.n)),
       tx.select().from(waiterCalls).where(inArray(waiterCalls.sessionId, ids)).orderBy(asc(waiterCalls.n)),
     ] as const);
+    const tabsOf = bySession(tabRows, toTab);
+    const ordersOf = bySession(orderRows, toOrder);
+    const itemsOf = bySession(itemRows, toItem);
+    const callsOf = bySession(callRows, toCall);
     return sessionRows.map((row) => ({
       session: toSession(row),
       secret: toSecret(row),
-      tabs: tabRows.filter((entry) => entry.sessionId === row.id).map(toTab),
-      orders: orderRows.filter((entry) => entry.sessionId === row.id).map(toOrder),
-      items: itemRows.filter((entry) => entry.sessionId === row.id).map(toItem),
-      calls: callRows.filter((entry) => entry.sessionId === row.id).map(toCall),
+      tabs: tabsOf(row.id),
+      orders: ordersOf(row.id),
+      items: itemsOf(row.id),
+      calls: callsOf(row.id),
       version: row.version,
     }));
   };
@@ -344,11 +362,17 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return toRestaurant(row);
     },
 
-    async saveRestaurant(restaurant, event) {
-      await atomic(db, (tx) => [
-        tx.update(restaurants).set(restaurant).where(eq(restaurants.id, restaurantId)),
+    async saveRestaurant({ name, serviceFeePercent, couvertCents, requireFirstOrderApproval }, event) {
+      const [[row]] = await atomic(db, (tx) => [
+        tx
+          .update(restaurants)
+          // o que vem `undefined` fica fora do UPDATE
+          .set({ name, serviceFeePercent, couvertCents, requireFirstOrderApproval })
+          .where(eq(restaurants.id, restaurantId))
+          .returning(),
         ...appendEvent(tx, event),
       ] as const);
+      return toRestaurant(row);
     },
 
     // Sem cache: o gerente edita o salão, e cada instância da Vercel precisa ver a mudança.
@@ -498,6 +522,25 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
     async loadSession(sessionId) {
       const [record] = await loadRecords(eq(tableSessions.id, sessionId));
       return record ?? null;
+    },
+
+    async listSessionIds({ since, until }) {
+      const rows = await db
+        .select({ id: tableSessions.id })
+        .from(tableSessions)
+        .where(
+          and(
+            eq(tableSessions.restaurantId, restaurantId),
+            gte(tableSessions.openedAt, since),
+            until ? lt(tableSessions.openedAt, until) : undefined,
+          ),
+        )
+        .orderBy(asc(tableSessions.n));
+      return rows.map((row) => row.id);
+    },
+
+    async loadSessions(sessionIds) {
+      return sessionIds.length > 0 ? loadRecords(inArray(tableSessions.id, sessionIds)) : [];
     },
 
     async listSessions({ since, until }) {
@@ -763,25 +806,24 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       }
     },
 
-    async updateStaff(member, key, event) {
+    async updateStaff(staffId, { active, pinKey: key }, event) {
       try {
         await atomic(db, (tx) => [
           tx
             .update(staffMembers)
             .set({
-              name: member.name,
-              role: member.role,
-              active: member.active,
+              // o que vem `undefined` fica fora do UPDATE
+              active,
               // PIN novo sobe a versão no próprio UPDATE: os cookies com a versão anterior caem.
               // E zera os erros e o bloqueio: trocar o PIN também destrava a pessoa.
-              ...(key !== null && {
+              ...(key !== undefined && {
                 pinKey: key,
                 pinVersion: sql`${staffMembers.pinVersion} + 1`,
                 failedAttempts: 0,
                 lockedUntil: null,
               }),
             })
-            .where(and(eq(staffMembers.id, member.id), eq(staffMembers.restaurantId, restaurantId))),
+            .where(and(eq(staffMembers.id, staffId), eq(staffMembers.restaurantId, restaurantId))),
           ...appendEvent(tx, event),
         ] as const);
         return true;
@@ -897,28 +939,44 @@ export const createPostgresRegistry = ({
         tx.delete(restaurants).where(eq(restaurants.id, restaurantId)),
       ] as const);
     },
-    async anonymizeExpired({ closedBefore, openedBefore }) {
-      const old = db
+    async anonymizeExpired({ closedBefore, writtenBefore }) {
+      const closed = db
         .select({ id: tableSessions.id })
         .from(tableSessions)
-        .where(
-          or(
-            and(eq(tableSessions.status, "closed"), lt(tableSessions.closedAt, closedBefore)),
-            // mesa esquecida aberta: o prazo conta de quando ela abriu
-            and(eq(tableSessions.status, "open"), lt(tableSessions.openedAt, openedBefore)),
-          ),
-        );
+        .where(and(eq(tableSessions.status, "closed"), lt(tableSessions.closedAt, closedBefore)));
+      // mesa aberta: conta a idade de cada dado; quem chegou ontem numa mesa aberta há meses fica
+      const open = db.select({ id: tableSessions.id }).from(tableSessions).where(eq(tableSessions.status, "open"));
+      const oldOrders = db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(and(inArray(orders.sessionId, open), lt(orders.createdAt, writtenBefore)));
       const [renamed] = await atomic(db, (tx) => [
         tx
           .update(tabs)
           .set({ customerName: ANONYMOUS_NAME })
-          .where(and(inArray(tabs.sessionId, old), ne(tabs.customerName, ANONYMOUS_NAME)))
+          .where(
+            and(
+              ne(tabs.customerName, ANONYMOUS_NAME),
+              or(inArray(tabs.sessionId, closed), and(inArray(tabs.sessionId, open), lt(tabs.createdAt, writtenBefore))),
+            ),
+          )
           .returning({ id: tabs.id }),
-        tx.update(orderItems).set({ note: null }).where(and(inArray(orderItems.sessionId, old), isNotNull(orderItems.note))),
+        tx
+          .update(orderItems)
+          .set({ note: null })
+          .where(and(isNotNull(orderItems.note), or(inArray(orderItems.sessionId, closed), inArray(orderItems.orderId, oldOrders)))),
         tx
           .update(waiterCalls)
           .set({ message: null })
-          .where(and(inArray(waiterCalls.sessionId, old), isNotNull(waiterCalls.message))),
+          .where(
+            and(
+              isNotNull(waiterCalls.message),
+              or(
+                inArray(waiterCalls.sessionId, closed),
+                and(inArray(waiterCalls.sessionId, open), lt(waiterCalls.createdAt, writtenBefore)),
+              ),
+            ),
+          ),
       ] as const);
       return renamed.length;
     },
@@ -1013,10 +1071,16 @@ export const createPostgresPushStore = ({ db }: { db: Db }): PushStore => {
         .delete(pushSubscriptions)
         .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.restaurantId, restaurantId)));
     },
-    async removeForStaff(staffId, restaurantId) {
+    async removeForStaff(staffId, restaurantId, keepEndpoint) {
       await db
         .delete(pushSubscriptions)
-        .where(and(eq(pushSubscriptions.staffId, staffId), eq(pushSubscriptions.restaurantId, restaurantId)));
+        .where(
+          and(
+            eq(pushSubscriptions.staffId, staffId),
+            eq(pushSubscriptions.restaurantId, restaurantId),
+            keepEndpoint === undefined ? undefined : ne(pushSubscriptions.endpoint, keepEndpoint),
+          ),
+        );
     },
     async listForRestaurant(restaurantId) {
       return db.select().from(pushSubscriptions).where(eq(pushSubscriptions.restaurantId, restaurantId));

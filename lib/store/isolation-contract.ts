@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { newRestaurantData } from "@/lib/restaurant-template";
 import type { RestaurantRegistry, Result, Store } from "@/types/store";
 
@@ -101,6 +101,9 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect(errorOf(await b.createCall({ sessionId: session.id, reason: "bill" }, "customer"))).toBe("not_found");
       expect(errorOf(await b.closeSession(session.id, "manager"))).toBe("not_found");
       expect(unwrap(await b.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"))).toEqual([]);
+      for await (const batch of unwrap(b.streamSessions({ since: "2000-01-01T00:00:00.000Z" }, "manager"))) {
+        expect(batch).toEqual([]);
+      }
     });
 
     it("não abre mesa nem pede item de outro restaurante", async () => {
@@ -180,28 +183,58 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       const PAST = "2000-01-01T00:00:00.000Z";
       const FUTURE = "2999-01-01T00:00:00.000Z";
       // Prazo antes do fechamento: nada muda.
-      expect(await world.registry.anonymizeExpired({ closedBefore: PAST, openedBefore: PAST })).toBe(0);
+      expect(await world.registry.anonymizeExpired({ closedBefore: PAST, writtenBefore: PAST })).toBe(0);
       const history = async () => unwrap(await a.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"));
       expect((await history())[0].tabs.map((entry) => entry.customerName)).toEqual(["Ana", "Rui"]);
 
       // Prazo depois do fechamento: nomes viram "Cliente", observação e recado somem, valores ficam.
-      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, openedBefore: PAST })).toBe(2);
+      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, writtenBefore: PAST })).toBe(2);
       const [closed] = await history();
       expect(closed.tabs.map((entry) => entry.customerName)).toEqual(["Cliente", "Cliente"]);
       expect(closed.items.every((entry) => entry.note === undefined)).toBe(true);
       expect(closed.calls.every((entry) => entry.message === undefined)).toBe(true);
       expect(closed.items.map((entry) => entry.unitPriceCents).every((cents) => cents > 0)).toBe(true);
       // Rodar de novo não muda nada; a mesa aberta de B fica como está.
-      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, openedBefore: PAST })).toBe(0);
+      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, writtenBefore: PAST })).toBe(0);
       expect((await b.listOpenSessions())[0].tabs.map((entry) => entry.customerName)).toEqual(["Zé"]);
 
-      // Mesa esquecida aberta: passado o prazo desde que abriu, também perde nome, observação e recado.
+      // Mesa esquecida aberta: passado o prazo do que foi escrito, também perde nome, observação e recado.
       unwrap(await b.createCall({ sessionId: openB.id, reason: "other", message: "mesa da janela" }, "customer"));
-      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, openedBefore: FUTURE })).toBe(1);
+      expect(await world.registry.anonymizeExpired({ closedBefore: FUTURE, writtenBefore: FUTURE })).toBe(1);
       const [forgotten] = await b.listOpenSessions();
       expect(forgotten.tabs.map((entry) => entry.customerName)).toEqual(["Cliente"]);
       expect(forgotten.calls.every((entry) => entry.message === undefined)).toBe(true);
       expect(forgotten.session.status).toBe("open");
+    });
+
+    it("numa mesa que segue aberta, só o que foi escrito antes do prazo sai", async () => {
+      const { world, b } = await setup();
+      const DAY = 24 * 60 * 60 * 1000;
+      const [table] = await b.listTables();
+      const [drink] = (await b.getMenu()).items;
+      const session = unwrap(await b.openSession(table.id, "432165", "manager"));
+      /** Alguém chega na mesa, pede com observação e deixa um recado. */
+      const arrive = async (customerName: string) => {
+        const tab = unwrap(await b.createTab({ sessionId: session.id, customerName, peopleCount: 1 }, "manager"));
+        const lines = [{ menuItemId: drink.id, quantity: 1, note: `de ${customerName}` }];
+        unwrap(await b.placeOrder({ tabId: tab.id, lines }, "manager"));
+        unwrap(await b.createCall({ sessionId: session.id, tabId: tab.id, reason: "other", message: `de ${customerName}` }, "customer"));
+      };
+      const now = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"], now: now - 40 * DAY });
+      try {
+        await arrive("Antiga");
+        vi.setSystemTime(now - DAY);
+        await arrive("Recente");
+      } finally {
+        vi.useRealTimers();
+      }
+      const cutoff = new Date(now - 30 * DAY).toISOString();
+      expect(await world.registry.anonymizeExpired({ closedBefore: cutoff, writtenBefore: cutoff })).toBe(1);
+      const [left] = await b.listOpenSessions();
+      expect(left.tabs.map((entry) => entry.customerName)).toEqual(["Cliente", "Recente"]);
+      expect(left.items.map((entry) => entry.note)).toEqual([undefined, "de Recente"]);
+      expect(left.calls.map((entry) => entry.message)).toEqual([undefined, "de Recente"]);
     });
 
     it("mudar a configuração de um não muda a do outro", async () => {

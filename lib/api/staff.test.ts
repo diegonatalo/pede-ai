@@ -8,6 +8,7 @@ import {
   createTeamMember,
   createStaffTab,
   getManagerReport,
+  getReportSheet,
   getStaffFeed,
   getStaffOverview,
   getTeam,
@@ -46,6 +47,12 @@ import type { OrderItem, Restaurant, Tab, TableSession } from "@/types/domain";
 import type { SessionSnapshot, Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-18T20:00:00.000Z");
+/** As linhas de uma planilha, que vem em partes. */
+const rowsOf = async <Row>({ stream }: ApiResult): Promise<Row[]> => {
+  let text = "";
+  for await (const chunk of stream!) text += chunk;
+  return (JSON.parse(text) as { rows: Row[] }).rows;
+};
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
 const ID = { kitchen: "staff-demo-kitchen", waiter: "staff-demo-waiter", manager: "staff-demo-manager" } as const;
 
@@ -303,6 +310,31 @@ describe("equipe", () => {
     });
   });
 
+  it("PIN novo para os avisos nos aparelhos da pessoa; o de quem troca o próprio continua", async () => {
+    const store = createMemoryStore();
+    const pushStore = createMemoryPushStore();
+    const add = async (name: string, role: "waiter" | "manager") =>
+      ((await createTeamMember(store, manager, { name, role })).body as { member: { id: string } }).member.id;
+    const [bruno, dona] = [await add("Bruno", "waiter"), await add("Dona", "manager")];
+    const device = (endpoint: string, staffId: string) =>
+      pushStore.save({ endpoint, restaurantId: "demo", staffId, p256dh: "chave", auth: "segredo", createdAt: "2026-12-10T12:00:00.000Z" });
+    const devices = async () => (await pushStore.listForRestaurant("demo")).map((entry) => entry.endpoint);
+    for (const [endpoint, staffId] of [["bruno-perdido", bruno], ["dona-aqui", dona], ["dona-perdido", dona]]) await device(endpoint, staffId);
+    const boss = { role: "manager" as const, staffId: dona, name: "Dona" };
+    const identity: StaffIdentity = { seats: { "demo:manager": { id: dona, name: "Dona", pinVersion: 0 } }, exp: NOW + 1000 };
+
+    // sem permissão, nada muda; o endereço informado só poupa o aparelho de quem troca o próprio PIN
+    expect(errorOf(await resetTeamPin(store, "waiter", bruno, null, undefined, pushStore))).toBe("forbidden");
+    expect(await devices()).toHaveLength(3);
+    expect((await resetTeamPin(store, boss, bruno, identity, undefined, pushStore, { endpoint: "bruno-perdido" })).status).toBe(200);
+    expect(await devices()).toEqual(["dona-aqui", "dona-perdido"]);
+    expect((await resetTeamPin(store, boss, dona, identity, undefined, pushStore, { endpoint: "dona-aqui" })).status).toBe(200);
+    expect(await devices()).toEqual(["dona-aqui"]);
+    // sem dizer o aparelho, todos param
+    expect((await resetTeamPin(store, boss, dona, identity, undefined, pushStore, {})).status).toBe(200);
+    expect(await devices()).toEqual([]);
+  });
+
   it("mostra no painel quem está na tela", async () => {
     const store = createMemoryStore();
     const overview = await getStaffOverview(store, { role: "waiter", staffId: "s1", name: "Bruno" });
@@ -476,12 +508,10 @@ describe("cardápio, configuração e feed", () => {
     expect((await setStaffServiceFee(store, "waiter", tab.id, { waived: true })).status).toBe(200);
     expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: 6400 })).status).toBe(200);
     expect(errorOf(await setStaffServiceFee(store, "manager", tab.id, { waived: false }))).toBe("invalid_transition");
-    const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as {
-      report: DayReport;
-      rows: { tabs: TabRow[] };
-    };
+    const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as { report: DayReport };
+    const tabRows = await rowsOf<TabRow>(await getReportSheet(store, "manager", "tabs", "2026-11-18T00:00:00.000Z", null));
     expect(report.report.revenueCents).toBe(6400);
-    expect(report.rows.tabs.map((row) => [row.serviceFeeCents, row.totalCents])).toEqual([[0, 6400]]);
+    expect(tabRows.map((row) => [row.serviceFeeCents, row.totalCents])).toEqual([[0, 6400]]);
   });
 
   it("mudar a taxa ou o couvert não muda a conta paga, e o item pago não se cancela, nas mesas, nos números e na planilha", async () => {
@@ -507,12 +537,10 @@ describe("cardápio, configuração e feed", () => {
     const overview = (await getStaffOverview(store, "waiter")).body as { sessions: SessionSnapshot[]; restaurant: Restaurant };
     const [summary] = tableBoard([overview.sessions[0].table], overview.sessions, overview.restaurant, {});
     expect(summary.bills.map((bill) => bill.totalCents)).toEqual([3520, 7160]);
-    const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as {
-      report: DayReport;
-      rows: { tabs: TabRow[] };
-    };
+    const report = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as { report: DayReport };
+    const tabRows = await rowsOf<TabRow>(await getReportSheet(store, "manager", "tabs", "2026-11-18T00:00:00.000Z", null));
     expect(report.report.revenueCents).toBe(3520);
-    expect(report.rows.tabs.map((row) => [row.tab, row.serviceFeeCents, row.couvertCents, row.totalCents])).toEqual([
+    expect(tabRows.map((row) => [row.tab, row.serviceFeeCents, row.couvertCents, row.totalCents])).toEqual([
       ["Ana", 320, 0, 3520],
       ["Bia", 960, 3000, 7160],
     ]);
@@ -569,14 +597,22 @@ describe("cardápio, configuração e feed", () => {
         .body as Tab;
       await placeStaffOrder(store, "waiter", { tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] });
     }
-    const november20 = await getManagerReport(store, "manager", "2026-11-20T00:00:00.000Z", "2026-11-21T00:00:00.000Z");
-    const body = november20.body as { report: { openTables: number }; rows: { items: { tab: string }[]; tabs: unknown[] } };
-    expect(body.report.openTables).toBe(1);
-    expect(body.rows.items.map((row) => row.tab)).toEqual(["C1"]);
-    expect(body.rows.tabs).toHaveLength(1);
+    const day: [string, string] = ["2026-11-20T00:00:00.000Z", "2026-11-21T00:00:00.000Z"];
+    const { body } = await getManagerReport(store, "manager", ...day);
+    expect((body as { report: DayReport }).report.openTables).toBe(1);
+    // as linhas não vão junto dos números, que a tela relê a cada pedido
+    expect(body).not.toHaveProperty("rows");
+    const sheet = async (kind: string) => rowsOf<{ tab: string }>(await getReportSheet(store, "manager", kind, ...day));
+    expect((await sheet("items")).map((row) => row.tab)).toEqual(["C1"]);
+    expect(await sheet("tabs")).toHaveLength(1);
+    expect(errorOf(await getReportSheet(store, "manager", "tudo", ...day))).toBe("invalid_input");
+    expect(errorOf(await getReportSheet(store, "waiter", "items", ...day))).toBe("forbidden");
     // Período sem mesas, invertido, inválido ou longo demais.
-    const empty = await getManagerReport(store, "manager", "2026-11-11T00:00:00.000Z", "2026-11-12T00:00:00.000Z");
-    expect((empty.body as { rows: { items: unknown[] } }).rows.items).toEqual([]);
+    const empty = await getReportSheet(store, "manager", "items", "2026-11-11T00:00:00.000Z", "2026-11-12T00:00:00.000Z");
+    expect(await rowsOf(empty)).toEqual([]);
+    expect(errorOf(await getReportSheet(store, "manager", "items", "2020-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"))).toBe(
+      "invalid_input",
+    );
     expect(errorOf(await getManagerReport(store, "manager", "2026-11-21T00:00:00.000Z", "2026-11-20T00:00:00.000Z"))).toBe(
       "invalid_input",
     );

@@ -5,6 +5,7 @@ import { ROLE_LABEL } from "@/components/staff/staff-login";
 import { Digits } from "@/components/ui/digits";
 import { BUTTON, CARD, INPUT, LABEL, SELECT } from "@/components/ui/styles";
 import { useFocusAfter } from "@/hooks/use-focus-after";
+import { currentPushEndpoint } from "@/hooks/use-push";
 import { useApi } from "@/hooks/use-restaurant";
 import { cn } from "@/lib/cn";
 import { keepFocusInList } from "@/lib/focus";
@@ -102,8 +103,11 @@ export const TeamPanel = ({ meId }: Props) => {
     setBusy(member.id);
     setMessage("");
     setNotice("");
+    // o próprio PIN: este aparelho continua com o acesso, e com os avisos se estavam ligados
+    const endpoint = member.id === meId ? await currentPushEndpoint() : undefined;
     const response = await apiRequest<{ pin: string }>(`/api/staff/team/${member.id}/pin?role=manager`, {
       method: "POST",
+      body: { endpoint },
     });
     setBusy(null);
     if (!response.ok) {
