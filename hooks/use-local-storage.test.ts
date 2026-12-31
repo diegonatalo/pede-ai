@@ -39,13 +39,24 @@ describe("useLocalStorage", () => {
     expect(renderHook(() => useLocalStorage(KEY, 1)).result.current[0]).toBe(1);
   });
 
-  it("sem conseguir gravar, mantém o valor na memória", () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+  it("sem conseguir gravar, mantém o valor na memória e diz que não salvou", () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("cheio", "QuotaExceededError");
     });
     const { result } = renderHook(() => useLocalStorage("my-app:full:v1", 0));
-    act(() => result.current[1](4));
+    let saved = true;
+    act(() => {
+      saved = result.current[1](4);
+    });
     expect(result.current[0]).toBe(4);
+    expect(saved).toBe(false);
+
+    setItem.mockRestore();
+    act(() => {
+      saved = result.current[1](5);
+    });
+    expect(saved).toBe(true);
+    expect(localStorage.getItem("my-app:full:v1")).toBe("5");
   });
 
   it("acompanha mudanças feitas em outra aba", () => {

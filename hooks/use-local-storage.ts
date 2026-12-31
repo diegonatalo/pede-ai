@@ -18,7 +18,8 @@ const read = (key: string): string | null => {
   }
 };
 
-const write = (key: string, value: string) => {
+/** Devolve se ficou salvo no aparelho. */
+const write = (key: string, value: string): boolean => {
   memory.set(key, value);
   try {
     window.localStorage.setItem(key, value);
@@ -28,6 +29,7 @@ const write = (key: string, value: string) => {
     failed.add(key);
   }
   changes.dispatchEvent(new Event("change"));
+  return !failed.has(key);
 };
 
 const subscribe = (onChange: () => void) => {
@@ -58,6 +60,8 @@ const parse = <T>(
  * No servidor e na hidratação vale `initialValue`.
  * `initialValue` e `sanitize` devem ser estáveis (constantes de módulo);
  * `sanitize` valida o que foi lido e devolve um valor seguro.
+ * Gravar devolve `false` se o valor só ficou na memória desta visita (armazenamento
+ * cheio ou bloqueado): avise a pessoa, porque ele some ao recarregar.
  */
 export const useLocalStorage = <T>(
   key: string,
@@ -76,11 +80,11 @@ export const useLocalStorage = <T>(
   );
 
   const setValue = useCallback(
-    (next: T | ((prev: T) => T)) => {
+    (next: T | ((prev: T) => T)): boolean => {
       const prev = parse(read(key), initialValue, sanitize);
       const resolved =
         typeof next === "function" ? (next as (prev: T) => T)(prev) : next;
-      write(key, JSON.stringify(resolved));
+      return write(key, JSON.stringify(resolved));
     },
     [key, initialValue, sanitize],
   );
