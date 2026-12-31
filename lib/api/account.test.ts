@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createOwnRestaurant,
   deleteOwnedRestaurants,
@@ -12,12 +12,19 @@ import {
 import type { ApiResult } from "@/lib/api/result";
 import { setTeamActive } from "@/lib/api/staff";
 import { MAX_RESTAURANTS_PER_OWNER } from "@/lib/restaurant-template";
-import { createStore } from "@/lib/store/engine";
+import { createStore, SESSIONS_PER_BATCH } from "@/lib/store/engine";
 import { createMemoryPushStore, createMemoryRegistry, createMemoryRepository, createMemoryWorld } from "@/lib/store/memory";
 import type { Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-19T20:00:00.000Z");
 const errorOf = (result: ApiResult) => (result.body as { error?: string }).error ?? "ok";
+
+/** O texto inteiro de uma resposta em partes. */
+const textOf = async ({ stream }: ApiResult) => {
+  let text = "";
+  for await (const chunk of stream!) text += chunk;
+  return text;
+};
 
 const ANA = { id: "user-ana", name: "Ana" };
 const RUI = { id: "user-rui", name: "Rui" };
@@ -227,7 +234,8 @@ describe("baixar meus dados", () => {
     };
     const result = await exportAccountData(registry, storeFor, profile, new Date(NOW));
     expect(result.status).toBe(200);
-    const data = result.body as {
+    const file = await textOf(result);
+    const data = JSON.parse(file) as {
       app: string;
       version: number;
       account: Record<string, unknown>;
@@ -247,7 +255,36 @@ describe("baixar meus dados", () => {
       { name: "Ana", role: "manager", active: true, createdAt: new Date(NOW).toISOString() },
     ]);
     expect(data.restaurants[0].sessions[0].tabs.map((tab) => tab.customerName)).toEqual(["Bia"]);
-    const text = JSON.stringify(data);
-    for (const secret of ["818181", "4321", "pinKey", "joinCode", "password"]) expect(text).not.toContain(secret);
+    for (const secret of ["818181", "4321", "pinKey", "joinCode", "password"]) expect(file).not.toContain(secret);
+  });
+
+  it("lê o histórico em lotes, sem carregar todas as mesas de uma vez", async () => {
+    const { deps, registry, storeFor } = setup();
+    for (const slug of ["um-da-ana", "dois-da-ana"]) await createOwnRestaurant(deps, ANA, { name: slug, slug });
+    const total = SESSIONS_PER_BATCH * 2 + 1;
+    const [first] = await registry.listByOwner(ANA.id);
+    const [table] = await storeFor(first.id).listTables();
+    for (let index = 0; index < total; index += 1) {
+      const opened = await storeFor(first.id).openSession(table.id, "432165", "manager");
+      if (!opened.ok) throw new Error(opened.error);
+      await storeFor(first.id).closeSession(opened.value.id, "manager");
+    }
+    const listSessionsSince = vi.fn();
+    const result = await exportAccountData(
+      registry,
+      (id) => ({ ...storeFor(id), listSessionsSince }),
+      { ...ANA, email: "ana@exemplo.com" },
+      new Date(NOW),
+    );
+    let chunks = 0;
+    let text = "";
+    for await (const chunk of result.stream!) {
+      if (chunk.includes('"openedAt"')) chunks += 1;
+      text += chunk;
+    }
+    expect(chunks).toBe(3);
+    const { restaurants } = JSON.parse(text) as { restaurants: { sessions: unknown[] }[] };
+    expect(restaurants.map(({ sessions }) => sessions.length)).toEqual([total, 0]);
+    expect(listSessionsSince).not.toHaveBeenCalled();
   });
 });

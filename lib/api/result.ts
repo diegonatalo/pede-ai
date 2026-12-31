@@ -25,6 +25,8 @@ export type ApiError =
 export type ApiResult = {
   status: number;
   body: unknown;
+  /** JSON já em pedaços, no lugar de `body`: o que é grande sai aos poucos, sem ficar inteiro na memória. */
+  stream?: AsyncIterable<string>;
   customer?: CustomerIdentity | null;
   staff?: StaffIdentity | null;
 };
@@ -166,6 +168,19 @@ export const success = (body: unknown, extra: Partial<ApiResult> = {}): ApiResul
   body,
   ...extra,
 });
+
+/** Resposta grande: o texto do JSON, gerado aos poucos (o limite de tamanho da hospedagem é da resposta inteira). */
+export const streamed = (stream: AsyncIterable<string>): ApiResult => ({ status: 200, body: null, stream });
+
+/** Os itens de uma lista JSON (sem os colchetes), um pedaço por lote. */
+export const jsonItems = async function* <T>(batches: AsyncIterable<T[]>) {
+  let first = true;
+  for await (const batch of batches) {
+    if (batch.length === 0) continue;
+    yield (first ? "" : ",") + batch.map((entry) => JSON.stringify(entry)).join(",");
+    first = false;
+  }
+};
 
 /** Converte o resultado do store: valor vira 200, erro vira o status correspondente. */
 export const fromResult = <T>(

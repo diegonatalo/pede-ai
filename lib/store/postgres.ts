@@ -145,6 +145,20 @@ const toSession = (row: typeof tableSessions.$inferSelect): TableSession => ({
   ...(row.closedAt !== null && { closedAt: row.closedAt }),
 });
 
+/**
+ * Linhas de cada mesa, na ordem em que vieram. Num relatório longo são milhares de mesas: procurar
+ * as de cada uma na lista inteira fazia o custo crescer com o quadrado do histórico.
+ */
+const bySession = <Row extends { sessionId: string }, T>(rows: Row[], convert: (row: Row) => T) => {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.sessionId);
+    if (group) group.push(convert(row));
+    else groups.set(row.sessionId, [convert(row)]);
+  }
+  return (sessionId: string) => groups.get(sessionId) ?? [];
+};
+
 const toSecret = (row: typeof tableSessions.$inferSelect): SessionSecret => ({ joinCode: row.joinCode });
 
 const toPaidBill = (row: typeof tabs.$inferSelect): PaidBill | undefined => {
@@ -327,13 +341,17 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       tx.select().from(orderItems).where(inArray(orderItems.sessionId, ids)).orderBy(asc(orderItems.n)),
       tx.select().from(waiterCalls).where(inArray(waiterCalls.sessionId, ids)).orderBy(asc(waiterCalls.n)),
     ] as const);
+    const tabsOf = bySession(tabRows, toTab);
+    const ordersOf = bySession(orderRows, toOrder);
+    const itemsOf = bySession(itemRows, toItem);
+    const callsOf = bySession(callRows, toCall);
     return sessionRows.map((row) => ({
       session: toSession(row),
       secret: toSecret(row),
-      tabs: tabRows.filter((entry) => entry.sessionId === row.id).map(toTab),
-      orders: orderRows.filter((entry) => entry.sessionId === row.id).map(toOrder),
-      items: itemRows.filter((entry) => entry.sessionId === row.id).map(toItem),
-      calls: callRows.filter((entry) => entry.sessionId === row.id).map(toCall),
+      tabs: tabsOf(row.id),
+      orders: ordersOf(row.id),
+      items: itemsOf(row.id),
+      calls: callsOf(row.id),
       version: row.version,
     }));
   };
@@ -498,6 +516,25 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
     async loadSession(sessionId) {
       const [record] = await loadRecords(eq(tableSessions.id, sessionId));
       return record ?? null;
+    },
+
+    async listSessionIds({ since, until }) {
+      const rows = await db
+        .select({ id: tableSessions.id })
+        .from(tableSessions)
+        .where(
+          and(
+            eq(tableSessions.restaurantId, restaurantId),
+            gte(tableSessions.openedAt, since),
+            until ? lt(tableSessions.openedAt, until) : undefined,
+          ),
+        )
+        .orderBy(asc(tableSessions.n));
+      return rows.map((row) => row.id);
+    },
+
+    async loadSessions(sessionIds) {
+      return sessionIds.length > 0 ? loadRecords(inArray(tableSessions.id, sessionIds)) : [];
     },
 
     async listSessions({ since, until }) {

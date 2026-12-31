@@ -101,6 +101,9 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect(errorOf(await b.createCall({ sessionId: session.id, reason: "bill" }, "customer"))).toBe("not_found");
       expect(errorOf(await b.closeSession(session.id, "manager"))).toBe("not_found");
       expect(unwrap(await b.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"))).toEqual([]);
+      for await (const batch of unwrap(b.streamSessions({ since: "2000-01-01T00:00:00.000Z" }, "manager"))) {
+        expect(batch).toEqual([]);
+      }
     });
 
     it("não abre mesa nem pede item de outro restaurante", async () => {

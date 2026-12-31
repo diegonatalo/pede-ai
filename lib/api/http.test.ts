@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { CUSTOMER_COOKIE, STAFF_COOKIE, handleCustomer, handlePublic, handleStaff, MAX_BODY_BYTES, respond } from "@/lib/api/http";
 import { readSessionSecret } from "@/lib/api/config";
 import type { StaffIdentity } from "@/lib/api/identity";
-import { error, success } from "@/lib/api/result";
+import { error, streamed, success } from "@/lib/api/result";
 import { PUBLIC_READ_LIMIT, rateKey } from "@/lib/rate-limit";
 import { newRestaurantData, sampleRestaurantData } from "@/lib/restaurant-template";
 import { getRateLimiter, getRegistry, getStore } from "@/lib/store";
@@ -49,6 +49,45 @@ describe("respond", () => {
 
     const removed = await respond(success({}, { customer: null }));
     expect(removed.headers.get("set-cookie")).toMatch(new RegExp(`${CUSTOMER_COOKIE}=;`));
+  });
+
+  describe("resposta em partes", () => {
+    const chunks = (pulled: string[], fail?: number) =>
+      (async function* () {
+        try {
+          for (const [index, chunk] of ['{"rows":[', '"ação"', "]}"].entries()) {
+            if (index === fail) throw new Error("banco fora do ar");
+            pulled.push(chunk);
+            yield chunk;
+          }
+        } finally {
+          pulled.push("fim");
+        }
+      })();
+
+    it("sai como JSON sem cache, no ritmo de quem lê", async () => {
+      const pulled: string[] = [];
+      const response = await respond(streamed(chunks(pulled)));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("application/json");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(pulled).not.toContain("fim");
+      expect(await response.json()).toEqual({ rows: ["ação"] });
+    });
+
+    it("falha no começo é erro; no meio, corta a resposta", async () => {
+      await expect(respond(streamed(chunks([], 0)))).rejects.toThrow("banco fora do ar");
+      const cut = await respond(streamed(chunks([], 2)));
+      await expect(cut.json()).rejects.toThrow();
+    });
+
+    it("quem desiste do download encerra a leitura", async () => {
+      const pulled: string[] = [];
+      const response = await respond(streamed(chunks(pulled)));
+      await response.body!.cancel();
+      expect(pulled.at(-1)).toBe("fim");
+      expect(pulled).not.toContain("]}");
+    });
   });
 });
 

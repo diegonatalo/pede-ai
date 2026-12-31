@@ -185,6 +185,11 @@ export type Store = {
    */
   listSessionsSince(since: IsoDateTime, actor: Actor, until?: IsoDateTime): Promise<Result<SessionSnapshot[]>>;
   /**
+   * As mesas abertas no período (só elas), em lotes, da mais antiga para a mais nova: para arquivos
+   * grandes, que não cabem de uma vez na memória. Só o gerente.
+   */
+  streamSessions(period: SessionPeriod, actor: Actor): Result<AsyncIterable<SessionSnapshot[]>>;
+  /**
    * Tempos de preparo (p50/p90) por item, estação e hora do dia, dos últimos `PREP_WINDOW_DAYS`
    * dias (lib/prep-stats.ts). Só números agregados, sem dados de ninguém: quem chama decide quem vê.
    */
@@ -287,6 +292,9 @@ export type Store = {
   getFeed(afterSeq: number, sessionId?: string): Promise<FeedStatus>;
 };
 
+/** Mesas abertas a partir de `since` e, se houver, antes de `until`. */
+export type SessionPeriod = { since: IsoDateTime; until?: IsoDateTime };
+
 /** `sessionOpen`: a mesa pedida existe neste restaurante e está aberta (sempre `false` sem mesa). */
 export type FeedStatus = { changed: boolean; lastSeq: number; sessionOpen: boolean };
 
@@ -357,6 +365,10 @@ export type Repository = {
   loadSession(sessionId: string): Promise<SessionRecord | null>;
   /** Mesas abertas, ou abertas e as criadas a partir de `since` e antes de `until` (ISO). */
   listSessions(filter: { since?: IsoDateTime; until?: IsoDateTime }): Promise<SessionRecord[]>;
+  /** Ids das mesas abertas no período, abertas ou já fechadas, na ordem em que foram criadas. */
+  listSessionIds(period: SessionPeriod): Promise<string[]>;
+  /** As mesas pedidas, na ordem em que foram criadas; as que não existem ficam de fora. */
+  loadSessions(sessionIds: string[]): Promise<SessionRecord[]>;
   /**
    * Tempos de preparo dos itens que ficaram prontos desde `since`, nas mesas abertas desde
    * `sessionsSince`, agregados sem carregar as mesas (no Postgres, a conta é feita no banco).

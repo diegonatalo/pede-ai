@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reportRows } from "@/lib/report-rows";
+import { sheetRows, sortRows, type ItemRow, type TabRow } from "@/lib/report-rows";
 import { createMemoryStore } from "@/lib/store/memory";
 import type { Result } from "@/types/store";
 
@@ -8,7 +8,15 @@ const unwrap = <T>(result: Result<T>): T => {
   return result.value;
 };
 
-describe("reportRows", () => {
+describe("sortRows", () => {
+  it("põe em ordem de horário os itens de mesas diferentes, sem trocar os do mesmo instante", () => {
+    const row = (item: string, orderedAt: string) => ({ item, orderedAt }) as ItemRow;
+    const rows = [row("c", "2026-11-20T22:05:00.000Z"), row("a", "2026-11-20T22:01:00.000Z"), row("b", "2026-11-20T22:01:00.000Z")];
+    expect(sortRows(rows).map(({ item }) => item)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("sheetRows", () => {
   it("uma linha por item (cancelado sem valor) e uma por comanda, com a conta", async () => {
     let tick = 0;
     const store = createMemoryStore({ now: () => new Date(Date.UTC(2026, 10, 20, 22, tick++)) });
@@ -24,7 +32,11 @@ describe("reportRows", () => {
     const errada = unwrap(await store.createTab({ sessionId: session.id, customerName: "Errada", peopleCount: 2 }, "waiter"));
     unwrap(await store.cancelTab(errada.id, undefined, "waiter"));
     const [snapshot] = unwrap(await store.listSessionsSince("2000-01-01T00:00:00.000Z", "manager"));
-    const rows = reportRows([snapshot], { serviceFeePercent: 10, couvertCents: 0 });
+    const fees = { serviceFeePercent: 10, couvertCents: 0 };
+    const rows = {
+      items: sheetRows("items", [snapshot], fees) as ItemRow[],
+      tabs: sheetRows("tabs", [snapshot], fees) as TabRow[],
+    };
 
     expect(rows.items.map(({ item, quantity, totalCents, status, table, tab, station }) => ({ item, quantity, totalCents, status, table, tab, station }))).toEqual([
       { item: "Chope", quantity: 2, totalCents: 2600, status: "Na fila", table: "Mesa 2", tab: "Ana", station: "Bar" },
@@ -32,8 +44,8 @@ describe("reportRows", () => {
     ]);
     expect(rows.items.map((row) => row.cancelReason)).toEqual(["", "Pedido errado"]);
     // Comanda cancelada não cobra nem o couvert.
-    const withCouvert = reportRows([snapshot], { serviceFeePercent: 10, couvertCents: 500 });
-    expect(withCouvert.tabs.map((row) => [row.tab, row.status, row.couvertCents, row.totalCents])).toEqual([
+    const withCouvert = sheetRows("tabs", [snapshot], { serviceFeePercent: 10, couvertCents: 500 }) as TabRow[];
+    expect(withCouvert.map((row) => [row.tab, row.status, row.couvertCents, row.totalCents])).toEqual([
       ["Ana", "Aberta", 1000, 3860],
       ["Errada", "Cancelada", 0, 0],
     ]);

@@ -79,11 +79,36 @@ const setCookie = async (
   });
 };
 
-export const respond = async (result: ApiResult) => {
-  const response = NextResponse.json(result.body, {
-    status: result.status,
-    headers: { "cache-control": "no-store" },
+/**
+ * Corpo em pedaços, no ritmo de quem baixa. O primeiro sai antes da resposta: uma falha logo no
+ * começo ainda vira erro. Depois disso o status já foi, e a falha corta a resposta no meio (quem
+ * lê recebe um JSON incompleto e trata como erro). Desistir do download encerra a leitura do banco.
+ */
+const bodyStream = async (chunks: AsyncIterable<string>) => {
+  const iterator = chunks[Symbol.asyncIterator]();
+  const encoder = new TextEncoder();
+  let next: Promise<IteratorResult<string>> | null = Promise.resolve(await iterator.next());
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await (next ?? iterator.next());
+      next = null;
+      if (done) controller.close();
+      else controller.enqueue(encoder.encode(value));
+    },
+    async cancel() {
+      await iterator.return?.();
+    },
   });
+};
+
+export const respond = async (result: ApiResult) => {
+  const headers = { "cache-control": "no-store" };
+  const response = result.stream
+    ? new NextResponse(await bodyStream(result.stream), {
+        status: result.status,
+        headers: { ...headers, "content-type": "application/json" },
+      })
+    : NextResponse.json(result.body, { status: result.status, headers });
   if (result.customer !== undefined) await setCookie(response, CUSTOMER_COOKIE, result.customer);
   if (result.staff !== undefined) await setCookie(response, STAFF_COOKIE, result.staff);
   return response;

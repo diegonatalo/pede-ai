@@ -73,6 +73,9 @@ export type EngineOptions = {
 /** Quantas vezes um comando relê a mesa (ou o cardápio, ou o salão) e tenta de novo quando outra pessoa gravou antes. */
 const MAX_ATTEMPTS = 3;
 
+/** Quantas mesas `streamSessions` carrega por vez. */
+export const SESSIONS_PER_BATCH = 100;
+
 /** Quantos PINs sortear antes de desistir quando o sorteado já é de outra pessoa. */
 const PIN_DRAWS = 8;
 
@@ -315,6 +318,24 @@ export const createStore = (
       }
       const [records, tables] = await Promise.all([repo.listSessions({ since, until: until && new Date(until).toISOString() }), repo.listTables()]);
       return ok(records.map((record) => snapshot(record, tables)));
+    },
+
+    streamSessions({ since, until }, actor) {
+      if (roleOf(actor) !== "manager") return fail("forbidden");
+      if (Number.isNaN(Date.parse(since)) || (until !== undefined && Number.isNaN(Date.parse(until)))) {
+        return fail("invalid_input");
+      }
+      const period = { since: new Date(since).toISOString(), until: until && new Date(until).toISOString() };
+      const batches = async function* () {
+        // os ids antes das mesas do salão: uma mesa criada no meio já aparece na segunda leitura
+        const ids = await repo.listSessionIds(period);
+        const tables = await repo.listTables();
+        for (let start = 0; start < ids.length; start += SESSIONS_PER_BATCH) {
+          const records = await repo.loadSessions(ids.slice(start, start + SESSIONS_PER_BATCH));
+          yield structuredClone(records.map((record) => snapshot(record, tables)));
+        }
+      };
+      return { ok: true, value: batches() };
     },
 
     getPrepStats: () => repo.prepStats({ ...prepWindow(now().getTime()), timeZone: KITCHEN_TIME_ZONE }),

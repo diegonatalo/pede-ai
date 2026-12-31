@@ -191,6 +191,18 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       );
     },
 
+    async listSessionIds({ since, until }) {
+      const untilMs = until ? Date.parse(until) : Number.POSITIVE_INFINITY;
+      return [...state().sessions.values()]
+        .filter(({ session }) => Date.parse(session.openedAt) >= Date.parse(since) && Date.parse(session.openedAt) < untilMs)
+        .map(({ session }) => session.id);
+    },
+
+    async loadSessions(sessionIds) {
+      const wanted = new Set(sessionIds);
+      return structuredClone([...state().sessions.values()].filter(({ session }) => wanted.has(session.id)));
+    },
+
     async prepStats({ since, sessionsSince, timeZone }) {
       const samples: PrepSample[] = [];
       for (const record of state().sessions.values()) {
