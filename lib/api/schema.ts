@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SEAT_KEY, STAFF_ROLES, type CustomerIdentity, type StaffIdentity } from "@/lib/api/identity";
+import { seatExp, SEAT_KEY, STAFF_ROLES, type CustomerIdentity, type StaffIdentity } from "@/lib/api/identity";
 import { SPOT_KINDS, type FloorChange } from "@/lib/floor-editor";
 import type { MenuChange } from "@/lib/menu-editor";
 import { MAX_ENDPOINT, MAX_KEY, isPushEndpoint } from "@/lib/push";
@@ -130,14 +130,21 @@ export const parseCustomerIdentity = (value: unknown, nowMs: number): CustomerId
   return parsed && parsed.exp > nowMs ? parsed : null;
 };
 
-const seatSchema = z.object({ id: z.string(), name: z.string(), pinVersion: z.number().int().min(0).optional() });
+const seatSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  pinVersion: z.number().int().min(0).optional(),
+  exp: z.number().optional(),
+});
 
 const staffIdentitySchema = z.object({ seats: z.record(z.string().regex(SEAT_KEY), seatSchema), exp: z.number() });
 
-/** Lê o conteúdo do cookie da equipe; `null` se estiver malformado, vencido ou sem nenhuma tela. */
+/** Lê o conteúdo do cookie da equipe, sem as telas que venceram; `null` se estiver malformado ou sem nenhuma tela. */
 export const parseStaffIdentity = (value: unknown, nowMs: number): StaffIdentity | null => {
   const parsed = parseWith(staffIdentitySchema, value);
-  return parsed && parsed.exp > nowMs && Object.keys(parsed.seats).length > 0 ? parsed : null;
+  if (!parsed || parsed.exp <= nowMs) return null;
+  const seats = Object.fromEntries(Object.entries(parsed.seats).filter(([, seat]) => seatExp(seat, parsed) > nowMs));
+  return Object.keys(seats).length > 0 ? { ...parsed, seats } : null;
 };
 
 // --- Cardápio ---

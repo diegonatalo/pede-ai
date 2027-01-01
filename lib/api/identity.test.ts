@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isStaffRole, rolesOf, seatKey, seatPinVersion } from "@/lib/api/identity";
+import { enterSeat, IDENTITY_TTL_MS, isStaffRole, rolesOf, seatKey, seatPinVersion } from "@/lib/api/identity";
 import { parseCustomerIdentity, parseStaffIdentity } from "@/lib/api/schema";
 
 const NOW = 1_000_000;
@@ -48,6 +48,16 @@ describe("parseStaffIdentity", () => {
     expect(parseStaffIdentity({ seats: {}, exp: NOW + 1 }, NOW)).toBeNull();
     expect(parseStaffIdentity({ seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW - 1 }, NOW)).toBeNull();
     expect(parseStaffIdentity({ roles: ["waiter"], exp: NOW + 1 }, NOW)).toBeNull();
+  });
+});
+
+describe("validade de cada tela", () => {
+  it("o cookie de antes, sem a validade por tela, segue valendo pela do cookie, e não ganha tempo", () => {
+    const old = { seats: { "demo:manager": { id: "m", name: "M" } }, exp: NOW + 10 };
+    const both = enterSeat(parseStaffIdentity(old, NOW), "demo:waiter", { id: "w", name: "W" }, NOW);
+    expect(both.seats["demo:manager"]?.exp).toBe(NOW + 10);
+    expect(both.exp).toBe(NOW + IDENTITY_TTL_MS);
+    expect(rolesOf(parseStaffIdentity(both, NOW + 10), "demo")).toEqual(["waiter"]);
   });
 });
 

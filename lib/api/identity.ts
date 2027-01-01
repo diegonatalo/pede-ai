@@ -36,16 +36,18 @@ export const leaveTable = ({ previous = [], exp }: CustomerIdentity): CustomerId
 
 /**
  * Pessoa da equipe que entrou numa tela, com a versão do PIN dela naquele momento: um PIN novo
- * derruba o assento. Cookie antigo, sem a versão, conta como a versão inicial (0).
+ * derruba o assento. Cookie antigo, sem a versão, conta como a versão inicial (0). `exp` é até quando
+ * esta entrada vale, contado dela mesma; cookie antigo, sem ele, usa o do cookie (`seatExp`).
  */
-export type StaffSeat = { id: string; name: string; pinVersion?: number };
+export type StaffSeat = { id: string; name: string; pinVersion?: number; exp?: number };
 
 /** A versão do PIN com que a pessoa entrou nesta tela. */
 export const seatPinVersion = (seat: StaffSeat) => seat.pinVersion ?? 0;
 
 /**
  * Aparelho da equipe: quem entrou em cada tela de cada restaurante (um aparelho pode abrir várias
- * telas, e o dono pode ter mais de um restaurante). Chave: `restaurante:tela`.
+ * telas, e o dono pode ter mais de um restaurante). Chave: `restaurante:tela`. `exp` é a validade do
+ * cookie, a da última entrada; cada tela vence na própria hora.
  */
 export type StaffIdentity = { seats: Partial<Record<string, StaffSeat>>; exp: number };
 
@@ -62,8 +64,24 @@ export const rolesOf = (identity: StaffIdentity | null, restaurantId: string): S
 
 export const IDENTITY_TTL_MS = 12 * 60 * 60 * 1000;
 
-/** Quando a pessoa entrou neste aparelho pela última vez (o acesso vale `IDENTITY_TTL_MS` a partir daí). */
-export const signedInAt = ({ exp }: Pick<StaffIdentity, "exp">) => new Date(exp - IDENTITY_TTL_MS).toISOString();
+/** Até quando a entrada de uma tela vale. */
+export const seatExp = (seat: StaffSeat | undefined, identity: Pick<StaffIdentity, "exp">) => seat?.exp ?? identity.exp;
+
+/**
+ * A pessoa entra numa tela, por `IDENTITY_TTL_MS`. As outras telas do aparelho ficam com a validade que
+ * tinham: num tablet que todos usam, cada entrada nova renovava também a do gerente esquecida aberta.
+ */
+export const enterSeat = (identity: StaffIdentity | null, key: string, seat: Omit<StaffSeat, "exp">, now: number): StaffIdentity => {
+  const exp = now + IDENTITY_TTL_MS;
+  const others = Object.entries(identity?.seats ?? {}).map(
+    ([otherKey, other]) => [otherKey, other && identity ? { ...other, exp: seatExp(other, identity) } : other] as const,
+  );
+  return { seats: { ...Object.fromEntries(others), [key]: { ...seat, exp } }, exp };
+};
+
+/** Quando a pessoa entrou nesta tela (o acesso vale `IDENTITY_TTL_MS` a partir daí). */
+export const signedInAt = (identity: StaffIdentity, key: string) =>
+  new Date(seatExp(identity.seats[key], identity) - IDENTITY_TTL_MS).toISOString();
 
 export const isStaffRole = (value: unknown): value is StaffRole =>
   typeof value === "string" && (STAFF_ROLES as readonly string[]).includes(value);

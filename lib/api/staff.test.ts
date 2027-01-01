@@ -1,7 +1,8 @@
 import { STAFF_PIN_PERSON_LIMIT, addressGuardFor, guardFor, staffPinPersonScope } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
-import type { StaffIdentity } from "@/lib/api/identity";
+import { IDENTITY_TTL_MS, rolesOf, signedInAt, type StaffIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
+import { parseStaffIdentity } from "@/lib/api/schema";
 import {
   approveTab,
   closeTable,
@@ -64,15 +65,29 @@ describe("login da equipe", () => {
     const store = createMemoryStore();
     const waiter = await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo");
     expect(waiter.body).toEqual({ roles: ["waiter"], name: "Garçom da demo" });
-    expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", pinVersion: 0 } });
+    expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", pinVersion: 0, exp: NOW + IDENTITY_TTL_MS } });
     const both = await staffLogin(store, waiter.staff as StaffIdentity, { role: "kitchen", staffId: ID.kitchen, pin: SAMPLE_PINS.kitchen }, NOW, "demo");
     expect(Object.keys(seatsOf(both)).sort()).toEqual(["demo:kitchen", "demo:waiter"]);
+  });
+
+  it("uma entrada nova não renova a das outras telas do aparelho", async () => {
+    const store = createMemoryStore();
+    const HOUR = 60 * 60 * 1000;
+    const manager = await staffLogin(store, null, { role: "manager", staffId: ID.manager, pin: SAMPLE_PINS.manager }, NOW, "demo");
+    const later = NOW + 11 * HOUR;
+    const both = await staffLogin(store, manager.staff as StaffIdentity, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, later, "demo");
+    const screensAt = (at: number) => rolesOf(parseStaffIdentity(both.staff, at), "demo");
+    expect(screensAt(later)).toEqual(["waiter", "manager"]);
+    expect(screensAt(NOW + 12 * HOUR)).toEqual(["waiter"]);
+    expect(screensAt(later + 12 * HOUR)).toEqual([]);
+    expect(signedInAt(both.staff as StaffIdentity, "demo:manager")).toBe(new Date(NOW).toISOString());
+    expect(signedInAt(both.staff as StaffIdentity, "demo:waiter")).toBe(new Date(later).toISOString());
   });
 
   it("deixa o gerente usar a tela do garçom, mas não o garçom usar a do gerente", async () => {
     const store = createMemoryStore();
     const manager = await staffLogin(store, null, { role: "waiter", staffId: ID.manager, pin: SAMPLE_PINS.manager }, NOW, "demo");
-    expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo", pinVersion: 0 });
+    expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo", pinVersion: 0, exp: NOW + IDENTITY_TTL_MS });
     expect(errorOf(await staffLogin(store, null, { role: "manager", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo"))).toBe(
       "wrong_screen",
     );

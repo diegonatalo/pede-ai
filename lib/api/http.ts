@@ -212,7 +212,7 @@ export const handleStaffSession = async (
  */
 export const handleStaff = async (
   request: NextRequest,
-  run: (actor: StaffActor, body: unknown, store: Store, identity: StaffIdentity) => Promise<ApiResult> | ApiResult,
+  run: (actor: Exclude<StaffActor, string>, body: unknown, store: Store, identity: StaffIdentity) => Promise<ApiResult> | ApiResult,
   options: Options = {},
 ) =>
   handleStaffSession(

@@ -9,6 +9,7 @@ import {
   listOwnRestaurants,
   type AccountDeps,
 } from "@/lib/api/account";
+import { IDENTITY_TTL_MS } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
 import { setTeamActive } from "@/lib/api/staff";
 import { MAX_RESTAURANTS_PER_OWNER } from "@/lib/restaurant-template";
@@ -96,10 +97,11 @@ describe("dono entra como gerente", () => {
     const result = await enterAsOwner(registry, storeFor, ANA, before, { slug: "cantina" }, NOW);
     expect(result.body).toEqual({ slug: "cantina" });
     expect(result.staff?.seats).toEqual({
-      "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
-      [`${restaurantId}:manager`]: { id: `${restaurantId}-owner`, name: "Ana", pinVersion: 0 },
+      // a outra tela fica com a validade que tinha
+      "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", exp: NOW },
+      [`${restaurantId}:manager`]: { id: `${restaurantId}-owner`, name: "Ana", pinVersion: 0, exp: NOW + IDENTITY_TTL_MS },
     });
-    expect(result.staff?.exp).toBeGreaterThan(NOW);
+    expect(result.staff?.exp).toBe(NOW + IDENTITY_TTL_MS);
   });
 
   it("não deixa outra conta entrar, nem num restaurante que não existe", async () => {
@@ -122,8 +124,8 @@ describe("dono entra como gerente", () => {
       const { registry, storeFor, restaurantId } = context;
       const before = {
         seats: {
-          "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
-          "demo:manager": { id: "staff-demo-manager", name: "Gerente da demo" },
+          "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", exp: NOW },
+          "demo:manager": { id: "staff-demo-manager", name: "Gerente da demo", exp: NOW },
         },
         exp: NOW,
       };

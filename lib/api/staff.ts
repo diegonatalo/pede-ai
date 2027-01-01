@@ -1,6 +1,6 @@
 import { roleOf, staffIdOf } from "@/lib/actor";
 import {
-  IDENTITY_TTL_MS,
+  enterSeat,
   isStaffRole,
   rolesOf,
   seatKey,
@@ -129,8 +129,7 @@ export const staffLogin = async (
   const member = result.value;
   if (!canUseScreen(member, input.role)) return error("wrong_screen");
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
-  const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, input.role)]: seat };
-  const staff = { seats, exp: now + IDENTITY_TTL_MS };
+  const staff = enterSeat(identity, seatKey(restaurantId, input.role), seat, now);
   return success({ roles: rolesOf(staff, restaurantId), name: member.name }, { staff });
 };
 

@@ -1,5 +1,5 @@
 import { confirmBody, leaveBody, newRestaurantBody, parseWith, slugBody } from "@/lib/api/schema";
-import { IDENTITY_TTL_MS, seatKey, type StaffIdentity } from "@/lib/api/identity";
+import { enterSeat, seatKey, type StaffIdentity } from "@/lib/api/identity";
 import { error, jsonItems, streamed, success, type ApiResult } from "@/lib/api/result";
 import {
   isReservedSlug,
@@ -102,8 +102,7 @@ export const enterAsOwner = async (
   const member = await storeFor(record.id).getStaffMember(ownerStaffIdFor(record.id));
   if (!member?.active) return error("forbidden");
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
-  const seats = { ...(identity?.seats ?? {}), [seatKey(record.id, "manager")]: seat };
-  return success({ slug: record.slug }, { staff: { seats, exp: nowMs + IDENTITY_TTL_MS } });
+  return success({ slug: record.slug }, { staff: enterSeat(identity, seatKey(record.id, "manager"), seat, nowMs) });
 };
 
 /**
