@@ -240,8 +240,9 @@ describe("login da equipe", () => {
     const identity: StaffIdentity = { seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 };
     await staffLogout(identity, { role: "kitchen", endpoint }, "demo", pushStore);
     expect(await pushStore.listForRestaurant("demo")).toHaveLength(1);
-    await staffLogout(identity, { role: "waiter", endpoint }, "demo", pushStore);
+    const left = await staffLogout(identity, { role: "waiter", endpoint }, "demo", pushStore);
     expect(await pushStore.listForRestaurant("demo")).toEqual([]);
+    expect(left.body).toEqual({ roles: [], pushElsewhere: false });
   });
 
   it("confere a tela pedida contra o cookie, só no restaurante dela", () => {

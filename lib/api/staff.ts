@@ -141,7 +141,7 @@ export const staffLogout = async (
   identity: StaffIdentity | null,
   body: unknown,
   restaurantId: string,
-  pushStore?: Pick<PushStore, "remove">,
+  pushStore?: Pick<PushStore, "remove" | "isUsed">,
 ): Promise<ApiResult> => {
   if (!identity) return success({ roles: [] }, { staff: null });
   const { role = null, endpoint } = parseWith(logoutBody, body) ?? {};
@@ -151,8 +151,10 @@ export const staffLogout = async (
     if (role ? key === seatKey(restaurantId, role) : key.startsWith(`${restaurantId}:`)) delete seats[key];
   }
   const next = { seats, exp: identity.exp };
-  const roles = rolesOf(next, restaurantId);
-  return Object.keys(seats).length === 0 ? success({ roles }, { staff: null }) : success({ roles }, { staff: next });
+  // como em `unsubscribePush`: o navegador só desfaz a inscrição que nenhum restaurante usa mais
+  const pushElsewhere = endpoint && pushStore ? await pushStore.isUsed(endpoint) : undefined;
+  const left = { roles: rolesOf(next, restaurantId), pushElsewhere };
+  return success(left, { staff: Object.keys(seats).length === 0 ? null : next });
 };
 
 /** A tela pedida na URL (`?role=`) precisa ter alguém da equipe que entrou com PIN. */

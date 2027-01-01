@@ -19,7 +19,10 @@ export type PushSubscriptionRecord = {
 
 /** Guarda das inscrições (memória e Postgres). */
 export type PushStore = {
-  /** Grava ou troca a inscrição deste endereço de envio (um aparelho tem um só). */
+  /**
+   * Grava ou troca a inscrição deste endereço no restaurante. O navegador tem uma inscrição só para o
+   * site inteiro: quem trabalha em dois restaurantes recebe os avisos dos dois no mesmo endereço.
+   */
   save(record: PushSubscriptionRecord): Promise<void>;
   /** Apaga a inscrição deste endereço, só se for do restaurante dado. */
   remove(endpoint: string, restaurantId: string): Promise<void>;
@@ -29,6 +32,8 @@ export type PushStore = {
    */
   removeForStaff(staffId: string, restaurantId: string, keepEndpoint?: string): Promise<void>;
   listForRestaurant(restaurantId: string): Promise<PushSubscriptionRecord[]>;
+  /** Algum restaurante ainda manda avisos para este endereço? Se não, o navegador pode desfazer a inscrição. */
+  isUsed(endpoint: string): Promise<boolean>;
 };
 
 /** O que aparece no aviso. `tag` agrupa: um aviso novo da mesma coisa troca o anterior. */

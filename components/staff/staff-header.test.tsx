@@ -10,7 +10,7 @@ let log: string[];
 let bodies: Record<string, unknown>;
 
 /** Navegador com Web Push e uma inscrição guardada; `mine` é o que o servidor diz dela. */
-const setup = ({ mine = true, offline = (): boolean => false } = {}) => {
+const setup = ({ mine = true, elsewhere = false, offline = (): boolean => false } = {}) => {
   const subscription = {
     endpoint: ENDPOINT,
     unsubscribe: vi.fn(async () => {
@@ -30,7 +30,7 @@ const setup = ({ mine = true, offline = (): boolean => false } = {}) => {
     if (init?.body) bodies[call] = JSON.parse(init.body as string);
     if (offline() && init?.method) throw new TypeError("offline");
     if (call.startsWith("GET")) return Response.json({ publicKey: "chave" });
-    return Response.json({ subscribed: mine });
+    return Response.json({ subscribed: mine, pushElsewhere: elsewhere });
   });
 };
 
@@ -93,6 +93,18 @@ describe("StaffHeader: avisos do aparelho", () => {
     offline = false;
     await userEvent.click(screen.getByRole("button", { name: "Sair" }));
     await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
+  });
+
+  it("com outro restaurante usando a inscrição do aparelho, sair deste não a desfaz", async () => {
+    setup({ elsewhere: true });
+    const onLoggedOut = vi.fn();
+    render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={onLoggedOut} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Desligar avisos" }));
+    expect(await screen.findByRole("button", { name: "Ligar avisos" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
+    expect(log).toContain(DELETE);
+    expect(log).not.toContain("unsubscribe");
   });
 
   it("desligar os avisos só vale quando o servidor confirma", async () => {

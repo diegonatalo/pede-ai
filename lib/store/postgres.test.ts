@@ -160,6 +160,27 @@ describe.skipIf(!url || sameAsApp)("store no Postgres", () => {
       expect(await createPostgresRegistry({ db }).create(second)).toBe(true);
     });
     describePushStoreContract(() => createPostgresPushStore({ db }));
+
+    it("a inscrição de push gravada pelo código anterior, só com o endereço, continua valendo e sai", async () => {
+      const store = createPostgresPushStore({ db });
+      const endpoint = "https://push.example/antiga";
+      const old = { endpoint, restaurantId: "demo", staffId: "s1", p256dh: "chave", auth: "segredo", createdAt: "2026-11-20T20:00:00.000Z" };
+      await db.insert(schema.pushSubscriptions).values(old);
+      expect(await store.listForRestaurant("demo")).toEqual([old]);
+      expect(await store.isUsed(endpoint)).toBe(true);
+      // o aparelho poupado também é reconhecido no formato antigo
+      await store.removeForStaff("s1", "demo", endpoint);
+      expect(await store.listForRestaurant("demo")).toHaveLength(1);
+      // gravar de novo (a entrada renovou) troca a linha, sem deixar duas
+      await store.save({ ...old, createdAt: "2026-11-21T20:00:00.000Z" });
+      expect(await store.listForRestaurant("demo")).toEqual([{ ...old, createdAt: "2026-11-21T20:00:00.000Z" }]);
+
+      await db.insert(schema.pushSubscriptions).values({ ...old, restaurantId: "rest-b" });
+      await store.remove(endpoint, "demo");
+      expect(await store.listForRestaurant("demo")).toEqual([]);
+      await store.remove(endpoint, "rest-b");
+      expect(await store.isUsed(endpoint)).toBe(false);
+    });
   });
 
   // Dois restaurantes no mesmo banco, numa conexão só (como no app).

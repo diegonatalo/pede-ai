@@ -33,6 +33,16 @@ describe("avisos da equipe", () => {
     expect(await pushStore.listForRestaurant("rest-b")).toHaveLength(1);
   });
 
+  it("o mesmo aparelho recebe os avisos de dois restaurantes, e desligar um diz que o outro continua", async () => {
+    const pushStore = createMemoryPushStore();
+    const body = { endpoint: subscription.endpoint };
+    await subscribePush(pushStore, waiter, "demo", { subscription }, NOW, true);
+    await subscribePush(pushStore, { ...waiter, staffId: "w9" }, "rest-b", { subscription }, NOW, true);
+    expect((await checkPush(pushStore, waiter, "demo", body, NOW)).body).toEqual({ subscribed: true });
+    expect((await unsubscribePush(pushStore, waiter, "demo", body)).body).toEqual({ subscribed: false, pushElsewhere: true });
+    expect((await unsubscribePush(pushStore, waiter, "rest-b", body)).body).toEqual({ subscribed: false, pushElsewhere: false });
+  });
+
   it("diz se a inscrição do aparelho é de quem entrou, e tira a de quem usou o aparelho antes", async () => {
     const pushStore = createMemoryPushStore();
     const body = { endpoint: subscription.endpoint };

@@ -9,7 +9,7 @@ import { ALERT, BUTTON, EYEBROW } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 import type { StaffRole } from "@/lib/api/identity";
 import { useFixedBar } from "@/hooks/use-fixed-bar";
-import { currentPushEndpoint, forgetPush } from "@/hooks/use-push";
+import { currentPushEndpoint, forgetPush, type PushRemoved } from "@/hooks/use-push";
 import { useApi } from "@/hooks/use-restaurant";
 
 type Props = {
@@ -38,10 +38,10 @@ export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggl
     setFailed(false);
     // o servidor apaga o acesso e os avisos do aparelho juntos: sem resposta dele, a pessoa continua na tela
     const endpoint = push ? await currentPushEndpoint() : undefined;
-    const response = await apiRequest("/api/staff/logout", { method: "POST", body: { role, endpoint } });
+    const response = await apiRequest<PushRemoved>("/api/staff/logout", { method: "POST", body: { role, endpoint } });
     setLeaving(false);
     if (!response.ok) return setFailed(true);
-    if (endpoint) await forgetPush();
+    if (endpoint) await forgetPush(response.data);
     onLoggedOut();
   };
 

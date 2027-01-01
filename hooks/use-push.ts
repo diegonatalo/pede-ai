@@ -35,12 +35,16 @@ export const currentPushEndpoint = async (): Promise<string | undefined> => {
   return currentSubscription().then((subscription) => subscription?.endpoint, () => undefined);
 };
 
+/** O servidor apagou a inscrição deste restaurante; `pushElsewhere`: outro ainda manda avisos para cá. */
+export type PushRemoved = { pushElsewhere?: boolean };
+
 /**
  * Tira a inscrição do navegador, depois que o servidor já a apagou (desligar os avisos, sair da
- * tela). Nunca lança: para o servidor o aparelho já não recebe mais nada.
+ * tela). Ela é uma só para o site: se outro restaurante ainda a usa, fica. Nunca lança: para o
+ * servidor o aparelho já não recebe mais nada deste restaurante.
  */
-export const forgetPush = async () => {
-  if (!supported()) return;
+export const forgetPush = async ({ pushElsewhere }: PushRemoved) => {
+  if (!supported() || pushElsewhere) return;
   try {
     await (await currentSubscription())?.unsubscribe();
   } catch (error) {
@@ -90,6 +94,7 @@ export const usePush = (role: StaffRole) => {
       if (permission !== "granted") return setState(permission === "denied" ? "denied" : "off");
       const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
       await navigator.serviceWorker.ready;
+      const before = await registration.pushManager.getSubscription();
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: decodeBase64Url(publicKey),
@@ -99,7 +104,8 @@ export const usePush = (role: StaffRole) => {
         body: { subscription: subscription.toJSON() },
       });
       if (!saved.ok) {
-        await subscription.unsubscribe();
+        // a que já existia pode ser a de outro restaurante
+        if (!before) await subscription.unsubscribe();
         setMessage(saved.message);
         return setState("off");
       }
@@ -115,12 +121,12 @@ export const usePush = (role: StaffRole) => {
     setMessage("");
     const endpoint = await currentPushEndpoint();
     if (endpoint) {
-      const removed = await apiRequest(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint } });
+      const removed = await apiRequest<PushRemoved>(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint } });
       if (!removed.ok) {
         setMessage(removed.message);
         return setState("on");
       }
-      await forgetPush();
+      await forgetPush(removed.data);
     }
     setState("off");
   }, [apiRequest, role]);
