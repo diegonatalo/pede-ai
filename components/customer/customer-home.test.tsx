@@ -64,6 +64,24 @@ describe("CustomerHome: enviar o pedido", () => {
     expect(third).not.toBe(first);
   });
 
+  it("o que entra no carrinho durante o envio continua nele", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<CustomerHome data={data} refresh={vi.fn(async () => {})} />);
+    await openCart();
+    await send();
+    await userEvent.click(screen.getByRole("button", { name: "Mais um Chope" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar escolhendo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar Lasanha à bolonhesa" }));
+    answer(Response.json({}));
+    expect(await screen.findByText("Pedido enviado!")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cardápio" }));
+    await userEvent.click(screen.getByRole("button", { name: /Ver pedido/ }));
+    expect(screen.getByText(/^1 × R\$\s13,00$/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Lasanha à bolonhesa" })).toBeInTheDocument();
+  });
+
   it("quando o servidor avisa que o anterior já chegou, mantém o carrinho e o próximo envio é um pedido novo", async () => {
     const message = "O pedido que você tentou enviar antes já chegou.";
     const spy = vi
@@ -79,4 +97,37 @@ describe("CustomerHome: enviar o pedido", () => {
     expect(second).toMatch(REQUEST_ID);
     expect(second).not.toBe(first);
   });
+});
+
+it("se não der para cancelar o item, diz como erro, e não como confirmação", async () => {
+  const at = new Date().toISOString();
+  const withOrder: CustomerData = {
+    ...data,
+    view: {
+      ...data.view,
+      orders: [{ id: "o1", sessionId: "s1", tabId: "a", createdAt: at }],
+      items: [
+        {
+          id: "i1",
+          orderId: "o1",
+          menuItemId: "chope",
+          nameSnapshot: "Chope",
+          unitPriceCents: 1300,
+          quantity: 1,
+          station: "bar",
+          status: "sent",
+          shares: [{ tabId: "a", parts: 1 }],
+          updatedAt: at,
+          timeline: {},
+        },
+      ],
+    },
+  };
+  const message = "O preparo já começou. Para cancelar este item, chame o garçom.";
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ error: "forbidden", message }, { status: 403 }));
+  render(<CustomerHome data={withOrder} refresh={vi.fn(async () => {})} />);
+  await userEvent.click(screen.getByRole("button", { name: "Pedidos" }));
+  await userEvent.click(screen.getByRole("button", { name: /Cancelar/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  for (const region of screen.getAllByRole("status")) expect(region).not.toHaveTextContent(message);
 });

@@ -49,6 +49,10 @@ test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browse
   }
 
   await waiter.getByRole("button", { name: "Retirei Chope da Mesa 2" }).click({ timeout: 10_000 });
+  // Tocou por engano: devolve ao balcão, e o foco fica no mesmo cartão.
+  await waiter.getByRole("button", { name: "Devolver ao balcão: Chope da Mesa 2" }).click();
+  await expect(waiter.getByRole("button", { name: "Retirei Chope da Mesa 2" })).toBeFocused();
+  await waiter.getByRole("button", { name: "Retirei Chope da Mesa 2" }).click();
   await waiter.getByRole("button", { name: "Entreguei Chope da Mesa 2" }).click();
   await expect(customer.getByText("Entregue", { exact: true })).toBeVisible({ timeout: 10_000 });
 
@@ -61,6 +65,13 @@ test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browse
   await waiter.getByRole("button", { name: "Tirar a taxa de serviço: comanda de Bruno (Mesa 2)" }).click();
   await expect(waiter.getByRole("button", { name: "Cobrar a taxa de serviço: comanda de Bruno (Mesa 2)" })).toBeFocused();
   await expect(customer.getByText(/Taxa de serviço/)).toHaveCount(0, { timeout: 10_000 });
+  // São duas pessoas na comanda, e não uma: o garçom corrige, e o celular acompanha.
+  await expect(customer.getByText("1 pessoa", { exact: true })).toBeVisible();
+  await waiter.getByRole("button", { name: "Corrigir pessoas: comanda de Bruno (Mesa 2)" }).click();
+  await waiter.getByRole("button", { name: "Uma pessoa a mais" }).click();
+  await waiter.getByRole("button", { name: "Salvar pessoas" }).click();
+  await expect(waiter.getByRole("button", { name: "Corrigir pessoas: comanda de Bruno (Mesa 2)" })).toBeFocused();
+  await expect(customer.getByText("2 pessoas", { exact: true })).toBeVisible({ timeout: 10_000 });
   await waiter.getByRole("button", { name: "Marcar como paga a comanda de Bruno (Mesa 2)" }).click();
   await expect(waiter.getByText(/^Recebeu R\$\s13,00 de Bruno\?$/)).toBeVisible();
   await waiter.getByRole("button", { name: "Confirmar: marcar como paga a comanda de Bruno (Mesa 2)" }).click();

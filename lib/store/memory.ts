@@ -144,7 +144,10 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       push(event);
       return true;
     },
-    setupSeq: async (scope) => lastSetupSeq(scope),
+    setupSeq: async (scope, afterSeq = 0) => {
+      const seq = lastSetupSeq(scope);
+      return seq > afterSeq ? seq : 0;
+    },
     async saveFloor(floor, event, expectedSeq) {
       if (lastSetupSeq("floor") !== expectedSeq) return false;
       const current = state();
@@ -465,21 +468,25 @@ export const createMemoryRateLimiter = ({ failures, windowMs }: RateLimitConfig 
 /** Inscrições de push em memória (um processo). */
 export const createMemoryPushStore = (): PushStore => {
   const records = new Map<string, PushSubscriptionRecord>();
+  const keyOf = (endpoint: string, restaurantId: string) => `${endpoint}#${restaurantId}`;
   return {
     async save(record) {
-      records.set(record.endpoint, structuredClone(record));
+      records.set(keyOf(record.endpoint, record.restaurantId), structuredClone(record));
     },
     async remove(endpoint, restaurantId) {
-      if (records.get(endpoint)?.restaurantId === restaurantId) records.delete(endpoint);
+      records.delete(keyOf(endpoint, restaurantId));
     },
     async removeForStaff(staffId, restaurantId, keepEndpoint) {
-      for (const [endpoint, record] of records) {
+      for (const [key, record] of records) {
         const own = record.staffId === staffId && record.restaurantId === restaurantId;
-        if (own && endpoint !== keepEndpoint) records.delete(endpoint);
+        if (own && record.endpoint !== keepEndpoint) records.delete(key);
       }
     },
     async listForRestaurant(restaurantId) {
       return [...records.values()].filter((record) => record.restaurantId === restaurantId).map((record) => structuredClone(record));
+    },
+    async isUsed(endpoint) {
+      return [...records.values()].some((record) => record.endpoint === endpoint);
     },
   };
 };

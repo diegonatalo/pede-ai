@@ -54,7 +54,10 @@ export const checkPush = async (
   return success({ subscribed: mine });
 };
 
-/** Para de mandar avisos para este aparelho (só a inscrição deste restaurante). */
+/**
+ * Para de mandar avisos para este aparelho (só a inscrição deste restaurante). `pushElsewhere` diz ao
+ * navegador para guardar a inscrição dele: outro restaurante ainda a usa.
+ */
 export const unsubscribePush = async (
   pushStore: PushStore,
   actor: StaffActor,
@@ -65,5 +68,5 @@ export const unsubscribePush = async (
   const endpoint = parseWith(endpointBody, body)?.endpoint ?? "";
   if (!endpoint) return error("invalid_input");
   await pushStore.remove(endpoint, restaurantId);
-  return success({ subscribed: false });
+  return success({ subscribed: false, pushElsewhere: await pushStore.isUsed(endpoint) });
 };

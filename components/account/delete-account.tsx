@@ -44,14 +44,16 @@ export const DeleteAccount = ({ onDeleted }: { onDeleted: () => void }) => {
     if (sending || !password) return;
     setSending(true);
     setMessage("");
-    const { error } = await authClient.deleteUser({ password });
-    setSending(false);
-    if (error) {
+    try {
+      const { error } = await authClient.deleteUser({ password });
+      if (!error) return onDeleted();
       setMessage(authErrorMessage(error));
       setPassword("");
-      return;
+    } catch {
+      setMessage(authErrorMessage(null));
+    } finally {
+      setSending(false);
     }
-    onDeleted();
   };
 
   return (

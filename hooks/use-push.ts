@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useApi } from "@/hooks/use-restaurant";
-import type { Api } from "@/lib/api-client";
 import { decodeBase64Url } from "@/lib/push";
 import type { StaffRole } from "@/types/domain";
 
@@ -36,20 +35,20 @@ export const currentPushEndpoint = async (): Promise<string | undefined> => {
   return currentSubscription().then((subscription) => subscription?.endpoint, () => undefined);
 };
 
+/** O servidor apagou a inscrição deste restaurante; `pushElsewhere`: outro ainda manda avisos para cá. */
+export type PushRemoved = { pushElsewhere?: boolean };
+
 /**
- * Tira a inscrição deste aparelho do servidor e do navegador (desligar os avisos, sair da tela).
- * Sem rede, a do navegador sai mesmo assim: o endereço deixa de valer, e o servidor o apaga no
- * próximo envio. Nunca lança, para não prender quem está saindo.
+ * Tira a inscrição do navegador, depois que o servidor já a apagou (desligar os avisos, sair da
+ * tela). Ela é uma só para o site: se outro restaurante ainda a usa, fica. Nunca lança: para o
+ * servidor o aparelho já não recebe mais nada deste restaurante.
  */
-export const releasePush = async (apiRequest: Api, role: StaffRole) => {
-  if (!supported()) return;
+export const forgetPush = async ({ pushElsewhere }: PushRemoved) => {
+  if (!supported() || pushElsewhere) return;
   try {
-    const subscription = await currentSubscription();
-    if (!subscription) return;
-    await apiRequest(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint: subscription.endpoint } });
-    await subscription.unsubscribe();
+    await (await currentSubscription())?.unsubscribe();
   } catch (error) {
-    console.error("pede-ai: não deu para desligar os avisos deste aparelho", error);
+    console.error("pede-ai: não deu para tirar a inscrição de avisos deste navegador", error);
   }
 };
 
@@ -95,6 +94,7 @@ export const usePush = (role: StaffRole) => {
       if (permission !== "granted") return setState(permission === "denied" ? "denied" : "off");
       const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
       await navigator.serviceWorker.ready;
+      const before = await registration.pushManager.getSubscription();
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: decodeBase64Url(publicKey),
@@ -104,7 +104,8 @@ export const usePush = (role: StaffRole) => {
         body: { subscription: subscription.toJSON() },
       });
       if (!saved.ok) {
-        await subscription.unsubscribe();
+        // a que já existia pode ser a de outro restaurante
+        if (!before) await subscription.unsubscribe();
         setMessage(saved.message);
         return setState("off");
       }
@@ -117,7 +118,16 @@ export const usePush = (role: StaffRole) => {
 
   const disable = useCallback(async () => {
     setState("busy");
-    await releasePush(apiRequest, role);
+    setMessage("");
+    const endpoint = await currentPushEndpoint();
+    if (endpoint) {
+      const removed = await apiRequest<PushRemoved>(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint } });
+      if (!removed.ok) {
+        setMessage(removed.message);
+        return setState("on");
+      }
+      await forgetPush(removed.data);
+    }
     setState("off");
   }, [apiRequest, role]);
 

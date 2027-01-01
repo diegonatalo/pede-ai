@@ -9,6 +9,7 @@ import {
   listOwnRestaurants,
   type AccountDeps,
 } from "@/lib/api/account";
+import { IDENTITY_TTL_MS } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
 import { setTeamActive } from "@/lib/api/staff";
 import { MAX_RESTAURANTS_PER_OWNER } from "@/lib/restaurant-template";
@@ -96,10 +97,11 @@ describe("dono entra como gerente", () => {
     const result = await enterAsOwner(registry, storeFor, ANA, before, { slug: "cantina" }, NOW);
     expect(result.body).toEqual({ slug: "cantina" });
     expect(result.staff?.seats).toEqual({
-      "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
-      [`${restaurantId}:manager`]: { id: `${restaurantId}-owner`, name: "Ana", pinVersion: 0 },
+      // a outra tela fica com a validade que tinha
+      "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", exp: NOW },
+      [`${restaurantId}:manager`]: { id: `${restaurantId}-owner`, name: "Ana", pinVersion: 0, exp: NOW + IDENTITY_TTL_MS },
     });
-    expect(result.staff?.exp).toBeGreaterThan(NOW);
+    expect(result.staff?.exp).toBe(NOW + IDENTITY_TTL_MS);
   });
 
   it("não deixa outra conta entrar, nem num restaurante que não existe", async () => {
@@ -122,8 +124,8 @@ describe("dono entra como gerente", () => {
       const { registry, storeFor, restaurantId } = context;
       const before = {
         seats: {
-          "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo" },
-          "demo:manager": { id: "staff-demo-manager", name: "Gerente da demo" },
+          "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", exp: NOW },
+          "demo:manager": { id: "staff-demo-manager", name: "Gerente da demo", exp: NOW },
         },
         exp: NOW,
       };
@@ -256,6 +258,24 @@ describe("baixar meus dados", () => {
     ]);
     expect(data.restaurants[0].sessions[0].tabs.map((tab) => tab.customerName)).toEqual(["Bia"]);
     for (const secret of ["818181", "4321", "pinKey", "joinCode", "password"]) expect(file).not.toContain(secret);
+  });
+
+  it("se o banco falha na primeira leitura, nenhum pedaço do arquivo sai antes do erro", async () => {
+    const { deps, registry, storeFor } = setup();
+    await createOwnRestaurant(deps, ANA, { name: "Cantina", slug: "cantina" });
+    const broken = async function* (): AsyncGenerator<never[]> {
+      throw new Error("banco fora do ar");
+    };
+    const failing: Partial<Store>[] = [
+      { listTables: () => Promise.reject(new Error("banco fora do ar")) },
+      { streamSessions: () => ({ ok: true, value: broken() }) },
+    ];
+    for (const fail of failing) {
+      const result = await exportAccountData(
+        registry, (id) => ({ ...storeFor(id), ...fail }), { ...ANA, email: "ana@exemplo.com" }, new Date(NOW),
+      );
+      await expect(result.stream![Symbol.asyncIterator]().next()).rejects.toThrow("banco fora do ar");
+    }
   });
 
   it("lê o histórico em lotes, sem carregar todas as mesas de uma vez", async () => {

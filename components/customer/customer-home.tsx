@@ -9,7 +9,7 @@ import { CreateTabForm } from "@/components/customer/create-tab-form";
 import { MenuList } from "@/components/customer/menu-list";
 import { OrdersList } from "@/components/customer/orders-list";
 import { StaleNotice } from "@/components/ui/stale-notice";
-import { BUTTON, EYEBROW, SELECT } from "@/components/ui/styles";
+import { ALERT, BUTTON, EYEBROW, SELECT } from "@/components/ui/styles";
 import { VenueMap } from "@/components/venue-map";
 import type { CustomerData } from "@/hooks/use-customer-view";
 import { useFixedBar } from "@/hooks/use-fixed-bar";
@@ -45,6 +45,8 @@ export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
+  /** O que não deu certo fora do carrinho (cancelar um item). */
+  const [problem, setProblem] = useState("");
   // o que mudou no carrinho, só para o leitor de tela ("Chope: 2 no pedido. Total R$ 26,00.")
   const [cartStatus, setCartStatus] = useState("");
   const main = useRef<HTMLElement>(null);
@@ -87,7 +89,8 @@ export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
       await refresh();
       return;
     }
-    dispatch({ type: "clear" });
+    // `cart` é o que foi neste envio; o que entrou no carrinho enquanto ele ia continua lá
+    dispatch({ type: "sent", lines: cart });
     // A confirmação pendente já aparece na lista de pedidos; aqui basta dizer que foi.
     go("orders", true);
     setNotice("Pedido enviado!");
@@ -96,12 +99,15 @@ export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
 
   const cancel = async (itemId: string) => {
     setBusyItemId(itemId);
+    setNotice("");
+    setProblem("");
     const response = await apiRequest(`/api/customer/items/${itemId}/status`, {
       method: "POST",
       body: { to: "canceled" },
     });
     setBusyItemId(null);
-    setNotice(response.ok ? "Item cancelado." : response.message);
+    if (response.ok) setNotice("Item cancelado.");
+    else setProblem(response.message);
     await refresh();
     // o "Cancelar" do item some: o foco vai para o título dos pedidos
     focusAfter(sectionHeading);
@@ -114,6 +120,7 @@ export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
    */
   const go = (next: Section, moveFocus = false) => {
     setNotice("");
+    setProblem("");
     setMessage("");
     setCartStatus("");
     setSection(next);
@@ -181,6 +188,11 @@ export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
             <p className="mb-4 rounded-2xl bg-success-soft p-3 text-sm font-medium text-success">{notice}</p>
           )}
         </div>
+        {problem && (
+          <p role="alert" className={`${ALERT.danger} mb-4`}>
+            {problem}
+          </p>
+        )}
         <p role="status" className="sr-only">
           {cartStatus}
         </p>

@@ -93,6 +93,14 @@ describe("NowPanel", () => {
     expect(run).toHaveBeenCalledWith("i3", "/api/staff/items/i3/status", { to: "delivered" });
   });
 
+  it("devolve ao balcão o que foi marcado como retirado por engano, só enquanto não foi entregue", async () => {
+    const run = vi.fn();
+    render(<NowPanel sessions={[session]} busy={null} run={run} />);
+    expect(screen.getAllByRole("button", { name: /^Devolver ao balcão/ })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Devolver ao balcão: Lasanha à bolonhesa da Mesa 3" }));
+    expect(run).toHaveBeenCalledWith("i3", "/api/staff/items/i3/status", { to: "ready" });
+  });
+
   it("atende o chamado de conta", async () => {
     const run = vi.fn();
     render(<NowPanel sessions={[session]} busy={null} run={run} />);

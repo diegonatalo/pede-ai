@@ -1,6 +1,6 @@
 import { confirmBody, leaveBody, newRestaurantBody, parseWith, slugBody } from "@/lib/api/schema";
-import { IDENTITY_TTL_MS, seatKey, type StaffIdentity } from "@/lib/api/identity";
-import { error, jsonItems, streamed, success, type ApiResult } from "@/lib/api/result";
+import { enterSeat, seatKey, type StaffIdentity } from "@/lib/api/identity";
+import { error, jsonItems, streamed, success, withHead, type ApiResult } from "@/lib/api/result";
 import {
   isReservedSlug,
   isValidSlug,
@@ -102,8 +102,7 @@ export const enterAsOwner = async (
   const member = await storeFor(record.id).getStaffMember(ownerStaffIdFor(record.id));
   if (!member?.active) return error("forbidden");
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
-  const seats = { ...(identity?.seats ?? {}), [seatKey(record.id, "manager")]: seat };
-  return success({ slug: record.slug }, { staff: { seats, exp: nowMs + IDENTITY_TTL_MS } });
+  return success({ slug: record.slug }, { staff: enterSeat(identity, seatKey(record.id, "manager"), seat, nowMs) });
 };
 
 /**
@@ -181,8 +180,7 @@ export const exportAccountData = async (
     },
   };
   const owned = await registry.listByOwner(user.id);
-  const file = async function* () {
-    yield `${openObject(head)},"restaurants":[`;
+  const restaurants = async function* () {
     let separator = "";
     for (const record of owned) {
       const store = storeFor(record.id);
@@ -196,11 +194,16 @@ export const exportAccountData = async (
       // um arquivo sem parte dos dados não pode parecer completo
       if (!team.ok || !sessions.ok) throw new Error("exportação sem permissão de gerente");
       const people = team.value.map(({ name, role, active, createdAt }) => ({ name, role, active, createdAt }));
-      yield `${separator}${openObject({ ...restaurant, tables, menu, team: people })},"sessions":[`;
-      yield* jsonItems(sessions.value);
+      yield* withHead(
+        `${separator}${openObject({ ...restaurant, tables, menu, team: people })},"sessions":[`,
+        jsonItems(sessions.value),
+      );
       yield "]}";
       separator = ",";
     }
+  };
+  const file = async function* () {
+    yield* withHead(`${openObject(head)},"restaurants":[`, restaurants());
     yield "]}";
   };
   return streamed(file());

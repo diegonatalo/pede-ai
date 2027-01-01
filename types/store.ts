@@ -101,6 +101,8 @@ export type EventType =
   /** A equipe tirou a taxa de serviço de uma comanda, ou voltou a cobrar. */
   | "tab_service_fee_waived"
   | "tab_service_fee_restored"
+  /** A equipe corrigiu quantas pessoas a comanda cobre. */
+  | "tab_people_changed"
   | "order_placed"
   /** Primeiro pedido de uma comanda recusado pela equipe. */
   | "order_refused"
@@ -158,6 +160,8 @@ export type Store = {
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
   getMenu(): Promise<Menu>;
+  /** O cardápio (ou o esgotado de um item) mudou depois deste evento? */
+  hasMenuChanged(afterSeq: number): Promise<boolean>;
   setItemAvailability(menuItemId: string, available: boolean, actor: Actor): Promise<Result<MenuItem>>;
   /** Gerente cria, edita, ordena ou exclui itens e categorias. Devolve o cardápio novo. */
   editMenu(change: MenuChange, actor: Actor): Promise<Result<Menu>>;
@@ -165,9 +169,7 @@ export type Store = {
   editFloor(change: FloorChange, actor: Actor): Promise<Result<{ tables: Table[]; mapSpots: MapSpot[] }>>;
 
   openSession(tableId: string, joinCode: string, actor: Actor): Promise<Result<TableSession>>;
-  /** Código da mesa, para o garçom mostrar ao cliente. */
-  getJoinCode(sessionId: string, actor: Actor): Promise<Result<string>>;
-  /** Códigos de todas as mesas abertas (id da sessão → código), numa leitura só. */
+  /** Códigos de todas as mesas abertas (id da sessão → código), para o garçom mostrar ao cliente. */
   listJoinCodes(actor: Actor): Promise<Result<Record<string, string>>>;
   /** Confere o código digitado. Os erros contam por endereço, fora do store (lib/rate-limit.ts). */
   verifyJoinCode(sessionId: string, code: string): Promise<Result<true>>;
@@ -222,6 +224,11 @@ export type Store = {
    * conta paga não muda. Repetir não muda nada.
    */
   setServiceFeeWaived(tabId: string, waived: boolean, actor: Actor): Promise<Result<Tab>>;
+  /**
+   * Corrige quantas pessoas a comanda cobre, que multiplicam o couvert (só a equipe). Só antes do
+   * pagamento, com os mesmos limites de `createTab`. Repetir não muda nada.
+   */
+  setPeopleCount(tabId: string, peopleCount: number, actor: Actor): Promise<Result<Tab>>;
   /**
    * Recusa os itens que esperam a confirmação. A comanda continua aberta e sem confirmar: o próximo
    * pedido dela também espera.
@@ -351,10 +358,11 @@ export type Repository = {
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
   /**
-   * `seq` do último evento que mexeu no cardápio ou no salão (0 sem nenhum). Lido ANTES dos dados, vai em
+   * `seq` do último evento que mexeu no cardápio ou no salão (0 sem nenhum), só entre os que vêm depois de
+   * `afterSeq`, se ele for dado. Lido ANTES dos dados, vai em
    * `expectedSeq` ao gravar: se outra pessoa gravou depois, a gravação é recusada, e nada dela se perde.
    */
-  setupSeq(scope: SetupScope): Promise<number>;
+  setupSeq(scope: SetupScope, afterSeq?: number): Promise<number>;
   /** Troca mesas e mapa de uma vez (a ordem das mesas é a ordem do salão). `false` se mudou depois de `expectedSeq`. */
   saveFloor(floor: Floor, event: NewEvent, expectedSeq: number): Promise<boolean>;
   getMenu(): Promise<Menu>;

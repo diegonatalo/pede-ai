@@ -7,6 +7,7 @@ describe("authBaseURL", () => {
   it("usa o endereço publicado na Vercel", () => {
     expect(authBaseURL({ VERCEL: "1" }, SITE)).toBe(SITE);
     expect(authBaseURL({ VERCEL: "1", BETTER_AUTH_URL: "https://outro.dev" }, SITE)).toBe("https://outro.dev");
+    expect(authBaseURL({ VERCEL: "1", BETTER_AUTH_URL: "" }, SITE)).toBe(SITE);
   });
 
   it("aceita só hosts locais no computador", () => {

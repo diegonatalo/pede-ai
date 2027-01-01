@@ -33,6 +33,11 @@ describe("CartView", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "note", menuItemId: "lasanha", note: "x" });
   });
 
+  it("durante o envio, a observação não muda: ela já foi no pedido", () => {
+    render(<CartView {...props} sending cart={[{ menuItemId: "lasanha", quantity: 1, note: "sem queijo" }]} />);
+    expect(screen.getByLabelText("Observação (opcional)")).toHaveAttribute("readonly");
+  });
+
   it("não deixa enviar com item esgotado", () => {
     const soldOut = { ...menu, items: menu.items.map((item) => ({ ...item, available: item.id !== "chope" })) };
     render(<CartView {...props} menu={soldOut} cart={[{ menuItemId: "chope", quantity: 1, note: "" }]} />);

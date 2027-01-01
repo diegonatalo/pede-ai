@@ -309,11 +309,13 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       tx.insert(events).values(eventRow(event, restaurantId)),
     ] as const;
 
-  const readSetupSeq = async (tx: Tx | Db, scope: SetupScope) => {
+  const readSetupSeq = async (tx: Tx | Db, scope: SetupScope, afterSeq = 0) => {
     const [row] = await tx
       .select({ seq: events.seq })
       .from(events)
-      .where(and(eq(events.restaurantId, restaurantId), inArray(events.type, [...SETUP_EVENTS[scope]])))
+      .where(
+        and(eq(events.restaurantId, restaurantId), gt(events.seq, afterSeq), inArray(events.type, [...SETUP_EVENTS[scope]])),
+      )
       .orderBy(desc(events.seq))
       .limit(1);
     return row?.seq ?? 0;
@@ -394,7 +396,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return rows.map(toSpot);
     },
 
-    setupSeq: (scope) => readSetupSeq(db, scope),
+    setupSeq: (scope, afterSeq) => readSetupSeq(db, scope, afterSeq),
 
     async saveFloor(floor, event, expectedSeq) {
       const ownTable = eq(diningTables.restaurantId, restaurantId);
@@ -1057,19 +1059,36 @@ export const createPostgresRateLimiter = ({
   };
 };
 
-/** Inscrições de push no Postgres (vale para todas as instâncias). */
+/**
+ * Inscrições de push no Postgres (vale para todas as instâncias). O endereço é a chave da tabela, e o
+ * mesmo aparelho pode estar em mais de um restaurante: o restaurante vai no fim do endereço gravado, como
+ * fragmento (`#id`), que nunca é enviado numa requisição. As linhas de antes, sem ele, continuam valendo.
+ */
 export const createPostgresPushStore = ({ db }: { db: Db }): PushStore => {
+  const keyOf = (endpoint: string, restaurantId: string) => `${endpoint}#${restaurantId}`;
+  const endpointOf = (key: string, restaurantId: string) =>
+    key.endsWith(`#${restaurantId}`) ? key.slice(0, -restaurantId.length - 1) : key;
   return {
     async save(record) {
+      const { endpoint, restaurantId } = record;
       await db
         .insert(pushSubscriptions)
-        .values(record)
+        .values({ ...record, endpoint: keyOf(endpoint, restaurantId) })
         .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: replaceAll(pushSubscriptions, ["endpoint"]) });
+      // a linha de antes do mesmo aparelho, no formato antigo: ficando, o aviso sairia duas vezes
+      await db
+        .delete(pushSubscriptions)
+        .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.restaurantId, restaurantId)));
     },
     async remove(endpoint, restaurantId) {
       await db
         .delete(pushSubscriptions)
-        .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.restaurantId, restaurantId)));
+        .where(
+          and(
+            inArray(pushSubscriptions.endpoint, [endpoint, keyOf(endpoint, restaurantId)]),
+            eq(pushSubscriptions.restaurantId, restaurantId),
+          ),
+        );
     },
     async removeForStaff(staffId, restaurantId, keepEndpoint) {
       await db
@@ -1078,12 +1097,28 @@ export const createPostgresPushStore = ({ db }: { db: Db }): PushStore => {
           and(
             eq(pushSubscriptions.staffId, staffId),
             eq(pushSubscriptions.restaurantId, restaurantId),
-            keepEndpoint === undefined ? undefined : ne(pushSubscriptions.endpoint, keepEndpoint),
+            keepEndpoint === undefined
+              ? undefined
+              : notInArray(pushSubscriptions.endpoint, [keepEndpoint, keyOf(keepEndpoint, restaurantId)]),
           ),
         );
     },
     async listForRestaurant(restaurantId) {
-      return db.select().from(pushSubscriptions).where(eq(pushSubscriptions.restaurantId, restaurantId));
+      const rows = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.restaurantId, restaurantId));
+      return rows.map((row) => ({ ...row, endpoint: endpointOf(row.endpoint, restaurantId) }));
+    },
+    async isUsed(endpoint) {
+      const [found] = await db
+        .select({ restaurantId: pushSubscriptions.restaurantId })
+        .from(pushSubscriptions)
+        .where(
+          or(
+            eq(pushSubscriptions.endpoint, endpoint),
+            eq(pushSubscriptions.endpoint, sql`${`${endpoint}#`}::text || ${pushSubscriptions.restaurantId}`),
+          ),
+        )
+        .limit(1);
+      return found !== undefined;
     },
   };
 };

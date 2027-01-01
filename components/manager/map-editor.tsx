@@ -80,10 +80,12 @@ export const MapEditor = ({ tables, spots, busy, run }: Props) => {
   const saved = spots.map(toDraft).filter(onFloor);
   const draft = edited ? edited.spots.filter(onFloor) : saved;
   const setDraft = (change: (list: Draft[]) => Draft[]) =>
-    setEdited((current) => ({
-      spots: change(current ? current.spots.filter(onFloor) : saved),
-      base: current?.base ?? saved,
-    }));
+    setEdited((current) => {
+      const base = current?.base ?? saved;
+      const next = change(current ? current.spots.filter(onFloor) : saved);
+      // voltou ao que era (mover e desmover): não há mudança para guardar, e a tela segue o salvo
+      return fingerprint(next) === fingerprint(base.filter(onFloor)) ? null : { spots: next, base };
+    });
   const nameOf = (spot: Draft) =>
     spot.kind === "table" ? (tableLabel.get(spot.tableId ?? "") ?? "Mesa") : SPOT_KIND_LABEL[spot.kind];
   const placed = new Set(draft.map((spot) => spot.tableId).filter(Boolean));

@@ -13,7 +13,8 @@ export type CartAction =
   | { type: "decrement"; menuItemId: string }
   | { type: "remove"; menuItemId: string }
   | { type: "note"; menuItemId: string; note: string }
-  | { type: "clear" };
+  /** O pedido com estas linhas chegou: o que foi acrescentado durante o envio continua. */
+  | { type: "sent"; lines: Cart };
 
 export const cartReducer = (cart: Cart, action: CartAction): Cart => {
   switch (action.type) {
@@ -40,8 +41,11 @@ export const cartReducer = (cart: Cart, action: CartAction): Cart => {
           ? { ...entry, note: action.note.slice(0, LIMITS.note) }
           : entry,
       );
-    case "clear":
-      return [];
+    case "sent":
+      return cart.flatMap((entry) => {
+        const quantity = entry.quantity - cartQuantity(action.lines, entry.menuItemId);
+        return quantity > 0 ? [{ ...entry, quantity }] : [];
+      });
   }
 };
 

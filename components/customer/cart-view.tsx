@@ -103,6 +103,8 @@ export const CartView = ({ title: heading = "Seu pedido", menu, cart, dispatch, 
                   maxLength={LIMITS.note}
                   placeholder="Ex.: sem cebola, ponto da carne"
                   value={line.note}
+                  // a observação já foi no pedido: mudar durante o envio não chegaria à cozinha
+                  readOnly={sending}
                   onChange={(event) => dispatch({ type: "note", menuItemId: line.menuItemId, note: event.target.value })}
                 />
               </label>

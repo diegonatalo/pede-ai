@@ -320,8 +320,9 @@ export const rateLimits = pgTable("rate_limits", {
 });
 
 /**
- * Aparelhos da equipe inscritos para receber avisos (Web Push). O endereço de envio é único por
- * aparelho; as chaves servem para criptografar o aviso, que só aquele aparelho consegue abrir.
+ * Aparelhos da equipe inscritos para receber avisos (Web Push), um por restaurante. O endereço de envio
+ * é único por aparelho, e aqui leva no fim `#` e o restaurante (ver `createPostgresPushStore`); as
+ * chaves servem para criptografar o aviso, que só aquele aparelho consegue abrir.
  */
 export const pushSubscriptions = pgTable(
   "push_subscriptions",

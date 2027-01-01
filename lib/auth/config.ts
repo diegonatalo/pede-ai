@@ -17,7 +17,7 @@ const LOCAL_HOSTS = ["localhost:*", "127.0.0.1:*"];
  */
 export const authBaseURL = (env: Env, siteUrl: string) =>
   env.VERCEL
-    ? (env.BETTER_AUTH_URL ?? siteUrl)
+    ? (env.BETTER_AUTH_URL || siteUrl)
     : { allowedHosts: LOCAL_HOSTS, protocol: "http" as const, fallback: "http://localhost:3000" };
 
 /**

@@ -1,5 +1,6 @@
+import { needsTelling } from "@/lib/cancellation";
 import { CALL_REASON_LABEL } from "@/lib/labels";
-import type { OrderItem, WaiterCall } from "@/types/domain";
+import type { OrderItem, Role, WaiterCall } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
 
 /** Inscrição de um aparelho da equipe para receber avisos (Web Push), no restaurante. */
@@ -18,7 +19,10 @@ export type PushSubscriptionRecord = {
 
 /** Guarda das inscrições (memória e Postgres). */
 export type PushStore = {
-  /** Grava ou troca a inscrição deste endereço de envio (um aparelho tem um só). */
+  /**
+   * Grava ou troca a inscrição deste endereço no restaurante. O navegador tem uma inscrição só para o
+   * site inteiro: quem trabalha em dois restaurantes recebe os avisos dos dois no mesmo endereço.
+   */
   save(record: PushSubscriptionRecord): Promise<void>;
   /** Apaga a inscrição deste endereço, só se for do restaurante dado. */
   remove(endpoint: string, restaurantId: string): Promise<void>;
@@ -28,6 +32,8 @@ export type PushStore = {
    */
   removeForStaff(staffId: string, restaurantId: string, keepEndpoint?: string): Promise<void>;
   listForRestaurant(restaurantId: string): Promise<PushSubscriptionRecord[]>;
+  /** Algum restaurante ainda manda avisos para este endereço? Se não, o navegador pode desfazer a inscrição. */
+  isUsed(endpoint: string): Promise<boolean>;
 };
 
 /** O que aparece no aviso. `tag` agrupa: um aviso novo da mesma coisa troca o anterior. */
@@ -57,7 +63,7 @@ export const isPushEndpoint = (endpoint: string) => {
   return PUSH_HOSTS.includes(host) || PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 };
 
-/** Lê a inscrição que o navegador gera (`PushSubscription.toJSON()`); `null` se não serve. */
+/** Tela que o toque no aviso abre. */
 const waiterUrl = (slug: string) => `/r/${slug}/garcom`;
 
 /** Primeiro pedido de uma comanda, esperando o garçom confirmar. */
@@ -87,6 +93,15 @@ export const refusedMessage = (snapshot: SessionSnapshot, item: OrderItem, slug:
   tag: `recusado-${item.id}`,
   url: waiterUrl(slug),
 });
+
+/**
+ * O aviso de uma mudança no item, ou `null`. Ficou pronto: o garçom vai buscar. A cozinha recusou: ele
+ * avisa a mesa. Pela tela do garçom, um item só volta a pronto devolvido ao balcão: não é novidade.
+ */
+export const itemMessage = (item: OrderItem, role: Role) => {
+  if (item.status === "ready") return role === "waiter" ? null : readyMessage;
+  return needsTelling(item) ? refusedMessage : null;
+};
 
 /** Cliente chamou o garçom (dúvida, conta ou outro motivo). */
 export const callMessage = (snapshot: SessionSnapshot, call: WaiterCall, slug: string): PushMessage => {

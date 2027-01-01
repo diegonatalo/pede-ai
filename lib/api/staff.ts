@@ -1,6 +1,6 @@
 import { roleOf, staffIdOf } from "@/lib/actor";
 import {
-  IDENTITY_TTL_MS,
+  enterSeat,
   isStaffRole,
   rolesOf,
   seatKey,
@@ -9,7 +9,7 @@ import {
   type StaffRole,
 } from "@/lib/api/identity";
 import { prepStatsFor } from "@/lib/api/kitchen";
-import { ERROR_MESSAGES, error, fromResult, jsonItems, lockedError, streamed, success, type ApiResult } from "@/lib/api/result";
+import { ERROR_MESSAGES, error, fromResult, jsonItems, lockedError, streamed, success, withHead, type ApiResult } from "@/lib/api/result";
 import {
   activeBody,
   availabilityBody,
@@ -20,6 +20,7 @@ import {
   parseFloorChange,
   parseMenuChange,
   parseWith,
+  peopleBody,
   refuseBody,
   resetPinBody,
   serviceFeeBody,
@@ -128,22 +129,32 @@ export const staffLogin = async (
   const member = result.value;
   if (!canUseScreen(member, input.role)) return error("wrong_screen");
   const seat = { id: member.id, name: member.name, pinVersion: member.pinVersion };
-  const seats = { ...(identity?.seats ?? {}), [seatKey(restaurantId, input.role)]: seat };
-  const staff = { seats, exp: now + IDENTITY_TTL_MS };
+  const staff = enterSeat(identity, seatKey(restaurantId, input.role), seat, now);
   return success({ roles: rolesOf(staff, restaurantId), name: member.name }, { staff });
 };
 
-/** Sai de uma tela do restaurante (ou de todas as telas dele, sem `role`). Outros restaurantes ficam. */
-export const staffLogout = (identity: StaffIdentity | null, body: unknown, restaurantId: string): ApiResult => {
+/**
+ * Sai de uma tela do restaurante (ou de todas as telas dele, sem `role`). Outros restaurantes ficam.
+ * Os avisos do aparelho saem no mesmo pedido: ou a pessoa sai com eles, ou nada muda.
+ */
+export const staffLogout = async (
+  identity: StaffIdentity | null,
+  body: unknown,
+  restaurantId: string,
+  pushStore?: Pick<PushStore, "remove" | "isUsed">,
+): Promise<ApiResult> => {
   if (!identity) return success({ roles: [] }, { staff: null });
-  const role = parseWith(logoutBody, body)?.role ?? null;
+  const { role = null, endpoint } = parseWith(logoutBody, body) ?? {};
+  if (role && endpoint && identity.seats[seatKey(restaurantId, role)]) await pushStore?.remove(endpoint, restaurantId);
   const seats = { ...identity.seats };
   for (const key of Object.keys(seats)) {
     if (role ? key === seatKey(restaurantId, role) : key.startsWith(`${restaurantId}:`)) delete seats[key];
   }
   const next = { seats, exp: identity.exp };
-  const roles = rolesOf(next, restaurantId);
-  return Object.keys(seats).length === 0 ? success({ roles }, { staff: null }) : success({ roles }, { staff: next });
+  // como em `unsubscribePush`: o navegador só desfaz a inscrição que nenhum restaurante usa mais
+  const pushElsewhere = endpoint && pushStore ? await pushStore.isUsed(endpoint) : undefined;
+  const left = { roles: rolesOf(next, restaurantId), pushElsewhere };
+  return success(left, { staff: Object.keys(seats).length === 0 ? null : next });
 };
 
 /** A tela pedida na URL (`?role=`) precisa ter alguém da equipe que entrou com PIN. */
@@ -245,6 +256,13 @@ export const setStaffServiceFee = async (store: Store, actor: StaffActor, tabId:
   const input = parseWith(serviceFeeBody, body);
   if (!input) return error("invalid_input");
   return fromResult(await store.setServiceFeeWaived(tabId, input.waived, actor));
+};
+
+/** Corrige quantas pessoas uma comanda cobre. */
+export const setStaffPeopleCount = async (store: Store, actor: StaffActor, tabId: string, body: unknown): Promise<ApiResult> => {
+  const input = parseWith(peopleBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setPeopleCount(tabId, input.peopleCount, actor));
 };
 
 /** Recusa o primeiro pedido de uma comanda, que continua aberta. */
@@ -375,8 +393,7 @@ export const getReportSheet = async (
     for await (const batch of sessions.value) yield sheetRows(sheet, batch, restaurant);
   };
   const file = async function* () {
-    yield '{"rows":[';
-    yield* jsonItems(batches());
+    yield* withHead('{"rows":[', jsonItems(batches()));
     yield "]}";
   };
   return streamed(file());

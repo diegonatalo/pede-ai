@@ -79,6 +79,18 @@ describe("SettingsForm", () => {
     expect(spy.mock.calls[0][1]?.body).toBe(JSON.stringify({ name: "Cantina Nova" }));
   });
 
+  it("o campo mexido e devolvido ao valor de antes segue o que outra pessoa salvar", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+    const form = (fee: number) => <SettingsForm restaurant={{ ...RESTAURANT, serviceFeePercent: fee }} onSaved={vi.fn(async () => {})} />;
+    const { rerender } = render(form(10));
+    await userEvent.type(screen.getByLabelText("Taxa de serviço (%)"), "{Backspace}0");
+    rerender(form(13));
+    expect(screen.getByLabelText("Taxa de serviço (%)")).toHaveValue("13");
+    await userEvent.type(screen.getByLabelText("Nome do restaurante"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
+    expect(spy.mock.calls[0][1]?.body).toBe(JSON.stringify({ name: `${RESTAURANT.name}!` }));
+  });
+
   it("sem mudança, não chama a API", async () => {
     const spy = vi.spyOn(globalThis, "fetch");
     render(<SettingsForm restaurant={RESTAURANT} onSaved={vi.fn(async () => {})} />);

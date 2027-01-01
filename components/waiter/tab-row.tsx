@@ -4,6 +4,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { SplitItemForm } from "@/components/customer/split-item-form";
 import { AskFirst, type Choice } from "@/components/ui/ask-first";
 import { BUTTON } from "@/components/ui/styles";
+import { TabPeople } from "@/components/waiter/tab-people";
 import { useFocusAfter } from "@/hooks/use-focus-after";
 import { isPartlyPaid, type TabBill } from "@/lib/billing";
 import { checkItemCancel, checkTabCancel, itemsOrderedBy, reasonsFor } from "@/lib/cancellation";
@@ -270,6 +271,13 @@ export const TabRow = ({ tab, bill, session, tableLabel, role, busy, run, refres
         </p>
         {open && (
           <div className="flex flex-col gap-3 rounded-2xl border border-border p-3">
+            <TabPeople
+              people={tab.peopleCount}
+              couvertCents={tab.status === "canceled" ? 0 : (bill?.couvertCents ?? 0)}
+              where={where}
+              busy={busy === tab.id}
+              onSave={payable ? (peopleCount) => run(tab.id, `/api/staff/tabs/${tab.id}/people`, { peopleCount }) : undefined}
+            />
             {items.length === 0 && received.length === 0 ? (
               <p className="text-sm text-muted">Nenhum pedido ainda.</p>
             ) : (

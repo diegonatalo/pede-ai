@@ -10,6 +10,7 @@ import {
   placeCustomerOrder,
   setCustomerCallStatus,
   setCustomerItemShares,
+  CUSTOMER_ITEM_STARTED_MESSAGE,
   setCustomerItemStatus,
   setCustomerTabStatus,
 } from "@/lib/api/customer";
@@ -21,7 +22,7 @@ import type { EngineOptions } from "@/lib/store/engine";
 import { createMemoryRateLimiter, createMemoryStore } from "@/lib/store/memory";
 import type { CustomerView } from "@/lib/views";
 import type { Order, OrderItem, Tab, WaiterCall } from "@/types/domain";
-import type { Store } from "@/types/store";
+import type { Menu, Store } from "@/types/store";
 
 const NOW = Date.parse("2026-11-18T20:00:00.000Z");
 
@@ -289,6 +290,15 @@ describe("pedidos e itens", () => {
     expect((await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" })).status).toBe(200);
   });
 
+  it("se o preparo começou com a tela aberta, diz isso em vez de só recusar", async () => {
+    const { store, couple } = await setup();
+    const item = await order(store, couple.identity, couple.tab.id);
+    await store.approveTab(couple.tab.id, "waiter");
+    expect((await store.setItemStatus(item.id, "preparing", "kitchen")).ok).toBe(true);
+    const cancel = await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" });
+    expect(cancel).toMatchObject({ status: 403, body: { error: "forbidden", message: CUSTOMER_ITEM_STARTED_MESSAGE } });
+  });
+
   it("não cancela nem redivide o item depois de pago, com mensagem clara", async () => {
     const { store, couple } = await setup();
     const item = await order(store, couple.identity, couple.tab.id);
@@ -430,6 +440,26 @@ describe("chamados e feed", () => {
     expect(view.items).toEqual([]);
     const feed = (await getCustomerFeed(store, couple.identity, view.lastSeq)).body as { changed: boolean };
     expect(feed.changed).toBe(true);
+  });
+
+  it("manda o cardápio na primeira leitura e depois só quando ele muda", async () => {
+    const { store, couple } = await setup();
+    const read = async (menuAfter?: number) =>
+      (await getCustomerView(store, couple.identity, Date.now(), menuAfter)).body as { lastSeq: number; menu?: Menu };
+    const first = await read();
+    expect(first.menu).toEqual(await store.getMenu());
+
+    await order(store, couple.identity, couple.tab.id);
+    const second = await read(first.lastSeq);
+    expect(second.lastSeq).toBeGreaterThan(first.lastSeq);
+    expect(second.menu).toBeUndefined();
+
+    await store.setItemAvailability("chope", false, "kitchen");
+    const third = await read(second.lastSeq);
+    expect(third.menu?.items.find((item) => item.id === "chope")?.available).toBe(false);
+    expect((await read(third.lastSeq)).menu).toBeUndefined();
+    // eventos reiniciados (restauração do banco): na dúvida, manda
+    expect((await read(third.lastSeq + 1000)).menu).toBeDefined();
   });
 
   it("acorda quando um item do cardápio esgota", async () => {

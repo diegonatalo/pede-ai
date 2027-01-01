@@ -12,6 +12,8 @@ type Props = {
   item: OrderItem;
   /** Comandas da mesa; `mine` marca a do celular (na tela da equipe, nenhuma). */
   tabs: (Pick<Tab, "id" | "customerName" | "status"> & { mine?: boolean })[];
+  /** Comanda que pediu o item, no celular do cliente: o servidor exige que ela fique na divisão. */
+  ownerTabId?: string;
   /** Rota da equipe: quem usa a tela pode também passar o item inteiro para outra comanda. */
   staffPath?: string;
   onDone: (saved: boolean) => void;
@@ -22,9 +24,9 @@ type Props = {
  * mais partes servem para quem comeu mais (ex.: o casal fica com 2 de 3). Serve ao cliente, na
  * conta dele, e à equipe, em "Ver comanda" (com `staffPath`).
  */
-export const SplitItemForm = ({ item, tabs, staffPath, onDone }: Props) => {
+export const SplitItemForm = ({ item, tabs, ownerTabId, staffPath, onDone }: Props) => {
   const apiRequest = useApi();
-  const keepsMineId = useId();
+  const keepsOwnerId = useId();
   const options = splittableTabs(tabs);
   const [draft, setDraft] = useState(() => draftFromItem(item, options));
   const [message, setMessage] = useState("");
@@ -78,9 +80,9 @@ export const SplitItemForm = ({ item, tabs, staffPath, onDone }: Props) => {
         {options.map((tab, index) => {
           const parts = draft[tab.id] ?? 0;
           const name = tab.mine ? `${tab.customerName} (você)` : tab.customerName;
-          // A sua comanda fica na divisão: passar o item inteiro para outra pessoa é com o garçom.
-          const keepsMine = options.some((other) => other.mine && other.id !== tab.id && (draft[other.id] ?? 0) > 0);
-          const locked = tab.mine && parts > 0 && !keepsMine;
+          // Quem pediu fica na divisão, mesmo com outra comanda deste celular marcada: passar o item
+          // inteiro para outra comanda é com o garçom.
+          const locked = tab.id === ownerTabId && parts > 0;
           return (
             <li key={tab.id} className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex min-h-11 items-center gap-3">
@@ -91,7 +93,7 @@ export const SplitItemForm = ({ item, tabs, staffPath, onDone }: Props) => {
                   className="size-5 accent-accent aria-disabled:opacity-60"
                   checked={parts > 0}
                   aria-disabled={locked || undefined}
-                  aria-describedby={locked ? keepsMineId : undefined}
+                  aria-describedby={locked ? keepsOwnerId : undefined}
                   onChange={(event) => {
                     if (!locked) change(tab.id, event.target.checked ? 1 : 0);
                   }}
@@ -128,9 +130,9 @@ export const SplitItemForm = ({ item, tabs, staffPath, onDone }: Props) => {
           );
         })}
       </ul>
-      {options.some((tab) => tab.mine && (draft[tab.id] ?? 0) > 0) && (
-        <p id={keepsMineId} className="text-sm text-muted">
-          A sua comanda fica na divisão. Para passar o item inteiro para outra pessoa, chame o garçom.
+      {ownerTabId && (draft[ownerTabId] ?? 0) > 0 && (
+        <p id={keepsOwnerId} className="text-sm text-muted">
+          Quem pediu o item fica na divisão. Para passar o item inteiro para outra pessoa, chame o garçom.
         </p>
       )}
       <p role="status" className="sr-only">

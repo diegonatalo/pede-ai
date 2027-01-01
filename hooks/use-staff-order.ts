@@ -45,16 +45,17 @@ export const useStaffOrder = (role: Extract<StaffRole, "waiter" | "manager">, re
     running.current = true;
     setSending(true);
     setMessage("");
+    const lines = draftOf(tab.id);
     const requestId = requestIds.current.get(tab.id) ?? newRequestId();
     requestIds.current.set(tab.id, requestId);
     try {
       const response = await apiRequest(`/api/staff/orders?role=${role}`, {
         method: "POST",
-        body: { tabId: tab.id, lines: cartToLines(draftOf(tab.id)), requestId },
+        body: { tabId: tab.id, lines: cartToLines(lines), requestId },
       });
       // confirmado, ou o anterior já tinha chegado com outros itens: o próximo envio é outro pedido
       if (response.ok || response.error === "order_already_sent") requestIds.current.delete(tab.id);
-      if (response.ok) change(tab.id, { type: "clear" });
+      if (response.ok) change(tab.id, { type: "sent", lines });
       else setMessage(response.message);
       await refresh();
       if (!response.ok) return;

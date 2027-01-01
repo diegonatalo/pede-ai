@@ -1,13 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { PushToggle } from "@/components/staff/push-toggle";
 import { ROLE_LABEL } from "@/components/staff/staff-login";
 import { UtensilsIcon } from "@/components/ui/icons";
 import { StaleNotice } from "@/components/ui/stale-notice";
-import { BUTTON, EYEBROW } from "@/components/ui/styles";
+import { ALERT, BUTTON, EYEBROW } from "@/components/ui/styles";
+import { cn } from "@/lib/cn";
 import type { StaffRole } from "@/lib/api/identity";
 import { useFixedBar } from "@/hooks/use-fixed-bar";
-import { releasePush } from "@/hooks/use-push";
+import { currentPushEndpoint, forgetPush, type PushRemoved } from "@/hooks/use-push";
 import { useApi } from "@/hooks/use-restaurant";
 
 type Props = {
@@ -28,10 +30,18 @@ type Props = {
 export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggleSound, push, staleSince, onLoggedOut }: Props) => {
   const apiRequest = useApi();
   const header = useFixedBar("top");
+  const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const logout = async () => {
-    // antes de sair, com o acesso ainda valendo: senão o aparelho continuaria recebendo os avisos
-    if (push) await releasePush(apiRequest, role);
-    await apiRequest("/api/staff/logout", { method: "POST", body: { role } });
+    if (leaving) return;
+    setLeaving(true);
+    setFailed(false);
+    // o servidor apaga o acesso e os avisos do aparelho juntos: sem resposta dele, a pessoa continua na tela
+    const endpoint = push ? await currentPushEndpoint() : undefined;
+    const response = await apiRequest<PushRemoved>("/api/staff/logout", { method: "POST", body: { role, endpoint } });
+    setLeaving(false);
+    if (!response.ok) return setFailed(true);
+    if (endpoint) await forgetPush(response.data);
     onLoggedOut();
   };
 
@@ -62,11 +72,16 @@ export const StaffHeader = ({ role, restaurantName, personName, soundOn, onToggl
               {soundOn ? "Desligar som" : "Ligar som"}
             </button>
           )}
-          <button type="button" className={BUTTON.smallGhost} onClick={() => void logout()}>
+          <button type="button" className={BUTTON.smallGhost} aria-disabled={leaving} onClick={() => void logout()}>
             Sair
           </button>
         </div>
       </div>
+      {failed && (
+        <p role="alert" className={cn(ALERT.danger, "mx-4 mb-3")}>
+          Você ainda não saiu desta tela. Confira a internet e toque em Sair de novo.
+        </p>
+      )}
       <StaleNotice since={staleSince} />
     </header>
   );

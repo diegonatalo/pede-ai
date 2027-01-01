@@ -27,30 +27,31 @@ export const WaiterApp = () => {
 
   const sessions = state.status === "ready" ? state.data.sessions : [];
   const attention = waiterAttention(sessions);
-  const { soundOn, toggleSound } = useAttentionAlert(attention);
+  // o que chega para o garçom; são os mesmos que `waiterAttention` conta no selo da aba
+  const arrivals = [
+    ...pendingApprovals(sessions).map(({ session, tab }) => ({
+      id: `tab:${tab.id}`,
+      text: `Pedido para confirmar: ${session.table.label}, ${tab.customerName}`,
+    })),
+    ...refusedByKitchen(sessions).map(({ table, item }) => ({
+      id: `refused:${item.id}`,
+      text: `A cozinha recusou: acabou ${item.nameSnapshot}, avise a ${table.label}`,
+    })),
+    ...pickupQueue(sessions)
+      .filter(({ item }) => item.status === "ready")
+      .map(({ table, item }) => ({ id: `item:${item.id}`, text: `Pronto para retirar: ${item.nameSnapshot}, ${table.label}` })),
+    ...activeCalls(sessions)
+      .filter(({ call }) => call.status === "open")
+      .map(({ table, tabName, call }) => ({
+        id: `call:${call.id}`,
+        text: `Novo chamado: ${table.label}${tabName ? `, ${tabName}` : ""}`,
+      })),
+  ];
+  // o que já está com alguém não é novidade se voltar ao balcão
+  const known = [...arrivals.map((entry) => entry.id), ...pickupQueue(sessions).map(({ item }) => `item:${item.id}`)];
+  const { soundOn, toggleSound } = useAttentionAlert(arrivals.map((entry) => entry.id), known);
   // o que chegou de novo, para o leitor de tela (o bipe e a contagem da aba não bastam)
-  const arrival = useArrivalAnnouncer(
-    [
-      ...pendingApprovals(sessions).map(({ session, tab }) => ({
-        id: `tab:${tab.id}`,
-        text: `Pedido para confirmar: ${session.table.label}, ${tab.customerName}`,
-      })),
-      ...refusedByKitchen(sessions).map(({ table, item }) => ({
-        id: `refused:${item.id}`,
-        text: `A cozinha recusou: acabou ${item.nameSnapshot}, avise a ${table.label}`,
-      })),
-      ...pickupQueue(sessions)
-        .filter(({ item }) => item.status === "ready")
-        .map(({ table, item }) => ({ id: `item:${item.id}`, text: `Pronto para retirar: ${item.nameSnapshot}, ${table.label}` })),
-      ...activeCalls(sessions)
-        .filter(({ call }) => call.status === "open")
-        .map(({ table, tabName, call }) => ({
-          id: `call:${call.id}`,
-          text: `Novo chamado: ${table.label}${tabName ? `, ${tabName}` : ""}`,
-        })),
-    ],
-    state.status === "ready",
-  );
+  const arrival = useArrivalAnnouncer(arrivals, state.status === "ready", known);
   useWakeLock(state.status === "ready");
 
   if (state.status === "loading") {

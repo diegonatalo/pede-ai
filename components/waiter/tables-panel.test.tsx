@@ -307,6 +307,30 @@ describe("TablesPanel", () => {
     expect(screen.queryByRole("button", { name: /taxa de serviço/ })).not.toBeInTheDocument();
   });
 
+  it("mostra as pessoas da comanda e corrige o número, em Ver comanda", async () => {
+    const run = vi.fn();
+    const { rerender } = render(<Panel board={board([ana("open")])} busy={null} run={run} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ver comanda de Ana (Mesa 1)" }));
+    expect(screen.getByText("1 pessoa")).toBeInTheDocument();
+    const fix = { name: "Corrigir pessoas: comanda de Ana (Mesa 1)" };
+    await userEvent.click(screen.getByRole("button", fix));
+    await userEvent.click(screen.getByRole("button", { name: "Uma pessoa a mais" }));
+    // desistir não muda nada, e o foco volta ao botão
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", fix)).toHaveFocus();
+    expect(run).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", fix));
+    await userEvent.click(screen.getByRole("button", { name: "Uma pessoa a mais" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar pessoas" }));
+    expect(run).toHaveBeenCalledExactlyOnceWith("ana", "/api/staff/tabs/ana/people", { peopleCount: 2 });
+    expect(screen.getByRole("button", fix)).toHaveFocus();
+
+    rerender(<Panel board={board([{ ...ana("paid"), peopleCount: 2 }])} busy={null} run={run} role="manager" />);
+    expect(screen.getByText("2 pessoas")).toBeInTheDocument();
+    expect(screen.queryByRole("button", fix)).not.toBeInTheDocument();
+  });
+
   it("ao receber, avisa do pedido que ainda espera a confirmação, também na comanda que divide o item", async () => {
     const bia = { ...ana("open"), id: "bia", customerName: "Bia" };
     const base = snapshot([ana("open"), bia]);

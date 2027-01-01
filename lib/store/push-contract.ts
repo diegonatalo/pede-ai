@@ -27,6 +27,24 @@ export const describePushStoreContract = (makeStore: () => PushStore) => {
       expect(await store.listForRestaurant("demo")).toEqual([]);
     });
 
+    it("o mesmo aparelho fica em dois restaurantes, e sair de um não mexe no outro", async () => {
+      const store = makeStore();
+      const phone = "https://push.example/celular";
+      const staffOf = async (restaurantId: string) =>
+        (await store.listForRestaurant(restaurantId)).map((entry) => [entry.endpoint, entry.staffId]);
+      await store.save(record(phone, "demo", "s1"));
+      await store.save(record(phone, "rest-b", "s9"));
+      expect(await staffOf("demo")).toEqual([[phone, "s1"]]);
+      expect(await staffOf("rest-b")).toEqual([[phone, "s9"]]);
+
+      await store.remove(phone, "demo");
+      expect(await staffOf("demo")).toEqual([]);
+      expect(await staffOf("rest-b")).toEqual([[phone, "s9"]]);
+      expect(await store.isUsed(phone)).toBe(true);
+      await store.removeForStaff("s9", "rest-b");
+      expect(await store.isUsed(phone)).toBe(false);
+    });
+
     it("não apaga a inscrição de outro restaurante", async () => {
       const store = makeStore();
       await store.save(record("https://push.example/b", "rest-b"));

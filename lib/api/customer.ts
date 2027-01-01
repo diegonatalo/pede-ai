@@ -82,8 +82,15 @@ export const joinTable = async (
  * Leitura da tela do cliente. Responde sempre 200 com `state` (`guest`, `closed` ou `ready`):
  * quem ainda não entrou não é um erro, e um 401 sujaria o console do navegador.
  * `etas` traz a previsão de saída de cada pedido com itens na cozinha (lib/kitchen-eta.ts).
+ * `menuAfter` é o `lastSeq` da leitura anterior do mesmo celular: o cardápio só vai junto se mudou
+ * depois dela (ou na primeira leitura, sem ele). É a maior parte da resposta, e quase nunca muda.
  */
-export const getCustomerView = async (store: Store, identity: Identity, now = Date.now()): Promise<ApiResult> => {
+export const getCustomerView = async (
+  store: Store,
+  identity: Identity,
+  now = Date.now(),
+  menuAfter = 0,
+): Promise<ApiResult> => {
   if (!identity) return success({ state: "guest" });
   // Antes dos dados: o que for gravado durante a leitura fica depois deste `lastSeq`, e o feed avisa.
   const { lastSeq } = await store.getEvents(Number.MAX_SAFE_INTEGER);
@@ -91,10 +98,16 @@ export const getCustomerView = async (store: Store, identity: Identity, now = Da
   // Mesa de outro restaurante: aqui é um visitante, e o cookie fica para quando voltar lá.
   if (!result.ok) return success({ state: "guest" });
   if (result.value.session.status !== "open") return success({ state: "closed" }, { customer: leaveTable(identity) });
-  const [restaurant, mapSpots] = await Promise.all([store.getRestaurant(), store.listMapSpots()]);
+  // `lastSeq` menor que o do celular: os eventos recomeçaram, e a comparação não vale
+  const sameMenu = menuAfter > 0 && menuAfter <= lastSeq && !(await store.hasMenuChanged(menuAfter));
+  const [restaurant, mapSpots, menu] = await Promise.all([
+    store.getRestaurant(),
+    store.listMapSpots(),
+    sameMenu ? undefined : store.getMenu(),
+  ]);
   const view = customerView(result.value, restaurant, identity.tabIds, mapSpots);
   const etas = await customerEtas(store, view, now);
-  return success({ state: "ready", ...view, etas, lastSeq });
+  return success({ state: "ready", ...view, etas, lastSeq, menu });
 };
 
 export const createCustomerTab = async (
@@ -158,6 +171,9 @@ const ownItem = (loaded: { snapshot: SessionSnapshot; identity: CustomerIdentity
   return owner && loaded.identity.tabIds.includes(owner) ? null : error("forbidden");
 };
 
+/** O botão só aparece antes do preparo: se não pode mais, é que ele começou com a tela aberta. */
+export const CUSTOMER_ITEM_STARTED_MESSAGE = "O preparo já começou. Para cancelar este item, chame o garçom.";
+
 export const setCustomerItemStatus = async (
   store: Store,
   identity: Identity,
@@ -170,7 +186,11 @@ export const setCustomerItemStatus = async (
   if (denied) return denied;
   const input = parseWith(statusBody, body);
   if (!input) return error("invalid_input");
-  return fromResult(await store.setItemStatus(itemId, input.to as ItemStatus, "customer"));
+  const result = await store.setItemStatus(itemId, input.to as ItemStatus, "customer");
+  if (input.to === "canceled" && !result.ok && result.error === "forbidden") {
+    return error("forbidden", { body: { error: "forbidden", message: CUSTOMER_ITEM_STARTED_MESSAGE } });
+  }
+  return fromResult(result);
 };
 
 export const setCustomerItemShares = async (

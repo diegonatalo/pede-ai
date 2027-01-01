@@ -33,17 +33,38 @@ afterEach(() => {
 
 describe("useAttentionAlert", () => {
   it("vibra quando aparece algo novo, e não quando diminui", () => {
-    const { rerender } = renderHook(({ count }) => useAttentionAlert(count), { initialProps: { count: 1 } });
+    const { rerender } = renderHook(({ ids }) => useAttentionAlert(ids), { initialProps: { ids: ["a"] } });
     expect(vibrate).not.toHaveBeenCalled();
-    rerender({ count: 2 });
+    rerender({ ids: ["a", "b"] });
     expect(vibrate).toHaveBeenCalledOnce();
-    rerender({ count: 0 });
+    rerender({ ids: ["b"] });
+    rerender({ ids: [] });
+    expect(vibrate).toHaveBeenCalledOnce();
+  });
+
+  it("vibra quando um entra na mesma atualização em que outro sai", () => {
+    const { rerender } = renderHook(({ ids }) => useAttentionAlert(ids), { initialProps: { ids: ["a"] } });
+    rerender({ ids: ["b"] });
+    expect(vibrate).toHaveBeenCalledOnce();
+  });
+
+  it("não avisa o que já existia fora do filtro", () => {
+    const { rerender } = renderHook(({ ids, known }) => useAttentionAlert(ids, known), {
+      initialProps: { ids: ["bar"], known: ["bar", "cozinha"] },
+    });
+    rerender({ ids: ["bar", "cozinha"], known: ["bar", "cozinha"] });
+    expect(vibrate).not.toHaveBeenCalled();
+    // chegou fora do filtro: também não avisa, nem depois, ao voltar para ele
+    rerender({ ids: ["bar"], known: ["bar", "cozinha", "outro"] });
+    rerender({ ids: ["bar", "cozinha", "outro"], known: ["bar", "cozinha", "outro"] });
+    expect(vibrate).not.toHaveBeenCalled();
+    rerender({ ids: ["bar", "novo"], known: ["bar", "cozinha", "outro", "novo"] });
     expect(vibrate).toHaveBeenCalledOnce();
   });
 
   it("toca o som só depois de ligado", () => {
-    const { result, rerender } = renderHook(({ count }) => useAttentionAlert(count), { initialProps: { count: 0 } });
-    rerender({ count: 1 });
+    const { result, rerender } = renderHook(({ ids }) => useAttentionAlert(ids), { initialProps: { ids: [] as string[] } });
+    rerender({ ids: ["a"] });
     expect(start).not.toHaveBeenCalled();
 
     act(() => result.current.toggleSound());
@@ -51,7 +72,7 @@ describe("useAttentionAlert", () => {
     // Ao ligar, toca um bipe de teste (dois tons).
     expect(start).toHaveBeenCalledTimes(2);
 
-    rerender({ count: 2 });
+    rerender({ ids: ["a", "b"] });
     expect(start).toHaveBeenCalledTimes(4);
 
     act(() => result.current.toggleSound());

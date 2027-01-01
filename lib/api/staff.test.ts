@@ -1,7 +1,8 @@
 import { STAFF_PIN_PERSON_LIMIT, addressGuardFor, guardFor, staffPinPersonScope } from "@/lib/rate-limit";
 import { describe, expect, it } from "vitest";
-import type { StaffIdentity } from "@/lib/api/identity";
+import { IDENTITY_TTL_MS, rolesOf, signedInAt, type StaffIdentity } from "@/lib/api/identity";
 import type { ApiResult } from "@/lib/api/result";
+import { parseStaffIdentity } from "@/lib/api/schema";
 import {
   approveTab,
   closeTable,
@@ -24,6 +25,7 @@ import {
   setStaffCallStatus,
   setStaffItemShares,
   setStaffItemStatus,
+  setStaffPeopleCount,
   setStaffServiceFee,
   setStaffTabStatus,
   removeTeamMember,
@@ -63,15 +65,29 @@ describe("login da equipe", () => {
     const store = createMemoryStore();
     const waiter = await staffLogin(store, null, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo");
     expect(waiter.body).toEqual({ roles: ["waiter"], name: "Garçom da demo" });
-    expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", pinVersion: 0 } });
+    expect(seatsOf(waiter)).toEqual({ "demo:waiter": { id: "staff-demo-waiter", name: "Garçom da demo", pinVersion: 0, exp: NOW + IDENTITY_TTL_MS } });
     const both = await staffLogin(store, waiter.staff as StaffIdentity, { role: "kitchen", staffId: ID.kitchen, pin: SAMPLE_PINS.kitchen }, NOW, "demo");
     expect(Object.keys(seatsOf(both)).sort()).toEqual(["demo:kitchen", "demo:waiter"]);
+  });
+
+  it("uma entrada nova não renova a das outras telas do aparelho", async () => {
+    const store = createMemoryStore();
+    const HOUR = 60 * 60 * 1000;
+    const manager = await staffLogin(store, null, { role: "manager", staffId: ID.manager, pin: SAMPLE_PINS.manager }, NOW, "demo");
+    const later = NOW + 11 * HOUR;
+    const both = await staffLogin(store, manager.staff as StaffIdentity, { role: "waiter", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, later, "demo");
+    const screensAt = (at: number) => rolesOf(parseStaffIdentity(both.staff, at), "demo");
+    expect(screensAt(later)).toEqual(["waiter", "manager"]);
+    expect(screensAt(NOW + 12 * HOUR)).toEqual(["waiter"]);
+    expect(screensAt(later + 12 * HOUR)).toEqual([]);
+    expect(signedInAt(both.staff as StaffIdentity, "demo:manager")).toBe(new Date(NOW).toISOString());
+    expect(signedInAt(both.staff as StaffIdentity, "demo:waiter")).toBe(new Date(later).toISOString());
   });
 
   it("deixa o gerente usar a tela do garçom, mas não o garçom usar a do gerente", async () => {
     const store = createMemoryStore();
     const manager = await staffLogin(store, null, { role: "waiter", staffId: ID.manager, pin: SAMPLE_PINS.manager }, NOW, "demo");
-    expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo", pinVersion: 0 });
+    expect(seatsOf(manager)["demo:waiter"]).toEqual({ id: "staff-demo-manager", name: "Gerente da demo", pinVersion: 0, exp: NOW + IDENTITY_TTL_MS });
     expect(errorOf(await staffLogin(store, null, { role: "manager", staffId: ID.waiter, pin: SAMPLE_PINS.waiter }, NOW, "demo"))).toBe(
       "wrong_screen",
     );
@@ -200,7 +216,7 @@ describe("login da equipe", () => {
     expect(errorOf(await staffLoginOptions(store, null))).toBe("invalid_input");
   });
 
-  it("sai de uma tela ou de todas as do restaurante, sem mexer nas de outro", () => {
+  it("sai de uma tela ou de todas as do restaurante, sem mexer nas de outro", async () => {
     const identity: StaffIdentity = {
       seats: {
         "demo:waiter": { id: "a", name: "Ana" },
@@ -209,12 +225,24 @@ describe("login da equipe", () => {
       },
       exp: NOW + 1000,
     };
-    expect(staffLogout(identity, { role: "kitchen" }, "demo").staff).toEqual({
+    expect((await staffLogout(identity, { role: "kitchen" }, "demo")).staff).toEqual({
       seats: { "demo:waiter": { id: "a", name: "Ana" }, "outro:manager": { id: "c", name: "Caio" } },
       exp: NOW + 1000,
     });
-    expect(staffLogout(identity, {}, "demo").staff).toEqual({ seats: { "outro:manager": { id: "c", name: "Caio" } }, exp: NOW + 1000 });
-    expect(staffLogout({ seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 }, {}, "demo").staff).toBeNull();
+    expect((await staffLogout(identity, {}, "demo")).staff).toEqual({ seats: { "outro:manager": { id: "c", name: "Caio" } }, exp: NOW + 1000 });
+    expect((await staffLogout({ seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 }, {}, "demo")).staff).toBeNull();
+  });
+
+  it("sair leva junto os avisos do aparelho, só de quem está na tela", async () => {
+    const pushStore = createMemoryPushStore();
+    const endpoint = "https://fcm.googleapis.com/fcm/send/1";
+    await pushStore.save({ endpoint, restaurantId: "demo", staffId: "a", p256dh: "k", auth: "a", createdAt: new Date(NOW).toISOString() });
+    const identity: StaffIdentity = { seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 };
+    await staffLogout(identity, { role: "kitchen", endpoint }, "demo", pushStore);
+    expect(await pushStore.listForRestaurant("demo")).toHaveLength(1);
+    const left = await staffLogout(identity, { role: "waiter", endpoint }, "demo", pushStore);
+    expect(await pushStore.listForRestaurant("demo")).toEqual([]);
+    expect(left.body).toEqual({ roles: [], pushElsewhere: false });
   });
 
   it("confere a tela pedida contra o cookie, só no restaurante dela", () => {
@@ -496,6 +524,34 @@ describe("cardápio, configuração e feed", () => {
     expect(errorOf(await setStaffTabStatus(store, "waiter", tab.id, { to: "bill_requested" }))).toBe("forbidden");
     expect((await setStaffTabStatus(store, "manager", tab.id, { to: "bill_requested" })).status).toBe(200);
     expect(await revenue()).toBe(0);
+  });
+
+  it("corrige as pessoas de uma comanda, e o couvert, os números e a planilha seguem", async () => {
+    const store = createMemoryStore({ now: () => new Date(NOW) });
+    await updateSettings(store, "manager", { couvertCents: 500 });
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Ana", peopleCount: 1 })).body as Tab;
+    for (const body of [null, {}, { peopleCount: "2" }, { peopleCount: 0 }, { peopleCount: 21 }])
+      expect(errorOf(await setStaffPeopleCount(store, "waiter", tab.id, body))).toBe("invalid_input");
+    expect(errorOf(await setStaffPeopleCount(store, "kitchen", tab.id, { peopleCount: 2 }))).toBe("forbidden");
+    expect((await setStaffPeopleCount(store, "waiter", tab.id, { peopleCount: 2 })).status).toBe(200);
+    expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: 1000 })).status).toBe(200);
+    expect(errorOf(await setStaffPeopleCount(store, "manager", tab.id, { peopleCount: 3 }))).toBe("invalid_transition");
+    const { report } = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as { report: DayReport };
+    expect([report.revenueCents, report.peopleServed, report.averagePerPersonCents]).toEqual([1000, 2, 500]);
+    const tabRows = await rowsOf<TabRow>(await getReportSheet(store, "manager", "tabs", "2026-11-18T00:00:00.000Z", null));
+    expect(tabRows.map((row) => [row.people, row.couvertCents])).toEqual([[2, 1000]]);
+  });
+
+  it("se o banco falha na primeira leitura da planilha, nenhum pedaço sai antes do erro", async () => {
+    const store = createMemoryStore();
+    const broken = async function* (): AsyncGenerator<never[]> {
+      throw new Error("banco fora do ar");
+    };
+    const sheet = await getReportSheet(
+      { ...store, streamSessions: () => ({ ok: true, value: broken() }) }, "manager", "tabs", "2026-11-18T00:00:00.000Z", null,
+    );
+    await expect(sheet.stream![Symbol.asyncIterator]().next()).rejects.toThrow("banco fora do ar");
   });
 
   it("tira a taxa de serviço de uma comanda, nas mesas, nos números e na planilha", async () => {

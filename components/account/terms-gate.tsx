@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { SignOutButton } from "@/components/account/sign-out-button";
 import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { authClient } from "@/lib/auth/client";
@@ -12,7 +13,8 @@ type Props = {
   /** O dono já aceitou alguma versão antes (muda só o texto do título). */
   updated: boolean;
   onAccepted: () => void;
-  onSignOut: () => void;
+  /** Diz se saiu da conta. */
+  onSignOut: () => Promise<boolean>;
 };
 
 /** Pede o aceite da versão atual dos termos antes de abrir a conta do dono. */
@@ -23,12 +25,18 @@ export const TermsGate = ({ updated, onAccepted, onSignOut }: Props) => {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (sending) return;
     setSending(true);
     setMessage("");
-    const { error } = await authClient.updateUser({ termsVersion: TERMS_VERSION });
-    setSending(false);
-    if (error) setMessage(authErrorMessage(error));
-    else onAccepted();
+    try {
+      const { error } = await authClient.updateUser({ termsVersion: TERMS_VERSION });
+      if (error) setMessage(authErrorMessage(error));
+      else onAccepted();
+    } catch {
+      setMessage(authErrorMessage(null));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -68,12 +76,10 @@ export const TermsGate = ({ updated, onAccepted, onSignOut }: Props) => {
           </p>
         )}
         <div className="flex flex-wrap gap-3">
-          <button type="submit" className={BUTTON.primary} disabled={sending}>
+          <button type="submit" className={BUTTON.primary} aria-disabled={sending}>
             {sending ? "Aguarde…" : "Aceitar e continuar"}
           </button>
-          <button type="button" className={BUTTON.secondary} onClick={onSignOut}>
-            Sair
-          </button>
+          <SignOutButton onSignOut={onSignOut} />
         </div>
       </form>
     </CenteredScreen>
