@@ -49,6 +49,10 @@ test("o garçom abre a mesa, confirma, entrega, recebe e fecha", async ({ browse
   }
 
   await waiter.getByRole("button", { name: "Retirei Chope da Mesa 2" }).click({ timeout: 10_000 });
+  // Tocou por engano: devolve ao balcão, e o foco fica no mesmo cartão.
+  await waiter.getByRole("button", { name: "Devolver ao balcão: Chope da Mesa 2" }).click();
+  await expect(waiter.getByRole("button", { name: "Retirei Chope da Mesa 2" })).toBeFocused();
+  await waiter.getByRole("button", { name: "Retirei Chope da Mesa 2" }).click();
   await waiter.getByRole("button", { name: "Entreguei Chope da Mesa 2" }).click();
   await expect(customer.getByText("Entregue", { exact: true })).toBeVisible({ timeout: 10_000 });
 

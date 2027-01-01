@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseSubscription } from "@/lib/api/schema";
-import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, readyMessage, refusedMessage } from "@/lib/push";
+import { approvalMessage, callMessage, decodeBase64Url, isPushEndpoint, itemMessage, readyMessage, refusedMessage } from "@/lib/push";
 import { TABLES } from "@/lib/seed-data";
+import type { OrderItem } from "@/types/domain";
 import type { SessionSnapshot } from "@/types/store";
 
 const AT = "2026-11-20T20:00:00.000Z";
@@ -50,6 +51,17 @@ describe("isPushEndpoint", () => {
     ]) {
       expect(isPushEndpoint(endpoint), endpoint).toBe(false);
     }
+  });
+});
+
+describe("itemMessage", () => {
+  const withStatus = (status: OrderItem["status"]) => ({ status }) as OrderItem;
+
+  it("avisa o que ficou pronto, e não o que o garçom devolveu ao balcão", () => {
+    expect(itemMessage(withStatus("ready"), "kitchen")).toBe(readyMessage);
+    expect(itemMessage(withStatus("ready"), "manager")).toBe(readyMessage);
+    expect(itemMessage(withStatus("ready"), "waiter")).toBeNull();
+    expect(itemMessage(withStatus("delivered"), "waiter")).toBeNull();
   });
 });
 

@@ -145,6 +145,17 @@ export const NowPanel = ({ sessions, busy, run }: Props) => {
                 >
                   {ready ? "Retirei" : "Entreguei na mesa"}
                 </button>
+                {!ready && (
+                  <button
+                    type="button"
+                    className={`${BUTTON.smallGhost} self-start`}
+                    aria-disabled={busy === item.id}
+                    onClick={() => run(item.id, `/api/staff/items/${item.id}/status`, { to: "ready" })}
+                    aria-label={`Devolver ao balcão: ${item.nameSnapshot} da ${table.label}`}
+                  >
+                    Devolver ao balcão
+                  </button>
+                )}
               </li>
             );
           })}

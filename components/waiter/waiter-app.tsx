@@ -47,9 +47,11 @@ export const WaiterApp = () => {
         text: `Novo chamado: ${table.label}${tabName ? `, ${tabName}` : ""}`,
       })),
   ];
-  const { soundOn, toggleSound } = useAttentionAlert(arrivals.map((entry) => entry.id));
+  // o que já está com alguém não é novidade se voltar ao balcão
+  const known = [...arrivals.map((entry) => entry.id), ...pickupQueue(sessions).map(({ item }) => `item:${item.id}`)];
+  const { soundOn, toggleSound } = useAttentionAlert(arrivals.map((entry) => entry.id), known);
   // o que chegou de novo, para o leitor de tela (o bipe e a contagem da aba não bastam)
-  const arrival = useArrivalAnnouncer(arrivals, state.status === "ready");
+  const arrival = useArrivalAnnouncer(arrivals, state.status === "ready", known);
   useWakeLock(state.status === "ready");
 
   if (state.status === "loading") {
