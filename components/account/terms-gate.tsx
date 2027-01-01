@@ -25,12 +25,18 @@ export const TermsGate = ({ updated, onAccepted, onSignOut }: Props) => {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (sending) return;
     setSending(true);
     setMessage("");
-    const { error } = await authClient.updateUser({ termsVersion: TERMS_VERSION });
-    setSending(false);
-    if (error) setMessage(authErrorMessage(error));
-    else onAccepted();
+    try {
+      const { error } = await authClient.updateUser({ termsVersion: TERMS_VERSION });
+      if (error) setMessage(authErrorMessage(error));
+      else onAccepted();
+    } catch {
+      setMessage(authErrorMessage(null));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -70,7 +76,7 @@ export const TermsGate = ({ updated, onAccepted, onSignOut }: Props) => {
           </p>
         )}
         <div className="flex flex-wrap gap-3">
-          <button type="submit" className={BUTTON.primary} disabled={sending}>
+          <button type="submit" className={BUTTON.primary} aria-disabled={sending}>
             {sending ? "Aguarde…" : "Aceitar e continuar"}
           </button>
           <SignOutButton onSignOut={onSignOut} />

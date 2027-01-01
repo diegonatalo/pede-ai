@@ -25,6 +25,19 @@ describe("useAccount", () => {
     expect(result.current.state).toEqual({ status: "guest" });
   });
 
+  it("sem rede, diz que não deu para abrir, em vez de tratar como quem não entrou", async () => {
+    auth.getSession.mockRejectedValueOnce(new TypeError("offline"));
+    const { result } = renderHook(() => useAccount());
+    await waitFor(() => expect(result.current.state).toEqual({ status: "error" }));
+
+    auth.getSession.mockResolvedValue({ data: { user: { id: "u1", name: "Ana", email: "ana@example.com" } } });
+    await act(() => result.current.refresh());
+    expect(result.current.state.status).toBe("signed-in");
+    auth.getSession.mockResolvedValue({ data: null, error: { status: 500 } });
+    await act(() => result.current.refresh());
+    expect(result.current.state.status).toBe("signed-in");
+  });
+
   describe("quando o servidor não confirma a saída", () => {
     const signedIn = async () => {
       auth.getSession.mockResolvedValue({ data: { user: { id: "u1", name: "Ana", email: "ana@example.com" } } });

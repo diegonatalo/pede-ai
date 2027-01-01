@@ -42,6 +42,17 @@ describe("TermsGate", () => {
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 
+  it("sem rede, avisa e o botão volta a funcionar", async () => {
+    auth.updateUser.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValue({ data: {}, error: null });
+    const onAccepted = vi.fn();
+    render(<TermsGate updated={false} onAccepted={onAccepted} onSignOut={async () => true} />);
+    await userEvent.click(screen.getByRole("checkbox", { name: /Li e aceito/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Aceitar e continuar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Algo deu errado. Tente de novo.");
+    await userEvent.click(screen.getByRole("button", { name: "Aceitar e continuar" }));
+    expect(onAccepted).toHaveBeenCalledOnce();
+  });
+
   it("liga para os termos e a política", () => {
     render(<TermsGate updated={false} onAccepted={() => {}} onSignOut={async () => true} />);
     expect(screen.getByRole("link", { name: "termos de uso" })).toHaveAttribute("href", "/termos");

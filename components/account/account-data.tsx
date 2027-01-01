@@ -54,14 +54,16 @@ export const AccountData = ({ name: current, onSaved }: Props) => {
     }
     setBusy("name");
     setNameError("");
-    const { error: failure } = await authClient.updateUser({ name: value });
-    setBusy(null);
-    if (failure) {
-      setNameError(authErrorMessage(failure));
-      return;
+    try {
+      const { error: failure } = await authClient.updateUser({ name: value });
+      if (failure) return setNameError(authErrorMessage(failure));
+      setNotice("Nome salvo.");
+      onSaved();
+    } catch {
+      setNameError(authErrorMessage(null));
+    } finally {
+      setBusy(null);
     }
-    setNotice("Nome salvo.");
-    onSaved();
   };
 
   const exportData = async () => {

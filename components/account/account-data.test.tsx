@@ -26,6 +26,16 @@ describe("AccountData", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Nome salvo.");
   });
 
+  it("sem rede, avisa e o botão volta a funcionar", async () => {
+    auth.updateUser.mockRejectedValue(new TypeError("offline"));
+    const onSaved = vi.fn();
+    render(<AccountData name="Ana" onSaved={onSaved} />);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar nome" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Algo deu errado. Tente de novo.");
+    expect(screen.getByRole("button", { name: "Salvar nome" })).toHaveAttribute("aria-disabled", "false");
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it("não salva nome vazio e leva o foco ao campo", async () => {
     render(<AccountData name="Ana" onSaved={() => {}} />);
     const field = screen.getByRole("textbox", { name: "Seu nome" });

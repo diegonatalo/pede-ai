@@ -7,7 +7,7 @@ import { OwnRestaurants } from "@/components/account/own-restaurants";
 import { SignOutButton } from "@/components/account/sign-out-button";
 import { SignOutEverywhere } from "@/components/account/sign-out-everywhere";
 import { TermsGate } from "@/components/account/terms-gate";
-import { CARD } from "@/components/ui/styles";
+import { BUTTON, CARD } from "@/components/ui/styles";
 import { useAccount } from "@/hooks/use-account";
 import { ACCOUNT_PATH, SIGN_IN_PATH, signInPath } from "@/lib/auth/paths";
 import { needsTermsAcceptance } from "@/lib/terms";
@@ -28,6 +28,17 @@ export const AccountApp = () => {
   useEffect(() => {
     if (state.status === "guest") window.location.assign(signInPath(ACCOUNT_PATH));
   }, [state.status]);
+
+  if (state.status === "error") {
+    return (
+      <div className="flex flex-col items-center gap-3 px-4 py-20 text-center">
+        <p role="alert">Não foi possível abrir a conta. Confira a internet e tente de novo.</p>
+        <button type="button" className={BUTTON.secondary} onClick={() => void refresh()}>
+          Tentar de novo
+        </button>
+      </div>
+    );
+  }
 
   if (state.status !== "signed-in") {
     return (
