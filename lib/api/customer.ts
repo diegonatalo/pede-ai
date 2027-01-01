@@ -82,8 +82,6 @@ export const joinTable = async (
  * Leitura da tela do cliente. Responde sempre 200 com `state` (`guest`, `closed` ou `ready`):
  * quem ainda não entrou não é um erro, e um 401 sujaria o console do navegador.
  * `etas` traz a previsão de saída de cada pedido com itens na cozinha (lib/kitchen-eta.ts).
- */
-/**
  * `menuAfter` é o `lastSeq` da leitura anterior do mesmo celular: o cardápio só vai junto se mudou
  * depois dela (ou na primeira leitura, sem ele). É a maior parte da resposta, e quase nunca muda.
  */

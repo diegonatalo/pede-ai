@@ -85,8 +85,10 @@ export const staffLoginBody = z.object({
   staffId: z.string().max(MAX_STAFF_ID_LENGTH),
 });
 
-/** Saída de uma tela só; sem papel válido, sai de todas as telas do restaurante. */
-/** Sair de uma tela; `endpoint` é a inscrição de avisos deste aparelho, que sai junto. */
+/**
+ * Saída de uma tela só; sem papel válido, sai de todas as telas do restaurante. `endpoint` é a
+ * inscrição de avisos deste aparelho, que sai junto.
+ */
 export const logoutBody = z.object({ role: staffRole, endpoint: z.string().max(MAX_ENDPOINT).optional() });
 
 export const teamMemberBody = z.object({ name: z.string(), role: staffRole });
