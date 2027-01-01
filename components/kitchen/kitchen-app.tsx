@@ -16,8 +16,21 @@ import { cn } from "@/lib/cn";
 import { canceledInKitchen, kitchenQueue, type StationFilter } from "@/lib/selectors";
 import { TabBar } from "@/components/ui/tab-bar";
 import { FlameIcon, ListIcon } from "@/components/ui/icons";
+import type { SessionSnapshot } from "@/types/store";
 
 type Section = "queue" | "menu";
+
+/** O que chega na estação: pedido novo, ou cancelado de algo já em preparo. */
+const arrivalsAt = (sessions: SessionSnapshot[], station: StationFilter) => [
+  ...kitchenQueue(sessions, station).sent.map(({ table, item }) => ({
+    id: item.id,
+    text: `Novo pedido: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
+  })),
+  ...canceledInKitchen(sessions, station).map(({ table, item }) => ({
+    id: `canceled:${item.id}`,
+    text: `Cancelado, pode parar: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
+  })),
+];
 
 const STATIONS: [StationFilter, string][] = [
   ["all", "Tudo"],
@@ -34,22 +47,13 @@ export const KitchenApp = () => {
   const sessions = state.status === "ready" ? state.data.sessions : [];
   const queue = kitchenQueue(sessions, station);
   const canceled = canceledInKitchen(sessions, station);
-  // Bipe quando chega pedido novo na estação escolhida, ou quando cancelam algo já em preparo.
-  const { soundOn, toggleSound } = useAttentionAlert(queue.sent.length + canceled.length);
+  const arrivals = arrivalsAt(sessions, station);
+  // tudo o que já existe, também na outra estação: trocar o filtro não é novidade
+  const known = arrivalsAt(sessions, "all").map((entry) => entry.id);
+  // Bipe quando chega algo na estação escolhida.
+  const { soundOn, toggleSound } = useAttentionAlert(arrivals.map((entry) => entry.id), known);
   // e o aviso para o leitor de tela, que não depende do som
-  const arrival = useArrivalAnnouncer(
-    [
-      ...queue.sent.map(({ table, item }) => ({
-        id: item.id,
-        text: `Novo pedido: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
-      })),
-      ...canceled.map(({ table, item }) => ({
-        id: `canceled:${item.id}`,
-        text: `Cancelado, pode parar: ${item.quantity}× ${item.nameSnapshot}, ${table.label}`,
-      })),
-    ],
-    state.status === "ready",
-  );
+  const arrival = useArrivalAnnouncer(arrivals, state.status === "ready", known);
   useWakeLock(state.status === "ready");
 
   if (state.status === "loading") {
