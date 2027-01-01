@@ -120,4 +120,22 @@ describe("InPageLink", () => {
     expect(screen.getByText("Contato da privacidade")).toHaveFocus();
     expect(window.location.hash).toBe("#contato");
   });
+
+  // O navegador guarda a rolagem da página de onde se sai ao criar a entrada nova.
+  it("cria a entrada do histórico antes de rolar, para o voltar ir ao lugar de antes", () => {
+    const hashes: string[] = [];
+    Element.prototype.scrollIntoView = vi.fn(() => hashes.push(window.location.hash));
+    render(
+      <>
+        <InPageLink href="#contato">Contato</InPageLink>
+        <section id="contato">Fale com a gente</section>
+      </>,
+    );
+    const link = screen.getByRole("link", { name: "Contato" });
+    const entries = window.history.length;
+    fireEvent.click(link);
+    fireEvent.click(link);
+    expect(hashes).toEqual(["#contato", "#contato"]);
+    expect(window.history.length).toBe(entries + 1);
+  });
 });
