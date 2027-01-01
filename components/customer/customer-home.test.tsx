@@ -64,6 +64,24 @@ describe("CustomerHome: enviar o pedido", () => {
     expect(third).not.toBe(first);
   });
 
+  it("o que entra no carrinho durante o envio continua nele", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<CustomerHome data={data} refresh={vi.fn(async () => {})} />);
+    await openCart();
+    await send();
+    await userEvent.click(screen.getByRole("button", { name: "Mais um Chope" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar escolhendo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar Lasanha à bolonhesa" }));
+    answer(Response.json({}));
+    expect(await screen.findByText("Pedido enviado!")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cardápio" }));
+    await userEvent.click(screen.getByRole("button", { name: /Ver pedido/ }));
+    expect(screen.getByText(/^1 × R\$\s13,00$/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Lasanha à bolonhesa" })).toBeInTheDocument();
+  });
+
   it("quando o servidor avisa que o anterior já chegou, mantém o carrinho e o próximo envio é um pedido novo", async () => {
     const message = "O pedido que você tentou enviar antes já chegou.";
     const spy = vi

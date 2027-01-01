@@ -87,7 +87,8 @@ export const CustomerHome = ({ data, refresh, staleSince }: Props) => {
       await refresh();
       return;
     }
-    dispatch({ type: "clear" });
+    // `cart` é o que foi neste envio; o que entrou no carrinho enquanto ele ia continua lá
+    dispatch({ type: "sent", lines: cart });
     // A confirmação pendente já aparece na lista de pedidos; aqui basta dizer que foi.
     go("orders", true);
     setNotice("Pedido enviado!");

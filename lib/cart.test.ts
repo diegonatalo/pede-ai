@@ -33,12 +33,23 @@ describe("cartReducer", () => {
     expect(cartQuantity(apply(...actions), "chope")).toBe(20);
   });
 
-  it("guarda a observação, cortada no limite, e remove ou limpa", () => {
+  it("guarda a observação, cortada no limite, e remove", () => {
     let cart = apply({ type: "add", menuItemId: "lasanha" }, { type: "note", menuItemId: "lasanha", note: "a".repeat(200) });
     expect(cart[0].note).toHaveLength(140);
     cart = cartReducer(cart, { type: "remove", menuItemId: "lasanha" });
     expect(cart).toEqual([]);
-    expect(cartReducer(apply({ type: "add", menuItemId: "x" }), { type: "clear" })).toEqual([]);
+  });
+
+  it("depois do envio, fica só o que foi acrescentado enquanto o pedido ia", () => {
+    const sent = apply({ type: "add", menuItemId: "chope" }, { type: "add", menuItemId: "agua" });
+    expect(cartReducer(sent, { type: "sent", lines: sent })).toEqual([]);
+    const more = cartReducer(cartReducer(sent, { type: "add", menuItemId: "chope" }), { type: "add", menuItemId: "pudim" });
+    expect(cartReducer(more, { type: "sent", lines: sent })).toEqual([
+      { menuItemId: "chope", quantity: 1, note: "" },
+      { menuItemId: "pudim", quantity: 1, note: "" },
+    ]);
+    // tirado durante o envio: já foi no pedido, e não sobra nada
+    expect(cartReducer([sent[1]], { type: "sent", lines: sent })).toEqual([]);
   });
 });
 
