@@ -31,11 +31,14 @@ const focusTarget = (target: Element) => {
 };
 
 /** Clique simples: troca o salto nativo pelo foco no alvo visível. Com modificador, segue o padrão. */
-const jumpTo = (event: MouseEvent<HTMLAnchorElement>, find: () => Element | undefined) => {
+const jumpTo = (event: MouseEvent<HTMLAnchorElement>, find: () => Element | undefined, hash?: string) => {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const target = find();
   if (!target) return;
   event.preventDefault();
+  // Mantém o endereço compartilhável (#secao) e o "voltar", como no salto nativo. Antes de rolar:
+  // o navegador guarda a posição de onde se saiu, e não a de destino.
+  if (hash && window.location.hash !== hash) window.history.pushState(window.history.state, "", hash);
   focusTarget(target);
 };
 
@@ -53,15 +56,7 @@ type InPageLinkProps = {
 export const InPageLink = ({ href, className, children }: InPageLinkProps) => {
   const id = decodeURIComponent(href.slice(1));
   return (
-    <a
-      href={href}
-      onClick={(event) => {
-        jumpTo(event, () => findVisibleById(id));
-        // Mantém o endereço compartilhável (#secao) e o "voltar", como no salto nativo.
-        if (event.defaultPrevented && window.location.hash !== href) window.history.pushState(window.history.state, "", href);
-      }}
-      className={className}
-    >
+    <a href={href} onClick={(event) => jumpTo(event, () => findVisibleById(id), href)} className={className}>
       {children}
     </a>
   );
