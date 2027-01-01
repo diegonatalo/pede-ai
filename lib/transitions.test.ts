@@ -6,8 +6,6 @@ import {
   checkItemTransition,
   checkTabTransition,
   initialItemStatus,
-  isFinalItemStatus,
-  nextItemStatuses,
   undeliveredCount,
 } from "@/lib/transitions";
 import type { CallStatus, ItemStatus, Role, TabStatus } from "@/types/domain";
@@ -99,22 +97,6 @@ describe("checkItemTransition", () => {
 
   it("recusa ficar no mesmo estado", () => {
     expect(checkItemTransition("sent", "sent", "manager")).toEqual(invalid);
-  });
-});
-
-describe("nextItemStatuses e isFinalItemStatus", () => {
-  it("lista os botões de cada papel", () => {
-    expect(nextItemStatuses("sent", "kitchen")).toEqual(["preparing", "canceled"]);
-    expect(nextItemStatuses("sent", "customer")).toEqual(["canceled"]);
-    expect(nextItemStatuses("ready", "waiter")).toEqual(["picked_up"]);
-    expect(nextItemStatuses("delivered", "waiter")).toEqual([]);
-    expect(nextItemStatuses("delivered", "manager")).toEqual(["canceled"]);
-  });
-
-  it("marca só o cancelado como final: o entregue o gerente ainda tira da conta", () => {
-    expect(isFinalItemStatus("delivered")).toBe(false);
-    expect(isFinalItemStatus("canceled")).toBe(true);
-    expect(isFinalItemStatus("ready")).toBe(false);
   });
 });
 

@@ -169,9 +169,7 @@ export type Store = {
   editFloor(change: FloorChange, actor: Actor): Promise<Result<{ tables: Table[]; mapSpots: MapSpot[] }>>;
 
   openSession(tableId: string, joinCode: string, actor: Actor): Promise<Result<TableSession>>;
-  /** Código da mesa, para o garçom mostrar ao cliente. */
-  getJoinCode(sessionId: string, actor: Actor): Promise<Result<string>>;
-  /** Códigos de todas as mesas abertas (id da sessão → código), numa leitura só. */
+  /** Códigos de todas as mesas abertas (id da sessão → código), para o garçom mostrar ao cliente. */
   listJoinCodes(actor: Actor): Promise<Result<Record<string, string>>>;
   /** Confere o código digitado. Os erros contam por endereço, fora do store (lib/rate-limit.ts). */
   verifyJoinCode(sessionId: string, code: string): Promise<Result<true>>;

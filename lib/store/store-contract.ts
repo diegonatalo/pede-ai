@@ -218,12 +218,6 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(await store.getOpenSessionByTable("mesa-2")).toBeNull();
     });
 
-    it("mostra o código só para a equipe", async () => {
-      const { store, session } = await openTable();
-      expect(errorOf(await store.getJoinCode(session.id, "customer"))).toBe("forbidden");
-      expect(unwrap(await store.getJoinCode(session.id, "waiter"))).toBe("123456");
-    });
-
     it("lista os códigos das mesas abertas numa leitura só, só para a equipe", async () => {
       const { store, session } = await openTable();
       const other = unwrap(await store.openSession("mesa-1", "567890", "waiter"));

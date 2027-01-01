@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     guardFor(getRateLimiter(), rateKey("staff-pin", ip, secret)),
     guardFor(getRateLimiter(JOIN_HARD_LIMIT), rateKey(hardScope("staff-pin"), ip, secret)),
   );
-  // E cada endereço só soma poucos erros por dia contra a mesma pessoa (não mantém ninguém travado).
+  // E cada endereço só soma 5 erros a cada 15 minutos contra a mesma pessoa (não mantém ninguém travado).
   const personLimiter = getRateLimiter(STAFF_PIN_PERSON_LIMIT);
   const personGuard = (staffId: string) => guardFor(personLimiter, rateKey(staffPinPersonScope(staffId), ip, secret));
   return handleStaffSession(request, (identity, body, restaurant) =>

@@ -103,15 +103,6 @@ export const checkTabTransition = (from: TabStatus, to: TabStatus, role: Role) =
 export const checkCallTransition = (from: CallStatus, to: CallStatus, role: Role) =>
   check(CALL_RULES, from, to, role);
 
-/** Próximos estados que o papel pode escolher (para montar os botões da tela). */
-export const nextItemStatuses = (from: ItemStatus, role: Role): ItemStatus[] =>
-  (Object.keys(ITEM_RULES[from]) as ItemStatus[]).filter((to) =>
-    ITEM_RULES[from][to]?.includes(role),
-  );
-
-export const isFinalItemStatus = (status: ItemStatus) =>
-  Object.keys(ITEM_RULES[status]).length === 0;
-
 /** Estado com que os itens de um pedido novo nascem. */
 export const initialItemStatus = (
   restaurant: Pick<Restaurant, "requireFirstOrderApproval">,

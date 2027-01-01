@@ -275,12 +275,6 @@ export const createStore = (
       return created === "created" ? ok(session) : fail(created);
     },
 
-    async getJoinCode(sessionId, actor) {
-      if (!can(actor, STAFF)) return fail("forbidden");
-      const record = await repo.loadSession(sessionId);
-      return record && requireOpen(record) ? ok(record.secret.joinCode) : fail("not_found");
-    },
-
     async listJoinCodes(actor) {
       if (!can(actor, STAFF)) return fail("forbidden");
       const codes = await repo.listOpenJoinCodes();
