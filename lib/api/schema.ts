@@ -58,6 +58,8 @@ export const tabStatusBody = statusBody.extend({ totalCents: z.number().int().op
 
 export const serviceFeeBody = z.object({ waived: z.boolean() });
 
+export const peopleBody = z.object({ peopleCount: z.number() });
+
 export const callBody = z.object({ tabId: z.string(), reason: z.string(), message: z.string().optional() });
 
 export const openTableBody = z.object({ tableId: z.string() });

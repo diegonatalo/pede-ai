@@ -43,6 +43,9 @@ export const STATION_LABEL: Record<Station, string> = {
   bar: "Bar",
 };
 
+/** "1 pessoa", "3 pessoas": quantas uma comanda cobre. */
+export const peopleLabel = (count: number) => `${count} ${count === 1 ? "pessoa" : "pessoas"}`;
+
 /** Motivos de cancelamento, como a equipe escolhe. */
 export const CANCEL_REASON_LABEL: Record<CancelReason, string> = {
   out_of_stock: "Acabou",

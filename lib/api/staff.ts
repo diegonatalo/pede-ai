@@ -20,6 +20,7 @@ import {
   parseFloorChange,
   parseMenuChange,
   parseWith,
+  peopleBody,
   refuseBody,
   resetPinBody,
   serviceFeeBody,
@@ -245,6 +246,13 @@ export const setStaffServiceFee = async (store: Store, actor: StaffActor, tabId:
   const input = parseWith(serviceFeeBody, body);
   if (!input) return error("invalid_input");
   return fromResult(await store.setServiceFeeWaived(tabId, input.waived, actor));
+};
+
+/** Corrige quantas pessoas uma comanda cobre. */
+export const setStaffPeopleCount = async (store: Store, actor: StaffActor, tabId: string, body: unknown): Promise<ApiResult> => {
+  const input = parseWith(peopleBody, body);
+  if (!input) return error("invalid_input");
+  return fromResult(await store.setPeopleCount(tabId, input.peopleCount, actor));
 };
 
 /** Recusa o primeiro pedido de uma comanda, que continua aberta. */

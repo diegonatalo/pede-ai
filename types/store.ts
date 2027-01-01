@@ -101,6 +101,8 @@ export type EventType =
   /** A equipe tirou a taxa de serviço de uma comanda, ou voltou a cobrar. */
   | "tab_service_fee_waived"
   | "tab_service_fee_restored"
+  /** A equipe corrigiu quantas pessoas a comanda cobre. */
+  | "tab_people_changed"
   | "order_placed"
   /** Primeiro pedido de uma comanda recusado pela equipe. */
   | "order_refused"
@@ -222,6 +224,11 @@ export type Store = {
    * conta paga não muda. Repetir não muda nada.
    */
   setServiceFeeWaived(tabId: string, waived: boolean, actor: Actor): Promise<Result<Tab>>;
+  /**
+   * Corrige quantas pessoas a comanda cobre, que multiplicam o couvert (só a equipe). Só antes do
+   * pagamento, com os mesmos limites de `createTab`. Repetir não muda nada.
+   */
+  setPeopleCount(tabId: string, peopleCount: number, actor: Actor): Promise<Result<Tab>>;
   /**
    * Recusa os itens que esperam a confirmação. A comanda continua aberta e sem confirmar: o próximo
    * pedido dela também espera.

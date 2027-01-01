@@ -92,6 +92,7 @@ export const describeIsolationContract = (makeWorld: () => TenantWorld) => {
       expect(errorOf(await b.verifyJoinCode(session.id, "123456"))).toBe("not_found");
       expect(errorOf(await b.setTabStatus(tab.id, "paid", "manager"))).toBe("not_found");
       expect(errorOf(await b.approveTab(tab.id, "manager"))).toBe("not_found");
+      expect(errorOf(await b.setPeopleCount(tab.id, 3, "manager"))).toBe("not_found");
       expect(errorOf(await b.placeOrder({ tabId: tab.id, lines: [{ menuItemId: "chope", quantity: 1 }] }, "manager"))).toBe(
         "not_found",
       );

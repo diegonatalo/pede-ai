@@ -24,6 +24,7 @@ import {
   setStaffCallStatus,
   setStaffItemShares,
   setStaffItemStatus,
+  setStaffPeopleCount,
   setStaffServiceFee,
   setStaffTabStatus,
   removeTeamMember,
@@ -496,6 +497,23 @@ describe("cardápio, configuração e feed", () => {
     expect(errorOf(await setStaffTabStatus(store, "waiter", tab.id, { to: "bill_requested" }))).toBe("forbidden");
     expect((await setStaffTabStatus(store, "manager", tab.id, { to: "bill_requested" })).status).toBe(200);
     expect(await revenue()).toBe(0);
+  });
+
+  it("corrige as pessoas de uma comanda, e o couvert, os números e a planilha seguem", async () => {
+    const store = createMemoryStore({ now: () => new Date(NOW) });
+    await updateSettings(store, "manager", { couvertCents: 500 });
+    const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
+    const tab = (await createStaffTab(store, "waiter", { sessionId: session.id, customerName: "Ana", peopleCount: 1 })).body as Tab;
+    for (const body of [null, {}, { peopleCount: "2" }, { peopleCount: 0 }, { peopleCount: 21 }])
+      expect(errorOf(await setStaffPeopleCount(store, "waiter", tab.id, body))).toBe("invalid_input");
+    expect(errorOf(await setStaffPeopleCount(store, "kitchen", tab.id, { peopleCount: 2 }))).toBe("forbidden");
+    expect((await setStaffPeopleCount(store, "waiter", tab.id, { peopleCount: 2 })).status).toBe(200);
+    expect((await setStaffTabStatus(store, "waiter", tab.id, { to: "paid", totalCents: 1000 })).status).toBe(200);
+    expect(errorOf(await setStaffPeopleCount(store, "manager", tab.id, { peopleCount: 3 }))).toBe("invalid_transition");
+    const { report } = (await getManagerReport(store, "manager", "2026-11-18T00:00:00.000Z")).body as { report: DayReport };
+    expect([report.revenueCents, report.peopleServed, report.averagePerPersonCents]).toEqual([1000, 2, 500]);
+    const tabRows = await rowsOf<TabRow>(await getReportSheet(store, "manager", "tabs", "2026-11-18T00:00:00.000Z", null));
+    expect(tabRows.map((row) => [row.people, row.couvertCents])).toEqual([[2, 1000]]);
   });
 
   it("tira a taxa de serviço de uma comanda, nas mesas, nos números e na planilha", async () => {

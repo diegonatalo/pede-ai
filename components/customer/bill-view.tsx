@@ -7,6 +7,7 @@ import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useApi } from "@/hooks/use-restaurant";
 import { computeTabBill, isPartlyPaid } from "@/lib/billing";
 import { cn } from "@/lib/cn";
+import { peopleLabel } from "@/lib/labels";
 import { formatCents } from "@/lib/money";
 import { describeSplit } from "@/lib/split";
 import type { CustomerView } from "@/lib/views";
@@ -110,7 +111,7 @@ export const BillView = ({ view, refresh }: Props) => {
             <header className="flex items-baseline justify-between gap-2">
               <h3 className="text-lg font-bold">{tab.customerName}</h3>
               <span className="text-sm text-muted">
-                {tab.peopleCount} {tab.peopleCount === 1 ? "pessoa" : "pessoas"}
+                {peopleLabel(tab.peopleCount)}
               </span>
             </header>
 

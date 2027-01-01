@@ -796,6 +796,57 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(unwrap(await store.getSessionSnapshot(session.id)).tabs.find((tab) => tab.id === couple.id)).toEqual(paid);
     });
 
+    it("a equipe corrige quantas pessoas a comanda cobre, e o couvert e o registro acompanham", async () => {
+      const { store, session, couple, friend } = await openTable();
+      unwrap(await store.updateRestaurant({ couvertCents: 500 }, "manager"));
+      const { lastSeq } = await store.getEvents(0);
+      for (const actor of ["customer", "kitchen"] as const)
+        expect(errorOf(await store.setPeopleCount(friend.id, 2, actor))).toBe("forbidden");
+      for (const people of [0, -1, 1.5, LIMITS.peopleCount + 1, Number.NaN])
+        expect(errorOf(await store.setPeopleCount(friend.id, people, "waiter"))).toBe("invalid_input");
+      expect(errorOf(await store.setPeopleCount("ninguem", 2, "waiter"))).toBe("not_found");
+
+      const bruno = { role: "waiter", staffId: "staff-demo-waiter" } as const;
+      expect(unwrap(await store.setPeopleCount(friend.id, 3, bruno)).peopleCount).toBe(3);
+      // repetir não grava nem registra de novo
+      unwrap(await store.setPeopleCount(friend.id, 3, bruno));
+      const tabs = unwrap(await store.getSessionSnapshot(session.id)).tabs;
+      expect(tabs).toEqual([couple, { ...friend, peopleCount: 3 }]);
+      expect((await store.getEvents(lastSeq)).events).toEqual([
+        expect.objectContaining({ type: "tab_people_changed", actor: "waiter", actorStaffId: "staff-demo-waiter", entityId: friend.id }),
+      ]);
+
+      // com a conta pedida ainda dá; o total que a outra tela mostrava não vale mais
+      unwrap(await store.setTabStatus(friend.id, "bill_requested", "customer"));
+      expect(unwrap(await store.setPeopleCount(friend.id, 2, "manager")).status).toBe("bill_requested");
+      expect(errorOf(await store.setTabStatus(friend.id, "paid", "waiter", 1500))).toBe("bill_changed");
+      expect(unwrap(await store.setTabStatus(friend.id, "paid", "waiter", 1000)).paidBill?.couvertCents).toBe(1000);
+    });
+
+    it("comanda paga ou cancelada, ou mesa fechada, não muda de pessoas", async () => {
+      const { store, session, couple, friend } = await openTable();
+      const paid = unwrap(await store.setTabStatus(couple.id, "paid", "waiter"));
+      unwrap(await store.cancelTab(friend.id, undefined, "waiter"));
+      for (const { id } of [couple, friend])
+        expect(errorOf(await store.setPeopleCount(id, 5, "manager"))).toBe("invalid_transition");
+      expect(unwrap(await store.getSessionSnapshot(session.id)).tabs[0]).toEqual(paid);
+      unwrap(await store.closeSession(session.id, "waiter"));
+      expect(errorOf(await store.setPeopleCount(couple.id, 5, "manager"))).toBe("session_closed");
+    });
+
+    it("corrigir as pessoas e receber ao mesmo tempo: a conta paga nunca fica com o couvert de outra conta", async () => {
+      const { store, session, couple } = await openTable();
+      unwrap(await store.updateRestaurant({ couvertCents: 500 }, "manager"));
+      const [people, paid] = await Promise.all([
+        store.setPeopleCount(couple.id, 4, "waiter"),
+        store.setTabStatus(couple.id, "paid", "waiter", 1000),
+      ]);
+      const tab = unwrap(await store.getSessionSnapshot(session.id)).tabs[0];
+      // vale quem gravou primeiro; o outro é recusado
+      if (people.ok) expect([errorOf(paid), tab.status, tab.peopleCount]).toEqual(["bill_changed", "open", 4]);
+      else expect([people.error, tab.peopleCount, tab.paidBill?.couvertCents]).toEqual(["invalid_transition", 2, 1000]);
+    });
+
     it("só o gerente desfaz o pagamento: a comanda volta a esperar a conta, sem os valores gravados", async () => {
       const { store, session, couple } = await openTable();
       const { items } = unwrap(await store.placeOrder({ tabId: couple.id, lines: [{ menuItemId: "risoto", quantity: 1 }] }, "waiter"));

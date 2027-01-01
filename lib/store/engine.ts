@@ -447,6 +447,20 @@ export const createStore = (
       });
     },
 
+    async setPeopleCount(tabId, peopleCount, actor) {
+      if (!can(actor, STAFF)) return fail("forbidden");
+      if (!isIntInRange(peopleCount, 1, LIMITS.peopleCount)) return fail("invalid_input");
+      return mutate(await repo.findSessionId({ tabId }), (record) => {
+        const tab = record.tabs.find((entry) => entry.id === tabId);
+        if (!tab) return { result: fail("not_found") };
+        if (!requireOpen(record)) return { result: fail("session_closed") };
+        if (tab.status !== "open" && tab.status !== "bill_requested") return { result: fail("invalid_transition") };
+        if (tab.peopleCount === peopleCount) return { result: ok(tab) };
+        const updated: Tab = { ...tab, peopleCount };
+        return { result: ok(updated), changes: { tabs: [updated] }, event: event("tab_people_changed", actor, tabId, record.session.id) };
+      });
+    },
+
     async refuseOrder(tabId, reason, actor) {
       if (!can(actor, STAFF)) return fail("forbidden");
       if (!REFUSAL_REASONS.includes(reason)) return fail("invalid_input");
