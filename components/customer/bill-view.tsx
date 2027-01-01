@@ -157,6 +157,7 @@ export const BillView = ({ view, refresh }: Props) => {
                         <SplitItemForm
                           item={item}
                           tabs={view.tabs}
+                          ownerTabId={tab.id}
                           onDone={(saved) => closeSplit(item.id, saved)}
                         />
                       )}
