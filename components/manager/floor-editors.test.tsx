@@ -192,6 +192,17 @@ describe("MapEditor", () => {
     const PENDING = "Há mudanças não salvas.";
     const OTHER = /O mapa salvo mudou enquanto você editava/;
 
+    it("mover e desmover não guarda um rascunho: o mapa que outra pessoa salva aparece", async () => {
+      const { rerender } = render(editor(TABLES, SPOTS));
+      await moveRestroom();
+      await userEvent.click(screen.getByRole("button", { name: "Mover para a direita" }));
+      expect(screen.queryByText(PENDING)).not.toBeInTheDocument();
+      rerender(editor(TABLES, [SPOTS[0]]));
+      expect(screen.queryByText(PENDING)).not.toBeInTheDocument();
+      expect(screen.queryByText(OTHER)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Banheiros" })).not.toBeInTheDocument();
+    });
+
     it("uma mesa nova ou com outro nome não apaga o rascunho", async () => {
       const { rerender } = render(editor(TABLES, SPOTS));
       await moveRestroom();

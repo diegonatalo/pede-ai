@@ -32,8 +32,14 @@ export const SettingsForm = ({ restaurant, onSaved }: Props) => {
   const [draft, setDraft] = useState<Partial<Fields>>({});
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const { name, fee, couvert, approval } = { ...toFields(restaurant), ...draft };
-  const change = (fields: Partial<Fields>) => setDraft((current) => ({ ...current, ...fields }));
+  const saved = toFields(restaurant);
+  const { name, fee, couvert, approval } = { ...saved, ...draft };
+  const change = (fields: Partial<Fields>) =>
+    setDraft((current) => {
+      // o campo que voltou ao que está salvo não mudou: continua seguindo o salvo
+      const changed = Object.entries({ ...current, ...fields }).filter(([key, value]) => value !== saved[key as keyof Fields]);
+      return Object.fromEntries(changed);
+    });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
