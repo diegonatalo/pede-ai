@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SIGN_OUT_FAILED } from "@/components/account/sign-out-button";
 import { BUTTON } from "@/components/ui/styles";
 import { apiRequest } from "@/lib/api-client";
 import { authClient } from "@/lib/auth/client";
@@ -39,7 +40,7 @@ export const SignOutEverywhere = ({ onSignedOut }: Props) => {
       </button>
       {failed && (
         <p role="alert" className="text-sm font-medium text-danger">
-          Não foi possível sair. Verifique sua conexão e tente de novo.
+          {SIGN_OUT_FAILED}
         </p>
       )}
     </div>

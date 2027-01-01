@@ -34,11 +34,16 @@ export const useAccount = () => {
     };
   }, []);
 
+  /** Sai da conta neste aparelho. Devolve `false`, e continua na conta, se o servidor não confirmar. */
   const signOut = useCallback(async () => {
     // antes, com a sessão ainda valendo: a tela do gerente do dono sai junto neste aparelho
-    await apiRequest("/api/account/leave", { method: "POST", body: {} });
-    await authClient.signOut();
+    const seats = await apiRequest("/api/account/leave", { method: "POST", body: {} });
+    // sessão que já venceu: falta só apagar o cookie
+    if (!seats.ok && seats.error !== "not_signed_in") return false;
+    const { error } = await authClient.signOut().catch(() => ({ error: true }));
+    if (error) return false;
     setState({ status: "guest" });
+    return true;
   }, []);
 
   return { state, refresh, signOut };

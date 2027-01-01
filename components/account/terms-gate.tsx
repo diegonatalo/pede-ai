@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { SignOutButton } from "@/components/account/sign-out-button";
 import { CenteredScreen } from "@/components/ui/centered-screen";
 import { BUTTON, CARD } from "@/components/ui/styles";
 import { authClient } from "@/lib/auth/client";
@@ -12,7 +13,8 @@ type Props = {
   /** O dono já aceitou alguma versão antes (muda só o texto do título). */
   updated: boolean;
   onAccepted: () => void;
-  onSignOut: () => void;
+  /** Diz se saiu da conta. */
+  onSignOut: () => Promise<boolean>;
 };
 
 /** Pede o aceite da versão atual dos termos antes de abrir a conta do dono. */
@@ -71,9 +73,7 @@ export const TermsGate = ({ updated, onAccepted, onSignOut }: Props) => {
           <button type="submit" className={BUTTON.primary} disabled={sending}>
             {sending ? "Aguarde…" : "Aceitar e continuar"}
           </button>
-          <button type="button" className={BUTTON.secondary} onClick={onSignOut}>
-            Sair
-          </button>
+          <SignOutButton onSignOut={onSignOut} />
         </div>
       </form>
     </CenteredScreen>
