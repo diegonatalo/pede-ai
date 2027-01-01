@@ -158,6 +158,9 @@ const ownItem = (loaded: { snapshot: SessionSnapshot; identity: CustomerIdentity
   return owner && loaded.identity.tabIds.includes(owner) ? null : error("forbidden");
 };
 
+/** O botão só aparece antes do preparo: se não pode mais, é que ele começou com a tela aberta. */
+export const CUSTOMER_ITEM_STARTED_MESSAGE = "O preparo já começou. Para cancelar este item, chame o garçom.";
+
 export const setCustomerItemStatus = async (
   store: Store,
   identity: Identity,
@@ -170,7 +173,11 @@ export const setCustomerItemStatus = async (
   if (denied) return denied;
   const input = parseWith(statusBody, body);
   if (!input) return error("invalid_input");
-  return fromResult(await store.setItemStatus(itemId, input.to as ItemStatus, "customer"));
+  const result = await store.setItemStatus(itemId, input.to as ItemStatus, "customer");
+  if (input.to === "canceled" && !result.ok && result.error === "forbidden") {
+    return error("forbidden", { body: { error: "forbidden", message: CUSTOMER_ITEM_STARTED_MESSAGE } });
+  }
+  return fromResult(result);
 };
 
 export const setCustomerItemShares = async (

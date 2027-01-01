@@ -98,3 +98,36 @@ describe("CustomerHome: enviar o pedido", () => {
     expect(second).not.toBe(first);
   });
 });
+
+it("se não der para cancelar o item, diz como erro, e não como confirmação", async () => {
+  const at = new Date().toISOString();
+  const withOrder: CustomerData = {
+    ...data,
+    view: {
+      ...data.view,
+      orders: [{ id: "o1", sessionId: "s1", tabId: "a", createdAt: at }],
+      items: [
+        {
+          id: "i1",
+          orderId: "o1",
+          menuItemId: "chope",
+          nameSnapshot: "Chope",
+          unitPriceCents: 1300,
+          quantity: 1,
+          station: "bar",
+          status: "sent",
+          shares: [{ tabId: "a", parts: 1 }],
+          updatedAt: at,
+          timeline: {},
+        },
+      ],
+    },
+  };
+  const message = "O preparo já começou. Para cancelar este item, chame o garçom.";
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ error: "forbidden", message }, { status: 403 }));
+  render(<CustomerHome data={withOrder} refresh={vi.fn(async () => {})} />);
+  await userEvent.click(screen.getByRole("button", { name: "Pedidos" }));
+  await userEvent.click(screen.getByRole("button", { name: /Cancelar/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  for (const region of screen.getAllByRole("status")) expect(region).not.toHaveTextContent(message);
+});

@@ -10,6 +10,7 @@ import {
   placeCustomerOrder,
   setCustomerCallStatus,
   setCustomerItemShares,
+  CUSTOMER_ITEM_STARTED_MESSAGE,
   setCustomerItemStatus,
   setCustomerTabStatus,
 } from "@/lib/api/customer";
@@ -287,6 +288,15 @@ describe("pedidos e itens", () => {
       "forbidden",
     );
     expect((await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" })).status).toBe(200);
+  });
+
+  it("se o preparo começou com a tela aberta, diz isso em vez de só recusar", async () => {
+    const { store, couple } = await setup();
+    const item = await order(store, couple.identity, couple.tab.id);
+    await store.approveTab(couple.tab.id, "waiter");
+    expect((await store.setItemStatus(item.id, "preparing", "kitchen")).ok).toBe(true);
+    const cancel = await setCustomerItemStatus(store, couple.identity, item.id, { to: "canceled" });
+    expect(cancel).toMatchObject({ status: 403, body: { error: "forbidden", message: CUSTOMER_ITEM_STARTED_MESSAGE } });
   });
 
   it("não cancela nem redivide o item depois de pago, com mensagem clara", async () => {
