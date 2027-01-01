@@ -144,7 +144,10 @@ export const createMemoryRepository = (world: MemoryWorld, restaurantId: string)
       push(event);
       return true;
     },
-    setupSeq: async (scope) => lastSetupSeq(scope),
+    setupSeq: async (scope, afterSeq = 0) => {
+      const seq = lastSetupSeq(scope);
+      return seq > afterSeq ? seq : 0;
+    },
     async saveFloor(floor, event, expectedSeq) {
       if (lastSetupSeq("floor") !== expectedSeq) return false;
       const current = state();

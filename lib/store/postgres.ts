@@ -309,11 +309,13 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       tx.insert(events).values(eventRow(event, restaurantId)),
     ] as const;
 
-  const readSetupSeq = async (tx: Tx | Db, scope: SetupScope) => {
+  const readSetupSeq = async (tx: Tx | Db, scope: SetupScope, afterSeq = 0) => {
     const [row] = await tx
       .select({ seq: events.seq })
       .from(events)
-      .where(and(eq(events.restaurantId, restaurantId), inArray(events.type, [...SETUP_EVENTS[scope]])))
+      .where(
+        and(eq(events.restaurantId, restaurantId), gt(events.seq, afterSeq), inArray(events.type, [...SETUP_EVENTS[scope]])),
+      )
       .orderBy(desc(events.seq))
       .limit(1);
     return row?.seq ?? 0;
@@ -394,7 +396,7 @@ export const createPostgresRepository = ({ restaurantId, db }: { restaurantId: s
       return rows.map(toSpot);
     },
 
-    setupSeq: (scope) => readSetupSeq(db, scope),
+    setupSeq: (scope, afterSeq) => readSetupSeq(db, scope, afterSeq),
 
     async saveFloor(floor, event, expectedSeq) {
       const ownTable = eq(diningTables.restaurantId, restaurantId);

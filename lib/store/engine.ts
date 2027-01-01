@@ -216,6 +216,7 @@ export const createStore = (
     listTables: async () => activeTables(await repo.listTables()),
     listMapSpots: () => repo.listMapSpots(),
     getMenu: () => repo.getMenu(),
+    hasMenuChanged: async (afterSeq) => (await repo.setupSeq("menu", cleanSeq(afterSeq))) > 0,
 
     async setItemAvailability(menuItemId, available, actor) {
       if (!can(actor, ["kitchen", "manager"])) return fail("forbidden");

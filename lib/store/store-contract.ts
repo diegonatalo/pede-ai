@@ -99,6 +99,8 @@ export const describeStoreContract = (makeStore: (options: EngineOptions) => Sto
       expect(after.items.some((item) => item.id === "tiramisu")).toBe(false);
       expect(errorOf(await store.editMenu({ type: "delete_category", id }, "manager"))).toBe("category_not_empty");
       expect((await store.getEvents(0)).events.filter((event) => event.type === "menu_updated")).toHaveLength(6);
+      const { lastSeq } = await store.getEvents(0);
+      expect([await store.hasMenuChanged(0), await store.hasMenuChanged(lastSeq - 1), await store.hasMenuChanged(lastSeq)]).toEqual([true, true, false]);
     });
 
     it("deixa só o gerente editar mesas e mapa, guardando a mesa arquivada para o histórico", async () => {

@@ -160,6 +160,8 @@ export type Store = {
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
   getMenu(): Promise<Menu>;
+  /** O cardápio (ou o esgotado de um item) mudou depois deste evento? */
+  hasMenuChanged(afterSeq: number): Promise<boolean>;
   setItemAvailability(menuItemId: string, available: boolean, actor: Actor): Promise<Result<MenuItem>>;
   /** Gerente cria, edita, ordena ou exclui itens e categorias. Devolve o cardápio novo. */
   editMenu(change: MenuChange, actor: Actor): Promise<Result<Menu>>;
@@ -358,10 +360,11 @@ export type Repository = {
   listTables(): Promise<Table[]>;
   listMapSpots(): Promise<MapSpot[]>;
   /**
-   * `seq` do último evento que mexeu no cardápio ou no salão (0 sem nenhum). Lido ANTES dos dados, vai em
+   * `seq` do último evento que mexeu no cardápio ou no salão (0 sem nenhum), só entre os que vêm depois de
+   * `afterSeq`, se ele for dado. Lido ANTES dos dados, vai em
    * `expectedSeq` ao gravar: se outra pessoa gravou depois, a gravação é recusada, e nada dela se perde.
    */
-  setupSeq(scope: SetupScope): Promise<number>;
+  setupSeq(scope: SetupScope, afterSeq?: number): Promise<number>;
   /** Troca mesas e mapa de uma vez (a ordem das mesas é a ordem do salão). `false` se mudou depois de `expectedSeq`. */
   saveFloor(floor: Floor, event: NewEvent, expectedSeq: number): Promise<boolean>;
   getMenu(): Promise<Menu>;
