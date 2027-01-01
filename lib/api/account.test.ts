@@ -260,6 +260,24 @@ describe("baixar meus dados", () => {
     for (const secret of ["818181", "4321", "pinKey", "joinCode", "password"]) expect(file).not.toContain(secret);
   });
 
+  it("se o banco falha na primeira leitura, nenhum pedaço do arquivo sai antes do erro", async () => {
+    const { deps, registry, storeFor } = setup();
+    await createOwnRestaurant(deps, ANA, { name: "Cantina", slug: "cantina" });
+    const broken = async function* (): AsyncGenerator<never[]> {
+      throw new Error("banco fora do ar");
+    };
+    const failing: Partial<Store>[] = [
+      { listTables: () => Promise.reject(new Error("banco fora do ar")) },
+      { streamSessions: () => ({ ok: true, value: broken() }) },
+    ];
+    for (const fail of failing) {
+      const result = await exportAccountData(
+        registry, (id) => ({ ...storeFor(id), ...fail }), { ...ANA, email: "ana@exemplo.com" }, new Date(NOW),
+      );
+      await expect(result.stream![Symbol.asyncIterator]().next()).rejects.toThrow("banco fora do ar");
+    }
+  });
+
   it("lê o histórico em lotes, sem carregar todas as mesas de uma vez", async () => {
     const { deps, registry, storeFor } = setup();
     for (const slug of ["um-da-ana", "dois-da-ana"]) await createOwnRestaurant(deps, ANA, { name: slug, slug });

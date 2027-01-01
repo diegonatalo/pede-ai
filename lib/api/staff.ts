@@ -9,7 +9,7 @@ import {
   type StaffRole,
 } from "@/lib/api/identity";
 import { prepStatsFor } from "@/lib/api/kitchen";
-import { ERROR_MESSAGES, error, fromResult, jsonItems, lockedError, streamed, success, type ApiResult } from "@/lib/api/result";
+import { ERROR_MESSAGES, error, fromResult, jsonItems, lockedError, streamed, success, withHead, type ApiResult } from "@/lib/api/result";
 import {
   activeBody,
   availabilityBody,
@@ -391,8 +391,7 @@ export const getReportSheet = async (
     for await (const batch of sessions.value) yield sheetRows(sheet, batch, restaurant);
   };
   const file = async function* () {
-    yield '{"rows":[';
-    yield* jsonItems(batches());
+    yield* withHead('{"rows":[', jsonItems(batches()));
     yield "]}";
   };
   return streamed(file());

@@ -184,6 +184,19 @@ export const jsonItems = async function* <T>(batches: AsyncIterable<T[]>) {
   }
 };
 
+/**
+ * O texto fixo do começo junto do primeiro pedaço com dados. Sozinho, ele saía antes da primeira leitura
+ * do banco, e uma falha nela já pegava a resposta como 200 (ver `respond`).
+ */
+export const withHead = async function* (head: string, chunks: AsyncIterable<string>) {
+  let pending = head;
+  for await (const chunk of chunks) {
+    yield pending + chunk;
+    pending = "";
+  }
+  if (pending) yield pending;
+};
+
 /** Converte o resultado do store: valor vira 200, erro vira o status correspondente. */
 export const fromResult = <T>(
   result: Result<T>,

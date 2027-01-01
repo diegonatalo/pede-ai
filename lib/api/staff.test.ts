@@ -542,6 +542,17 @@ describe("cardápio, configuração e feed", () => {
     expect(tabRows.map((row) => [row.people, row.couvertCents])).toEqual([[2, 1000]]);
   });
 
+  it("se o banco falha na primeira leitura da planilha, nenhum pedaço sai antes do erro", async () => {
+    const store = createMemoryStore();
+    const broken = async function* (): AsyncGenerator<never[]> {
+      throw new Error("banco fora do ar");
+    };
+    const sheet = await getReportSheet(
+      { ...store, streamSessions: () => ({ ok: true, value: broken() }) }, "manager", "tabs", "2026-11-18T00:00:00.000Z", null,
+    );
+    await expect(sheet.stream![Symbol.asyncIterator]().next()).rejects.toThrow("banco fora do ar");
+  });
+
   it("tira a taxa de serviço de uma comanda, nas mesas, nos números e na planilha", async () => {
     const store = createMemoryStore({ now: () => new Date(NOW) });
     const { session } = (await openTable(store, "waiter", { tableId: "mesa-4" })).body as { session: TableSession };
