@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useApi } from "@/hooks/use-restaurant";
-import type { Api } from "@/lib/api-client";
 import { decodeBase64Url } from "@/lib/push";
 import type { StaffRole } from "@/types/domain";
 
@@ -37,19 +36,15 @@ export const currentPushEndpoint = async (): Promise<string | undefined> => {
 };
 
 /**
- * Tira a inscrição deste aparelho do servidor e do navegador (desligar os avisos, sair da tela).
- * Sem rede, a do navegador sai mesmo assim: o endereço deixa de valer, e o servidor o apaga no
- * próximo envio. Nunca lança, para não prender quem está saindo.
+ * Tira a inscrição do navegador, depois que o servidor já a apagou (desligar os avisos, sair da
+ * tela). Nunca lança: para o servidor o aparelho já não recebe mais nada.
  */
-export const releasePush = async (apiRequest: Api, role: StaffRole) => {
+export const forgetPush = async () => {
   if (!supported()) return;
   try {
-    const subscription = await currentSubscription();
-    if (!subscription) return;
-    await apiRequest(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint: subscription.endpoint } });
-    await subscription.unsubscribe();
+    await (await currentSubscription())?.unsubscribe();
   } catch (error) {
-    console.error("pede-ai: não deu para desligar os avisos deste aparelho", error);
+    console.error("pede-ai: não deu para tirar a inscrição de avisos deste navegador", error);
   }
 };
 
@@ -117,7 +112,16 @@ export const usePush = (role: StaffRole) => {
 
   const disable = useCallback(async () => {
     setState("busy");
-    await releasePush(apiRequest, role);
+    setMessage("");
+    const endpoint = await currentPushEndpoint();
+    if (endpoint) {
+      const removed = await apiRequest(`/api/staff/push?role=${role}`, { method: "DELETE", body: { endpoint } });
+      if (!removed.ok) {
+        setMessage(removed.message);
+        return setState("on");
+      }
+      await forgetPush();
+    }
     setState("off");
   }, [apiRequest, role]);
 

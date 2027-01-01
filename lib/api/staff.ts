@@ -133,10 +133,19 @@ export const staffLogin = async (
   return success({ roles: rolesOf(staff, restaurantId), name: member.name }, { staff });
 };
 
-/** Sai de uma tela do restaurante (ou de todas as telas dele, sem `role`). Outros restaurantes ficam. */
-export const staffLogout = (identity: StaffIdentity | null, body: unknown, restaurantId: string): ApiResult => {
+/**
+ * Sai de uma tela do restaurante (ou de todas as telas dele, sem `role`). Outros restaurantes ficam.
+ * Os avisos do aparelho saem no mesmo pedido: ou a pessoa sai com eles, ou nada muda.
+ */
+export const staffLogout = async (
+  identity: StaffIdentity | null,
+  body: unknown,
+  restaurantId: string,
+  pushStore?: Pick<PushStore, "remove">,
+): Promise<ApiResult> => {
   if (!identity) return success({ roles: [] }, { staff: null });
-  const role = parseWith(logoutBody, body)?.role ?? null;
+  const { role = null, endpoint } = parseWith(logoutBody, body) ?? {};
+  if (role && endpoint && identity.seats[seatKey(restaurantId, role)]) await pushStore?.remove(endpoint, restaurantId);
   const seats = { ...identity.seats };
   for (const key of Object.keys(seats)) {
     if (role ? key === seatKey(restaurantId, role) : key.startsWith(`${restaurantId}:`)) delete seats[key];

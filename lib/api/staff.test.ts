@@ -216,7 +216,7 @@ describe("login da equipe", () => {
     expect(errorOf(await staffLoginOptions(store, null))).toBe("invalid_input");
   });
 
-  it("sai de uma tela ou de todas as do restaurante, sem mexer nas de outro", () => {
+  it("sai de uma tela ou de todas as do restaurante, sem mexer nas de outro", async () => {
     const identity: StaffIdentity = {
       seats: {
         "demo:waiter": { id: "a", name: "Ana" },
@@ -225,12 +225,23 @@ describe("login da equipe", () => {
       },
       exp: NOW + 1000,
     };
-    expect(staffLogout(identity, { role: "kitchen" }, "demo").staff).toEqual({
+    expect((await staffLogout(identity, { role: "kitchen" }, "demo")).staff).toEqual({
       seats: { "demo:waiter": { id: "a", name: "Ana" }, "outro:manager": { id: "c", name: "Caio" } },
       exp: NOW + 1000,
     });
-    expect(staffLogout(identity, {}, "demo").staff).toEqual({ seats: { "outro:manager": { id: "c", name: "Caio" } }, exp: NOW + 1000 });
-    expect(staffLogout({ seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 }, {}, "demo").staff).toBeNull();
+    expect((await staffLogout(identity, {}, "demo")).staff).toEqual({ seats: { "outro:manager": { id: "c", name: "Caio" } }, exp: NOW + 1000 });
+    expect((await staffLogout({ seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 }, {}, "demo")).staff).toBeNull();
+  });
+
+  it("sair leva junto os avisos do aparelho, só de quem está na tela", async () => {
+    const pushStore = createMemoryPushStore();
+    const endpoint = "https://fcm.googleapis.com/fcm/send/1";
+    await pushStore.save({ endpoint, restaurantId: "demo", staffId: "a", p256dh: "k", auth: "a", createdAt: new Date(NOW).toISOString() });
+    const identity: StaffIdentity = { seats: { "demo:waiter": { id: "a", name: "Ana" } }, exp: NOW + 1000 };
+    await staffLogout(identity, { role: "kitchen", endpoint }, "demo", pushStore);
+    expect(await pushStore.listForRestaurant("demo")).toHaveLength(1);
+    await staffLogout(identity, { role: "waiter", endpoint }, "demo", pushStore);
+    expect(await pushStore.listForRestaurant("demo")).toEqual([]);
   });
 
   it("confere a tela pedida contra o cookie, só no restaurante dela", () => {

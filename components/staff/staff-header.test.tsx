@@ -10,7 +10,7 @@ let log: string[];
 let bodies: Record<string, unknown>;
 
 /** Navegador com Web Push e uma inscrição guardada; `mine` é o que o servidor diz dela. */
-const setup = ({ mine = true, offline = false } = {}) => {
+const setup = ({ mine = true, offline = (): boolean => false } = {}) => {
   const subscription = {
     endpoint: ENDPOINT,
     unsubscribe: vi.fn(async () => {
@@ -28,7 +28,7 @@ const setup = ({ mine = true, offline = false } = {}) => {
     const call = `${init?.method ?? "GET"} ${String(input)}`;
     log.push(call);
     if (init?.body) bodies[call] = JSON.parse(init.body as string);
-    if (offline && init?.method === "DELETE") throw new TypeError("offline");
+    if (offline() && init?.method) throw new TypeError("offline");
     if (call.startsWith("GET")) return Response.json({ publicKey: "chave" });
     return Response.json({ subscribed: mine });
   });
@@ -66,7 +66,7 @@ describe("StaffHeader: avisos do aparelho", () => {
   const DELETE = "DELETE /api/staff/push?role=waiter";
   const LOGOUT = "POST /api/staff/logout";
 
-  it("sair desliga os avisos do aparelho antes de apagar o acesso", async () => {
+  it("sair leva os avisos do aparelho junto com o acesso", async () => {
     setup();
     const onLoggedOut = vi.fn();
     render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={onLoggedOut} />);
@@ -74,17 +74,41 @@ describe("StaffHeader: avisos do aparelho", () => {
     log = [];
     await userEvent.click(screen.getByRole("button", { name: "Sair" }));
     await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
-    expect(log).toEqual([DELETE, "unsubscribe", LOGOUT]);
-    expect(bodies[DELETE]).toEqual({ endpoint: ENDPOINT });
+    expect(log).toEqual([LOGOUT, "unsubscribe"]);
+    expect(bodies[LOGOUT]).toEqual({ role: "waiter", endpoint: ENDPOINT });
   });
 
-  it("se o servidor não responder, a inscrição do navegador sai mesmo assim e a pessoa sai", async () => {
-    setup({ offline: true });
+  it("se o servidor não responder, a tela diz que a pessoa não saiu, e os avisos continuam", async () => {
+    let offline = false;
+    setup({ offline: () => offline });
     const onLoggedOut = vi.fn();
     render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={onLoggedOut} />);
     await screen.findByRole("button", { name: "Desligar avisos" });
+    offline = true;
+    await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Você ainda não saiu desta tela.");
+    expect(onLoggedOut).not.toHaveBeenCalled();
+    expect(log).not.toContain("unsubscribe");
+
+    offline = false;
     await userEvent.click(screen.getByRole("button", { name: "Sair" }));
     await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce());
+  });
+
+  it("desligar os avisos só vale quando o servidor confirma", async () => {
+    let offline = false;
+    setup({ offline: () => offline });
+    render(<StaffHeader role="waiter" restaurantName="Cantina" push onLoggedOut={vi.fn()} />);
+    const button = await screen.findByRole("button", { name: "Desligar avisos" });
+    offline = true;
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão.");
+    expect(log).not.toContain("unsubscribe");
+
+    offline = false;
+    await userEvent.click(screen.getByRole("button", { name: "Desligar avisos" }));
+    expect(await screen.findByRole("button", { name: "Ligar avisos" })).toBeInTheDocument();
+    expect(bodies[DELETE]).toEqual({ endpoint: ENDPOINT });
     expect(log).toContain("unsubscribe");
   });
 

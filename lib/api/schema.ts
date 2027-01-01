@@ -86,7 +86,8 @@ export const staffLoginBody = z.object({
 });
 
 /** Saída de uma tela só; sem papel válido, sai de todas as telas do restaurante. */
-export const logoutBody = z.object({ role: staffRole });
+/** Sair de uma tela; `endpoint` é a inscrição de avisos deste aparelho, que sai junto. */
+export const logoutBody = z.object({ role: staffRole, endpoint: z.string().max(MAX_ENDPOINT).optional() });
 
 export const teamMemberBody = z.object({ name: z.string(), role: staffRole });
 
